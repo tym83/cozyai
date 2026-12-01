@@ -1,0 +1,11 @@
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG COZYAI_VERSION=dev
+RUN CGO_ENABLED=0 go build -ldflags "-X github.com/tym83/cozyai/internal/version.Version=${COZYAI_VERSION}" -trimpath -o /controller ./cmd/controller
+FROM gcr.io/distroless/static:nonroot
+COPY --from=build /controller /controller
+USER 65532:65532
+ENTRYPOINT ["/controller"]
