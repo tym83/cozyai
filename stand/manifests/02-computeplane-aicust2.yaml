@@ -16,5 +16,5 @@ spec:
       instanceType: u1.medium
       resources:
         cpu: "8"
-        memory: 12Gi
+        memory: 6Gi
       roles: [ingress-nginx]
