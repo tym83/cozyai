@@ -220,7 +220,7 @@ spec:
                   kept, the container disk is lost, GPU billing stops.
                 type: boolean
               template:
-                description: TemplateRef selects a pod template from the catalog.
+                description: TemplateRef selects a GPUPodTemplate by spec.id and spec.version.
                 properties:
                   id:
                     maxLength: 128

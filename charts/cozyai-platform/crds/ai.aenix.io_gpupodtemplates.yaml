@@ -1,0 +1,168 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: gpupodtemplates.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: GPUPodTemplate
+    listKind: GPUPodTemplateList
+    plural: gpupodtemplates
+    shortNames:
+    - aitemplate
+    singular: gpupodtemplate
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.id
+      name: ID
+      type: string
+    - jsonPath: .spec.version
+      name: Version
+      type: string
+    - jsonPath: .spec.displayName
+      name: Name
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          GPUPodTemplate is a provider catalog entry for GPU pods (Jupyter,
+          ComfyUI, PyTorch and so on). The spec is immutable; the label
+          ai.aenix.io/deprecated=true hides a version from new pods while running
+          pods keep it.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              GPUPodTemplateSpec is one immutable version of a pod template. A new
+              version is a new object with the same id; GPUPods pin id and version, and
+              both are written into every usage interval of the pod.
+            properties:
+              args:
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: atomic
+              author:
+                description: Author is credited for revenue share.
+                maxLength: 253
+                type: string
+              command:
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: atomic
+              containerDisk:
+                anyOf:
+                - type: integer
+                - type: string
+                pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                x-kubernetes-int-or-string: true
+              description:
+                maxLength: 4096
+                type: string
+              displayName:
+                maxLength: 256
+                type: string
+              env:
+                items:
+                  description: |-
+                    TemplateEnv is a template variable. Templates never carry secrets; a pod
+                    adds its own secret variables.
+                  properties:
+                    name:
+                      pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              id:
+                description: ID groups the versions of one template.
+                pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                type: string
+              image:
+                description: Image must be pinned by digest.
+                pattern: ^[^@\s]+@sha256:[0-9a-f]{64}$
+                type: string
+              ports:
+                items:
+                  description: PodPort exposes a container port.
+                  properties:
+                    port:
+                      format: int32
+                      maximum: 65535
+                      minimum: 1
+                      type: integer
+                    protocol:
+                      default: http
+                      description: |-
+                        HTTP ports get https://<pod>-<port>.<proxy domain>; TCP ports go
+                        through the provider load balancer.
+                      enum:
+                      - http
+                      - tcp
+                      type: string
+                  required:
+                  - port
+                  type: object
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - port
+                x-kubernetes-list-type: map
+              recommendedGPUClass:
+                description: RecommendedGPUClass is shown in the form as the default
+                  class.
+                type: string
+              version:
+                pattern: ^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$
+                type: string
+              volumeMountPath:
+                description: VolumeMountPath is where a network volume is mounted
+                  by default.
+                type: string
+            required:
+            - displayName
+            - id
+            - image
+            - version
+            type: object
+            x-kubernetes-validations:
+            - message: a template version is immutable; create a new version
+              rule: self == oldSelf
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

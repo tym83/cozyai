@@ -5,7 +5,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// TemplateRef selects a pod template from the catalog.
+// TemplateRef selects a GPUPodTemplate by spec.id and spec.version.
 type TemplateRef struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=128

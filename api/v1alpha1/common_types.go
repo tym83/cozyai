@@ -26,6 +26,8 @@ const (
 	// a pod was created from; they are copied into every usage interval.
 	LabelTemplateID      = "ai.aenix.io/template-id"
 	LabelTemplateVersion = "ai.aenix.io/template-version"
+	// LabelDeprecated=true on a GPUPodTemplate hides it from new pods.
+	LabelDeprecated = "ai.aenix.io/deprecated"
 
 	// AnnotationUsageSuspended is set by the meter on objects suspended by a
 	// UsagePolicy, with the policy state as value (Blocked or Suspended). It

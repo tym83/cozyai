@@ -44,8 +44,8 @@ func TestCRDsValidOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 12 {
-		t.Fatalf("expected 12 CRDs, found %d", len(paths))
+	if len(paths) != 13 {
+		t.Fatalf("expected 13 CRDs, found %d", len(paths))
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -194,6 +194,10 @@ func TestAdmission(t *testing.T) {
 	cases = append(cases,
 		tc{name: "ratecard ok", plural: "ratecards", obj: rateCard("0.000833333333")},
 		tc{name: "ratecard immutable", plural: "ratecards", obj: rateCard("0.0009"), old: rateCard("0.000833333333"), wantErr: "immutable"},
+		tc{name: "template unpinned image", plural: "gpupodtemplates", obj: M{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUPodTemplate", "metadata": M{"name": "jupyter-1"},
+			"spec": M{"id": "jupyter", "version": "1", "displayName": "Jupyter", "image": "quay.io/jupyter/pytorch-notebook:latest"}}, wantErr: "image"},
+		tc{name: "template ok", plural: "gpupodtemplates", obj: M{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUPodTemplate", "metadata": M{"name": "jupyter-1"},
+			"spec": M{"id": "jupyter", "version": "1", "displayName": "Jupyter", "image": "quay.io/jupyter/pytorch-notebook@" + digest, "ports": []any{M{"port": 8888}}}}},
 		tc{name: "gpuclass ok", plural: "gpuclasses", obj: M{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUClass", "metadata": M{"name": "h100"},
 			"spec": M{"vendor": "nvidia", "model": "H100", "mode": "passthrough", "source": M{"devicePlugin": M{"resourceName": "nvidia.com/GH100_H100_SXM5_80GB"}}}}},
 	)
