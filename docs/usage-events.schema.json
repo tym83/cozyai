@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tym83/cozyai/blob/main/docs/usage-events.schema.json",
+  "title": "cozyai usage event",
+  "description": "CloudEvents 1.0 envelope (structured JSON mode) carrying one usage record. Types: ai.aenix.io.usage.tokens (one gateway request that reached a model) and ai.aenix.io.usage.interval (one state of a billable interval). Money is always a decimal string. Consumers must ignore unknown fields: the contract only grows.",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema", "data"],
+  "properties": {
+    "specversion": {"const": "1.0"},
+    "id": {"type": "string", "minLength": 1, "description": "tokens: the request id; interval: <intervalId>#<sequence>. Consumers deduplicate on (source, id)."},
+    "source": {"type": "string", "minLength": 1, "description": "Producer URI, e.g. //cozy-ai/gateway/<replica> or //cozy-ai/meter-agent/<workload cluster>."},
+    "type": {"enum": ["ai.aenix.io.usage.tokens", "ai.aenix.io.usage.interval"]},
+    "subject": {"type": "string", "description": "The tenant."},
+    "time": {"type": "string", "format": "date-time"},
+    "datacontenttype": {"const": "application/json"},
+    "dataschema": {"type": "string"},
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"type": {"const": "ai.aenix.io.usage.tokens"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tokenUsage"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "ai.aenix.io.usage.interval"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/intervalUsage"}}}
+    }
+  ],
+  "$defs": {
+    "nonEmpty": {"type": "string", "minLength": 1},
+    "decimal": {"type": "string", "pattern": "^-?[0-9]{1,15}(\\.[0-9]{1,12})?$"},
+    "count": {"type": "integer", "minimum": 0},
+    "attribution": {
+      "type": "object",
+      "required": ["tenant"],
+      "properties": {
+        "tenant": {"$ref": "#/$defs/nonEmpty", "description": "Tenant namespace on the management cluster."},
+        "org": {"type": "string", "description": "Organisation: the customer in the GPU cloud, the AEP organisation in the enterprise edition."},
+        "tier": {"type": "string", "description": "AEP tier (environment), e.g. prod."},
+        "project": {"type": "string"},
+        "component": {"type": "string"},
+        "user": {"type": "string", "description": "End-user identity (Keycloak subject)."},
+        "aisystem": {"type": "string", "description": "AEP AISystem name."},
+        "key": {"type": "string", "description": "API key id; never the key or its hash."},
+        "model": {"type": "string", "description": "Gateway model name."},
+        "revision": {"type": "string", "description": "InferenceEndpoint revision name."}
+      }
+    },
+    "pricing": {
+      "type": "object",
+      "description": "Added by the meter on export; producers omit it.",
+      "required": ["rateCard", "currency", "amount"],
+      "properties": {
+        "rateCard": {"$ref": "#/$defs/nonEmpty"},
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+        "amount": {"$ref": "#/$defs/decimal"}
+      }
+    },
+    "tokenUsage": {
+      "allOf": [{"$ref": "#/$defs/attribution"}],
+      "type": "object",
+      "required": ["requestId", "tenant", "model", "endpoint", "route", "inputTokens", "outputTokens", "cachedInputTokens", "estimated", "batch", "statusCode", "startedAt", "finishedAt"],
+      "properties": {
+        "requestId": {"$ref": "#/$defs/nonEmpty", "description": "Idempotency key."},
+        "endpoint": {"$ref": "#/$defs/nonEmpty", "description": "<namespace>/<name> of the InferenceEndpoint or external/<provider>."},
+        "route": {"enum": ["chat.completions", "completions", "responses", "embeddings", "rerank", "audio.transcriptions"]},
+        "inputTokens": {"$ref": "#/$defs/count"},
+        "outputTokens": {"$ref": "#/$defs/count"},
+        "cachedInputTokens": {"$ref": "#/$defs/count", "description": "Prefix-cache hits, included in inputTokens."},
+        "estimated": {"type": "boolean", "description": "Counted by the gateway from streamed chunks because the model returned no usage."},
+        "batch": {"type": "boolean"},
+        "statusCode": {"type": "integer"},
+        "startedAt": {"type": "string", "format": "date-time"},
+        "finishedAt": {"type": "string", "format": "date-time"},
+        "gateway": {"type": "string"},
+        "pricing": {"$ref": "#/$defs/pricing"}
+      }
+    },
+    "intervalUsage": {
+      "allOf": [{"$ref": "#/$defs/attribution"}],
+      "type": "object",
+      "required": ["intervalId", "sequence", "product", "tenant", "workloadCluster", "namespace", "objectKind", "objectName", "gpuCount", "cpuMillis", "memoryBytes", "storageBytes", "capacityClass", "start", "checkpointAt", "billable"],
+      "properties": {
+        "intervalId": {"$ref": "#/$defs/nonEmpty", "description": "<podUID>/<restartCount> for pods, <uid>/0 for nodes, VMs and volumes."},
+        "sequence": {"$ref": "#/$defs/count", "description": "Consumers keep the highest sequence per intervalId."},
+        "product": {"enum": ["gpu-pod", "serverless-worker", "inference-endpoint", "sandbox", "sandbox-warm", "vm", "warm-node", "volume"]},
+        "workloadCluster": {"$ref": "#/$defs/nonEmpty"},
+        "namespace": {"type": "string"},
+        "objectKind": {"type": "string"},
+        "objectName": {"type": "string"},
+        "objectUid": {"type": "string"},
+        "resourceClass": {"type": "string", "description": "Storage class for volumes, node class for warm nodes."},
+        "gpuClass": {"type": "string"},
+        "gpuCount": {"$ref": "#/$defs/count"},
+        "cpuMillis": {"$ref": "#/$defs/count"},
+        "memoryBytes": {"$ref": "#/$defs/count"},
+        "storageBytes": {"$ref": "#/$defs/count"},
+        "capacityClass": {"enum": ["on-demand", "interruptible", "reserve"]},
+        "templateId": {"type": "string"},
+        "templateVersion": {"type": "string"},
+        "start": {"type": "string", "format": "date-time"},
+        "end": {"type": "string", "format": "date-time", "description": "Absent while the interval is open."},
+        "endSource": {"enum": ["container-terminated", "pod-deleted", "finalizer-timeout", "node-lost", "reconciled", "object-deleted"]},
+        "checkpointAt": {"type": "string", "format": "date-time"},
+        "billable": {"type": "boolean"},
+        "pricing": {"$ref": "#/$defs/pricing"}
+      },
+      "dependentRequired": {"end": ["endSource"], "endSource": ["end"]}
+    }
+  }
+}

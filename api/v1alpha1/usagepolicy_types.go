@@ -51,7 +51,7 @@ type Threshold struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=1000
-	BudgetPercent *int32 `json:"budgetPercent,omitempty"`
+	BudgetPercent *int32      `json:"budgetPercent,omitempty"`
 	Action        UsageAction `json:"action"`
 }
 
