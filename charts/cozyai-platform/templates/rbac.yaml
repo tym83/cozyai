@@ -1,0 +1,166 @@
+{{- /*
+Permissions per component, following docs/contracts.md ("Kubernetes field
+ownership"). Placeholders: each implementation narrows or extends its role
+in the same pull request that adds the behaviour.
+*/ -}}
+{{- $ns := .Release.Namespace }}
+{{- if .Values.components.controller.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:controller
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "controller") | nindent 4 }}
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["*/status", "*/finalizers"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["modelapprovals"]
+    verbs: ["create", "delete"]
+  # Workload cluster kubeconfigs and APIKey target Secrets in tenant namespaces.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  # Remote Flux HelmReleases that install the workload-cluster service set.
+  - apiGroups: ["helm.toolkit.fluxcd.io"]
+    resources: ["helmreleases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cozyai:controller
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "controller") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cozyai:controller
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-controller
+    namespace: {{ $ns }}
+{{- end }}
+{{- if .Values.components.gateway.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:gateway
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 4 }}
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["inferenceendpoints", "usagepolicies", "models", "clustermodels"]
+    verbs: ["get", "list", "watch"]
+{{- end }}
+{{- if .Values.components.serverless.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:serverless
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "serverless") | nindent 4 }}
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["serverlessendpoints", "usagepolicies"]
+    verbs: ["get", "list", "watch"]
+{{- end }}
+{{- if .Values.components.meter.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:meter
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "meter") | nindent 4 }}
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+  # Usage suspension is an annotation on the suspended objects (DESIGN §3.6).
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["inferenceendpoints", "serverlessendpoints", "gpupods", "sandboxpools"]
+    verbs: ["patch"]
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["usagepolicies/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+{{- end }}
+{{- if .Values.components.sandboxApi.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:sandbox-api
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "sandbox-api") | nindent 4 }}
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["sandboxpools", "usagepolicies"]
+    verbs: ["get", "list", "watch"]
+{{- end }}
+{{- range $key, $name := dict "gateway" "gateway" "serverless" "serverless" "meter" "meter" "sandboxApi" "sandbox-api" }}
+{{- if (index $.Values.components $key).enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cozyai:{{ $name }}
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" $ "name" $name) | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cozyai:{{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-{{ $name }}
+    namespace: {{ $ns }}
+{{- end }}
+{{- end }}
+---
+# Leader election and gateway activation leases live in the release
+# namespace (docs/contracts.md "Activation").
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cozyai:leases
+  namespace: {{ $ns }}
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cozyai:leases
+  namespace: {{ $ns }}
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cozyai:leases
+subjects:
+{{- range $key, $name := dict "controller" "controller" "gateway" "gateway" "serverless" "serverless" "meter" "meter" "sandboxApi" "sandbox-api" }}
+{{- if (index $.Values.components $key).enabled }}
+  - kind: ServiceAccount
+    name: cozyai-{{ $name }}
+    namespace: {{ $ns }}
+{{- end }}
+{{- end }}

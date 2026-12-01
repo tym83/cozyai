@@ -1,0 +1,61 @@
+# Installed into cozy-ai on the management cluster (DESIGN §3.2). Customer
+# code never runs here: the meter agent image below is deployed by the
+# controller into workload clusters, not by this chart.
+
+global:
+  # Registry mirror prefix for disconnected installs, e.g. registry.local:5000.
+  imageRegistry: ""
+
+namespace:
+  # Create the cozy-ai Namespace from this chart. Cozystack packages create
+  # the release namespace themselves, so this is off by default.
+  create: false
+  name: cozy-ai
+
+# Images. tag defaults to the chart appVersion; digest, when set, pins it.
+images:
+  controller:
+    repository: ghcr.io/tym83/cozyai-controller
+    tag: ""
+    digest: ""
+  gateway:
+    repository: ghcr.io/tym83/cozyai-gateway
+    tag: ""
+    digest: ""
+  serverless:
+    repository: ghcr.io/tym83/cozyai-serverless
+    tag: ""
+    digest: ""
+  meter:
+    repository: ghcr.io/tym83/cozyai-meter
+    tag: ""
+    digest: ""
+  meterAgent:
+    repository: ghcr.io/tym83/cozyai-meter-agent
+    tag: ""
+    digest: ""
+  sandboxApi:
+    repository: ghcr.io/tym83/cozyai-sandbox-api
+    tag: ""
+    digest: ""
+
+# Install the ai.aenix.io GPUClass shim. Turn off once cozystack.io GPUClass
+# (cozystack/cozystack#4998) ships in every supported Cozystack version. The
+# CRD carries helm.sh/resource-policy=keep, so turning this off never deletes
+# existing classes.
+gpuClassShim:
+  enabled: true
+
+# Components. Workloads are added by the component implementations; this
+# skeleton only provisions identities and permissions.
+components:
+  controller:
+    enabled: true
+  gateway:
+    enabled: true
+  serverless:
+    enabled: true
+  meter:
+    enabled: true
+  sandboxApi:
+    enabled: true

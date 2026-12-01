@@ -1,0 +1,3 @@
+{{- if .Values.gpuClassShim.enabled }}
+{{ .Files.Get "files/ai.aenix.io_gpuclasses.yaml" }}
+{{- end }}
