@@ -57,16 +57,32 @@ type APIKey struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	RevokedAt      *time.Time
+	// Source is KeySourceAPI or KeySourceGitOps.
+	Source string
+	// K8sRef is "<namespace>/<name>/<uid>" of the APIKey object for
+	// KeySourceGitOps keys.
+	K8sRef string
 }
+
+// Key sources. GitOps keys are written only by the controller from APIKey
+// objects; the admin API refuses to modify them (409).
+const (
+	KeySourceAPI    = "api"
+	KeySourceGitOps = "gitops"
+)
 
 // Usable reports whether the key may authenticate a request at now.
 func (k APIKey) Usable(now time.Time) bool {
 	return k.RevokedAt == nil && (k.ExpiresAt == nil || now.Before(*k.ExpiresAt))
 }
 
-// APIKeys is owned by the gateway admin API (and the AEP bridge through it).
+// APIKeys is written by the gateway admin API (source api) and by the
+// controller's APIKey reconciler (source gitops); the gateway reads it.
 type APIKeys interface {
 	Create(ctx context.Context, k APIKey) error
+	// UpsertGitOps creates or updates the projection of an APIKey object by
+	// K8sRef. HMAC is set only on create or when an external secret rotates.
+	UpsertGitOps(ctx context.Context, k APIKey) error
 	// GetByHMAC looks up an unrevoked or revoked key; callers check Usable.
 	GetByHMAC(ctx context.Context, hmac []byte) (APIKey, error)
 	Get(ctx context.Context, id string) (APIKey, error)

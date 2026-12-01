@@ -44,8 +44,8 @@ func TestCRDsValidOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 11 {
-		t.Fatalf("expected 11 CRDs, found %d", len(paths))
+	if len(paths) != 12 {
+		t.Fatalf("expected 12 CRDs, found %d", len(paths))
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -177,6 +177,10 @@ func TestAdmission(t *testing.T) {
 			"thresholds": []any{M{"name": "low", "balanceBelow": "20", "action": "alert"}, M{"name": "zero", "balanceBelow": "0", "action": "suspend"}, M{"name": "budget", "budgetPercent": 100, "action": "block-new"}}})},
 		{name: "policy float money", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "creditLimit": "1e3"}), wantErr: "creditLimit"},
 		{name: "policy threshold both", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "thresholds": []any{M{"name": "x", "balanceBelow": "1", "budgetPercent": 50, "action": "alert"}}}), wantErr: "exactly one of balanceBelow or budgetPercent"},
+		{name: "apikey ok", plural: "apikeys", obj: object("APIKey", M{"owner": M{"name": "billing-svc"}, "allowedModels": []any{"qwen-0.5b"}, "limits": M{"requestsPerMinute": 60}, "secretTarget": M{"name": "llm-key"}})},
+		{name: "apikey external", plural: "apikeys", obj: object("APIKey", M{"owner": M{"name": "svc"}, "externalSecretRef": M{"name": "vault-key", "key": "token"}})},
+		{name: "apikey no material source", plural: "apikeys", obj: object("APIKey", M{"owner": M{"name": "svc"}}), wantErr: "exactly one of secretTarget or externalSecretRef"},
+		{name: "apikey source switch", plural: "apikeys", obj: object("APIKey", M{"owner": M{"name": "svc"}, "externalSecretRef": M{"name": "v", "key": "k"}}), old: object("APIKey", M{"owner": M{"name": "svc"}, "secretTarget": M{"name": "s"}}), wantErr: "immutable"},
 		{name: "policy bad action", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "thresholds": []any{M{"name": "x", "balanceBelow": "1", "action": "kill"}}}), wantErr: "Unsupported value"},
 	}
 	rateCard := func(price string) M {

@@ -33,7 +33,14 @@ CREATE TABLE api_keys (
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
     revoked_at      timestamptz,
-    CHECK ((budget IS NULL) = (budget_period IS NULL))
+    -- source 'api' keys live only here (exportable as APIKey manifests
+    -- without material); source 'gitops' rows are projections of an APIKey
+    -- object (k8s_ref = "<namespace>/<name>/<uid>") and are written only by
+    -- the controller.
+    source          text NOT NULL DEFAULT 'api' CHECK (source IN ('api', 'gitops')),
+    k8s_ref         text UNIQUE,
+    CHECK ((budget IS NULL) = (budget_period IS NULL)),
+    CHECK ((source = 'gitops') = (k8s_ref IS NOT NULL))
 );
 CREATE INDEX api_keys_tenant ON api_keys (tenant) WHERE revoked_at IS NULL;
 
