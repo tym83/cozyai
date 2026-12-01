@@ -1,0 +1,466 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: inferenceendpoints.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: InferenceEndpoint
+    listKind: InferenceEndpointList
+    plural: inferenceendpoints
+    shortNames:
+    - aiep
+    singular: inferenceendpoint
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.backend
+      name: Backend
+      type: string
+    - jsonPath: .status.publishedName
+      name: Model
+      type: string
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .status.reason
+      name: Reason
+      type: string
+    - jsonPath: .status.readyReplicas
+      name: Ready
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          InferenceEndpoint serves a model from the catalog in the tenant's
+          workload cluster and publishes it in the gateway.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: InferenceEndpointSpec is owned by Flux through the application
+              chart.
+            properties:
+              backend:
+                default: vllm
+                description: InferenceBackend is the serving runtime of an endpoint.
+                enum:
+                - vllm
+                - triton
+                - dynamo
+                - kserve
+                type: string
+              capacityClass:
+                default: on-demand
+                description: |-
+                  CapacityClass is the commercial class of capacity a workload runs on.
+                  Interruptible workloads go through Kueue and can be preempted with SIGTERM
+                  and a 30 second grace period.
+                enum:
+                - on-demand
+                - interruptible
+                type: string
+              cpu:
+                description: CPURequest runs a workload without GPUs.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: "2"
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 8Gi
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
+              engine:
+                description: EngineOptions are runtime options of the serving engine.
+                properties:
+                  maxModelLen:
+                    description: MaxModelLen is the context length in tokens.
+                    format: int32
+                    minimum: 256
+                    type: integer
+                  quantization:
+                    enum:
+                    - awq
+                    - gptq
+                    - fp8
+                    type: string
+                  tensorParallelSize:
+                    enum:
+                    - 1
+                    - 2
+                    - 4
+                    - 8
+                    format: int32
+                    type: integer
+                type: object
+              gpu:
+                description: GPU and CPU are mutually exclusive; exactly one is set.
+                properties:
+                  class:
+                    description: Class is the name of a GPUClass.
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                  count:
+                    default: 1
+                    description: Count is the number of GPUs.
+                    enum:
+                    - 1
+                    - 2
+                    - 4
+                    - 8
+                    format: int32
+                    type: integer
+                required:
+                - class
+                type: object
+              loraAdapters:
+                items:
+                  description: |-
+                    LoRAAdapter serves an adapter on the endpoint's base model under its own
+                    gateway name.
+                  properties:
+                    model:
+                      description: ModelReference points at a Model in the same namespace
+                        or at a ClusterModel.
+                      properties:
+                        kind:
+                          default: Model
+                          enum:
+                          - Model
+                          - ClusterModel
+                          type: string
+                        name:
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    name:
+                      description: Name is the model name clients use in requests.
+                      pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$
+                      type: string
+                  required:
+                  - model
+                  - name
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              publish:
+                description: Publish exposes the endpoint through the gateway.
+                properties:
+                  name:
+                    description: |-
+                      Name is the model name in requests and /v1/models. Names are unique
+                      per tenant; public names are unique globally.
+                    pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$
+                    type: string
+                  visibility:
+                    default: tenant
+                    description: Visibility is who may call a published endpoint through
+                      the gateway.
+                    enum:
+                    - tenant
+                    - public
+                    type: string
+                required:
+                - name
+                type: object
+              revisions:
+                items:
+                  description: |-
+                    EndpointRevision is one model digest behind the endpoint with a traffic
+                    weight. Rollback is a weight change; a revision with weight 0 and mirror
+                    true receives shadow traffic whose responses are discarded.
+                  properties:
+                    digest:
+                      description: |-
+                        Digest pins the model digest. When empty the controller resolves it
+                        from the model status once and records it in status; it never follows
+                        a changed digest silently.
+                      pattern: ^sha256:[0-9a-f]{64}$
+                      type: string
+                    mirror:
+                      description: Mirror sends a copy of traffic to a zero-weight
+                        revision.
+                      type: boolean
+                    model:
+                      description: ModelReference points at a Model in the same namespace
+                        or at a ClusterModel.
+                      properties:
+                        kind:
+                          default: Model
+                          enum:
+                          - Model
+                          - ClusterModel
+                          type: string
+                        name:
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    name:
+                      pattern: ^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$
+                      type: string
+                    weight:
+                      description: Weight is the share of traffic in percent.
+                      format: int32
+                      maximum: 100
+                      minimum: 0
+                      type: integer
+                  required:
+                  - model
+                  - name
+                  - weight
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a mirror revision must have weight 0
+                    rule: '!has(self.mirror) || !self.mirror || self.weight == 0'
+                maxItems: 8
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              scaling:
+                default:
+                  idleTimeout: 10m
+                  maxReplicas: 1
+                  minReplicas: 0
+                description: |-
+                  Scaling bounds the replicas of an endpoint. Only the controller changes
+                  the replica count (DESIGN §3.6).
+                properties:
+                  idleTimeout:
+                    default: 10m
+                    description: |-
+                      IdleTimeout is the time without requests before scaling to
+                      minReplicas when it is 0.
+                    type: string
+                  maxReplicas:
+                    default: 1
+                    format: int32
+                    maximum: 64
+                    minimum: 1
+                    type: integer
+                  minReplicas:
+                    default: 0
+                    description: MinReplicas 0 allows scale to zero.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  targetInFlight:
+                    description: |-
+                      TargetInFlight is the in-flight requests per replica the scaler aims
+                      for when scaling up.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                required:
+                - maxReplicas
+                - minReplicas
+                type: object
+                x-kubernetes-validations:
+                - message: minReplicas must not exceed maxReplicas
+                  rule: self.minReplicas <= self.maxReplicas
+              suspended:
+                description: |-
+                  Suspended is the user's switch: 0 replicas, requests are refused with
+                  reason Suspended. Suspension by a UsagePolicy is not this field.
+                type: boolean
+            required:
+            - revisions
+            type: object
+            x-kubernetes-validations:
+            - message: exactly one of gpu or cpu must be set
+              rule: has(self.gpu) != has(self.cpu)
+            - message: revision weights must sum to 100
+              rule: self.revisions.map(r, r.weight).sum() == 100
+          status:
+            description: InferenceEndpointStatus is written by the controller.
+            properties:
+              conditions:
+                description: 'Conditions: Ready, Approved, Published, Suspended.'
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              lastActivationTime:
+                format: date-time
+                type: string
+              message:
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              publishedName:
+                description: PublishedName is the gateway model name in effect.
+                type: string
+              readyReplicas:
+                format: int32
+                type: integer
+              reason:
+                description: Reason is set when State is Failed.
+                enum:
+                - NoCapacity
+                - QuotaExceeded
+                - ImagePull
+                - ModelLoad
+                - Unapproved
+                type: string
+              replicas:
+                format: int32
+                type: integer
+              revisions:
+                items:
+                  description: RevisionStatus is the resolved state of one revision.
+                  properties:
+                    digest:
+                      type: string
+                    name:
+                      type: string
+                    readyReplicas:
+                      format: int32
+                      type: integer
+                    replicas:
+                      format: int32
+                      type: integer
+                    weight:
+                      format: int32
+                      type: integer
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              serviceURL:
+                description: |-
+                  ServiceURL is the in-cluster URL the gateway routes to, reachable from
+                  the management cluster.
+                type: string
+              state:
+                description: |-
+                  EndpointState is the endpoint state machine of DESIGN §4.3:
+                  Pending → Loading → Ready ↔ Scaling → Idle (0 replicas) → Activating → Ready;
+                  Failed with a reason.
+                enum:
+                - Pending
+                - Loading
+                - Ready
+                - Scaling
+                - Idle
+                - Activating
+                - Failed
+                type: string
+              workload:
+                description: WorkloadRef is where the controller placed an object
+                  in a workload cluster.
+                properties:
+                  cluster:
+                    description: Cluster is the workload cluster name (ComputePlane
+                      or AEP app cluster).
+                    type: string
+                  namespace:
+                    description: Namespace in the workload cluster.
+                    type: string
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

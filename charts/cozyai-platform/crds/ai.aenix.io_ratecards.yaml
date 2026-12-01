@@ -1,0 +1,198 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: ratecards.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: RateCard
+    listKind: RateCardList
+    plural: ratecards
+    shortNames:
+    - airatecard
+    singular: ratecard
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.series
+      name: Series
+      type: string
+    - jsonPath: .spec.effectiveFrom
+      name: Effective
+      type: date
+    - jsonPath: .spec.currency
+      name: Currency
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: RateCard is an immutable, versioned price list.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              RateCardSpec is a full price list. Every billable second is priced by
+              the card of its series in effect at that second.
+            properties:
+              batchDiscountPercent:
+                description: BatchDiscountPercent applies to /v1/batches token prices.
+                format: int32
+                maximum: 100
+                minimum: 0
+                type: integer
+              cpu:
+                description: ComputePrice prices CPU and memory of CPU-only workloads.
+                properties:
+                  memoryGiBPerSecond:
+                    description: |-
+                      Price is a non-negative decimal unit price with up to 12 fractional
+                      digits, for example "0.000694444444" per GPU-second.
+                    pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                    type: string
+                  vcpuPerSecond:
+                    description: |-
+                      Price is a non-negative decimal unit price with up to 12 fractional
+                      digits, for example "0.000694444444" per GPU-second.
+                    pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                    type: string
+                required:
+                - memoryGiBPerSecond
+                - vcpuPerSecond
+                type: object
+              currency:
+                pattern: ^[A-Z]{3}$
+                type: string
+              effectiveFrom:
+                description: |-
+                  EffectiveFrom must be in the future when the card is created; this is
+                  enforced by the controller, not the schema.
+                format: date-time
+                type: string
+              gpu:
+                additionalProperties:
+                  description: GPUPrice is the price of one GPU of a class per second.
+                  properties:
+                    interruptiblePerSecond:
+                      description: |-
+                        Price is a non-negative decimal unit price with up to 12 fractional
+                        digits, for example "0.000694444444" per GPU-second.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                    onDemandPerSecond:
+                      description: |-
+                        Price is a non-negative decimal unit price with up to 12 fractional
+                        digits, for example "0.000694444444" per GPU-second.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                    warmNodePerSecond:
+                      description: |-
+                        WarmNodePerSecond is the reserve price per GPU of a warm ComputePlane
+                        node and of idle serverless workers kept by minWorkers.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                  required:
+                  - onDemandPerSecond
+                  type: object
+                description: GPU prices by GPUClass name.
+                type: object
+              sandbox:
+                description: SandboxPrice prices agent sandboxes.
+                properties:
+                  activePerSecond:
+                    description: |-
+                      Price is a non-negative decimal unit price with up to 12 fractional
+                      digits, for example "0.000694444444" per GPU-second.
+                    pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                    type: string
+                  warmPerSecond:
+                    description: |-
+                      Price is a non-negative decimal unit price with up to 12 fractional
+                      digits, for example "0.000694444444" per GPU-second.
+                    pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                    type: string
+                required:
+                - activePerSecond
+                - warmPerSecond
+                type: object
+              series:
+                default: default
+                description: |-
+                  Series groups versions of one price list; the effective card at time t
+                  is the one with the greatest effectiveFrom <= t.
+                pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                type: string
+              storage:
+                additionalProperties:
+                  description: StoragePrice is the price of a storage class per GiB-hour.
+                  properties:
+                    perGiBHour:
+                      description: |-
+                        Price is a non-negative decimal unit price with up to 12 fractional
+                        digits, for example "0.000694444444" per GPU-second.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                  required:
+                  - perGiBHour
+                  type: object
+                description: Storage prices by storage class.
+                type: object
+              tokens:
+                additionalProperties:
+                  description: TokenPrice is the price of a model's tokens per million.
+                  properties:
+                    cachedInputPerMillion:
+                      description: |-
+                        CachedInputPerMillion applies to prefix-cache hits; unset means the
+                        input price.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                    inputPerMillion:
+                      description: |-
+                        Price is a non-negative decimal unit price with up to 12 fractional
+                        digits, for example "0.000694444444" per GPU-second.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                    outputPerMillion:
+                      description: |-
+                        Price is a non-negative decimal unit price with up to 12 fractional
+                        digits, for example "0.000694444444" per GPU-second.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
+                  required:
+                  - inputPerMillion
+                  - outputPerMillion
+                  type: object
+                description: Tokens prices by gateway model name.
+                type: object
+            required:
+            - currency
+            - effectiveFrom
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: RateCard is immutable; create a new version with a later effectiveFrom
+          rule: self.spec == oldSelf.spec
+    served: true
+    storage: true
+    subresources: {}

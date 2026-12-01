@@ -1,0 +1,280 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: usagepolicies.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: UsagePolicy
+    listKind: UsagePolicyList
+    plural: usagepolicies
+    singular: usagepolicy
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .status.balance
+      name: Balance
+      type: string
+    - jsonPath: .status.spent
+      name: Spent
+      type: string
+    - jsonPath: .status.projectedBurnPerHour
+      name: Burn/h
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: UsagePolicy sets budget, prepaid limits and actions for a tenant.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              UsagePolicySpec is written by the provider, billing or the AEP operator,
+              never by the tenant. One policy per tenant namespace, named "default".
+            properties:
+              budget:
+                description: Budget caps spending per period regardless of balance.
+                properties:
+                  amount:
+                    description: |-
+                      Amount is a non-negative decimal money amount in the currency of the
+                      enclosing object, with up to 9 fractional digits, for example "12.50".
+                      Money is never a float.
+                    pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                    type: string
+                  period:
+                    default: month
+                    description: BudgetPeriod is the window a budget applies to.
+                    enum:
+                    - day
+                    - month
+                    - total
+                    type: string
+                required:
+                - amount
+                type: object
+              creditLimit:
+                description: CreditLimit is how far the balance may go below zero.
+                pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                type: string
+              currency:
+                description: Currency is an ISO 4217 code and must match the rate
+                  card.
+                pattern: ^[A-Z]{3}$
+                type: string
+              dataRetentionAfterSuspend:
+                description: |-
+                  DataRetentionAfterSuspend deletes stored data (volumes) this long after
+                  suspension; unset keeps data until the provider acts.
+                type: string
+              hysteresis:
+                description: |-
+                  Hysteresis is the margin above a threshold the available balance must
+                  reach before its action is lifted, so that state does not flap.
+                pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                type: string
+              minStartBalance:
+                description: |-
+                  MinStartBalance is the balance required to start a new workload: a fixed
+                  amount, or the price of the requested configuration for a number of hours.
+                properties:
+                  amount:
+                    description: |-
+                      Amount is a non-negative decimal money amount in the currency of the
+                      enclosing object, with up to 9 fractional digits, for example "12.50".
+                      Money is never a float.
+                    pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                    type: string
+                  hours:
+                    format: int32
+                    maximum: 720
+                    minimum: 1
+                    type: integer
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one of amount or hours must be set
+                  rule: has(self.amount) != has(self.hours)
+              prepaid:
+                description: |-
+                  Prepaid enables balance accounting; without it only the budget and
+                  budgetPercent thresholds apply (enterprise edition).
+                type: boolean
+              thresholds:
+                items:
+                  description: |-
+                    Threshold triggers an action when the available balance (balance plus
+                    credit limit) falls below BalanceBelow, or when spending in the budget
+                    period reaches BudgetPercent of the budget.
+                  properties:
+                    action:
+                      description: |-
+                        UsageAction is what happens when a threshold is crossed. Actions are
+                        ordered: alert < block-new < suspend. Suspension first stops admission
+                        (gateway, APIs, creation), then stops workloads (DESIGN §9.5).
+                      enum:
+                      - alert
+                      - block-new
+                      - suspend
+                      type: string
+                    balanceBelow:
+                      description: |-
+                        Amount is a non-negative decimal money amount in the currency of the
+                        enclosing object, with up to 9 fractional digits, for example "12.50".
+                        Money is never a float.
+                      pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                      type: string
+                    budgetPercent:
+                      format: int32
+                      maximum: 1000
+                      minimum: 1
+                      type: integer
+                    name:
+                      pattern: ^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$
+                      type: string
+                  required:
+                  - action
+                  - name
+                  type: object
+                  x-kubernetes-validations:
+                  - message: exactly one of balanceBelow or budgetPercent must be
+                      set
+                    rule: has(self.balanceBelow) != has(self.budgetPercent)
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - currency
+            type: object
+          status:
+            description: |-
+              UsagePolicyStatus is written by the meter only. Money values are strings
+              because they may be negative.
+            properties:
+              activeThreshold:
+                description: ActiveThreshold is the threshold that produced State.
+                type: string
+              balance:
+                description: Balance is the prepaid balance including charges up to
+                  EvaluatedAt.
+                pattern: ^-?[0-9]{1,15}(\.[0-9]{1,9})?$
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              evaluatedAt:
+                format: date-time
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              periodStart:
+                format: date-time
+                type: string
+              projectedBurnPerHour:
+                description: ProjectedBurnPerHour is the price of running workloads
+                  per hour.
+                pattern: ^-?[0-9]{1,15}(\.[0-9]{1,9})?$
+                type: string
+              spent:
+                description: Spent in the current budget period.
+                pattern: ^-?[0-9]{1,15}(\.[0-9]{1,9})?$
+                type: string
+              state:
+                description: UsageState is the evaluated state of a tenant.
+                enum:
+                - OK
+                - Warning
+                - Blocked
+                - Suspended
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

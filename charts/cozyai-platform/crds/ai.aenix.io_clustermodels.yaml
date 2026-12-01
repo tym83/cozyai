@@ -1,0 +1,357 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: clustermodels.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: ClusterModel
+    listKind: ClusterModelList
+    plural: clustermodels
+    shortNames:
+    - aiclustermodel
+    singular: clustermodel
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .spec.task
+      name: Task
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.digest
+      name: Digest
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          ClusterModel is a provider model visible to all tenants. It is downloaded
+          and served in the provider tenant.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ModelSpec describes a model or adapter in the catalog. The spec is
+              immutable except for displayName and description: a new revision of
+              weights is a new Model.
+            properties:
+              baseModel:
+                description: BaseModel is the model an adapter applies to.
+                properties:
+                  kind:
+                    default: Model
+                    enum:
+                    - Model
+                    - ClusterModel
+                    type: string
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              description:
+                maxLength: 4096
+                type: string
+              displayName:
+                maxLength: 256
+                type: string
+              format:
+                default: safetensors
+                description: |-
+                  ModelFormat is the weight format. Only safetensors and gguf are allowed
+                  for LLM weights; onnx, xgboost and sklearn serve the triton backend.
+                enum:
+                - safetensors
+                - gguf
+                - onnx
+                - xgboost
+                - sklearn
+                type: string
+              license:
+                description: License is an SPDX identifier or "other".
+                maxLength: 128
+                type: string
+              signing:
+                description: ModelSigning configures OpenSSF model-signing verification.
+                properties:
+                  identity:
+                    description: Identity is the expected signer identity (certificate
+                      SAN).
+                    type: string
+                  issuer:
+                    description: Issuer is the expected OIDC issuer of the signing
+                      certificate.
+                    type: string
+                  required:
+                    description: |-
+                      Required refuses the model when no valid signature is found. It is
+                      forced on in production tiers of the enterprise edition.
+                    type: boolean
+                type: object
+              source:
+                description: ModelSource is where weights come from; exactly one member
+                  is set.
+                properties:
+                  huggingFace:
+                    description: HuggingFaceSource downloads from Hugging Face or
+                      its mirror.
+                    properties:
+                      repo:
+                        description: Repo is "<org>/<name>".
+                        maxLength: 200
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$
+                        type: string
+                      revision:
+                        description: |-
+                          Revision is a commit SHA; branches and tags are refused so that the
+                          download is reproducible.
+                        pattern: ^[0-9a-f]{40}$
+                        type: string
+                      tokenSecretRef:
+                        description: TokenSecretRef holds a Hugging Face token for
+                          gated repositories.
+                        properties:
+                          key:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          name:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                    required:
+                    - repo
+                    - revision
+                    type: object
+                  s3:
+                    description: S3Source downloads from an S3 prefix.
+                    properties:
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName names a Secret with AWS_ACCESS_KEY_ID and
+                          AWS_SECRET_ACCESS_KEY.
+                        type: string
+                      endpoint:
+                        type: string
+                      url:
+                        description: URL is s3://bucket/prefix.
+                        pattern: ^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/.*)?$
+                        type: string
+                    required:
+                    - url
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: exactly one source must be set
+                  rule: '[has(self.huggingFace), has(self.s3)].filter(x, x).size()
+                    == 1'
+              task:
+                default: text-generation
+                description: ModelTask is what the model is served for; it selects
+                  gateway routes.
+                enum:
+                - text-generation
+                - embedding
+                - rerank
+                - transcription
+                - classification
+                type: string
+              trustRemoteCode:
+                description: |-
+                  TrustRemoteCode asks to allow code shipped with the model. A model with
+                  executable files is refused unless a ModelApproval of its digest also
+                  sets trustRemoteCode.
+                type: boolean
+              type:
+                default: model
+                description: ModelType distinguishes base models from adapters.
+                enum:
+                - model
+                - lora-adapter
+                type: string
+            required:
+            - source
+            type: object
+            x-kubernetes-validations:
+            - message: baseModel is required for lora-adapter and forbidden for model
+              rule: 'self.type == ''lora-adapter'' ? has(self.baseModel) : !has(self.baseModel)'
+            - message: source, format and type are immutable; create a new Model
+              rule: self.source == oldSelf.source && self.format == oldSelf.format
+                && self.type == oldSelf.type
+          status:
+            description: ModelStatus is written by the catalog controller.
+            properties:
+              aibomURI:
+                description: AIBOMURI points at the CycloneDX ML-BOM of the model.
+                type: string
+              approvedBy:
+                description: ApprovedBy names the ModelApproval currently admitting
+                  Digest.
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              digest:
+                description: |-
+                  Digest is "sha256:<hex>" of the canonical file manifest (sorted paths
+                  with per-file sha256). It identifies the weights everywhere: in the
+                  bucket path, ModelApproval, endpoint revisions and usage events.
+                pattern: ^sha256:[0-9a-f]{64}$
+                type: string
+              manifestURI:
+                description: |-
+                  ManifestURI points at the per-file digest manifest that init
+                  containers verify before serving.
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                description: ModelPhase is the catalog lifecycle of a Model.
+                enum:
+                - Pending
+                - Downloading
+                - Scanning
+                - Ready
+                - Rejected
+                - Failed
+                type: string
+              scan:
+                description: ModelScan is the result of scanning all files of a model.
+                properties:
+                  findings:
+                    items:
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  hasExecutableCode:
+                    description: |-
+                      HasExecutableCode is true when files with code (custom modeling code,
+                      pickle) were found.
+                    type: boolean
+                  result:
+                    enum:
+                    - Passed
+                    - Failed
+                    type: string
+                  scannedAt:
+                    format: date-time
+                    type: string
+                  scanner:
+                    description: Scanner is the scanner name and version, e.g. "modelscan
+                      0.8.1".
+                    type: string
+                required:
+                - result
+                - scanner
+                type: object
+              signedBy:
+                description: SignedBy is the verified signer identity.
+                type: string
+              sizeBytes:
+                format: int64
+                type: integer
+              storageURI:
+                description: |-
+                  StorageURI is the content-addressed location in the model bucket,
+                  s3://<bucket>/models/sha256/<hex>/.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
