@@ -1,0 +1,9 @@
+.PHONY: build test lint charts-lint
+build:
+	go build ./...
+test:
+	go test ./...
+lint:
+	go vet ./...
+charts-lint:
+	@set -e; for c in charts/*/; do [ -f "$$c/Chart.yaml" ] || continue; helm lint --strict "$$c"; helm template t "$$c" >/dev/null; done
