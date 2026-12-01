@@ -1,0 +1,20 @@
+# ComputePlane of tenant aicust2: one pool "gpu" of two KubeVirt workers that
+# get fake H100s from fake-gpu-operator. The ComputePlane object itself is
+# created by the tenant module (computeplane: true); this only sets its shape.
+apiVersion: apps.cozystack.io/v1alpha1
+kind: ComputePlane
+metadata:
+  name: computeplane
+  namespace: tenant-aicust2
+spec:
+  nodeGroups:
+    gpu:
+      minReplicas: 2
+      maxReplicas: 2
+      diskSize: 30Gi
+      # Required by the chart schema; ignored because resources below win.
+      instanceType: u1.medium
+      resources:
+        cpu: "8"
+        memory: 12Gi
+      roles: [ingress-nginx]

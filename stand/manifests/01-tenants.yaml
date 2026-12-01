@@ -1,0 +1,55 @@
+# Stand tenants under tenant-root. Quotas are caps that keep the stand from
+# crowding out the other workshop tenants; they are not reservations.
+# The platform turns `cpu` into requests.cpu = cpu/10 (KubeVirt CPU
+# allocation ratio 10), so 48 leaves room for two 8-vCPU workers plus the
+# Kamaji control plane pods.
+apiVersion: apps.cozystack.io/v1alpha1
+kind: Tenant
+metadata:
+  name: aiprov
+  namespace: tenant-root
+spec:
+  etcd: false
+  host: ""
+  ingress: false
+  monitoring: false
+  seaweedfs: false
+  computeplane: false
+  resourceQuotas:
+    cpu: "32"
+    memory: 48Gi
+    storage: 200Gi
+---
+apiVersion: apps.cozystack.io/v1alpha1
+kind: Tenant
+metadata:
+  name: aicust1
+  namespace: tenant-root
+spec:
+  etcd: false
+  host: ""
+  ingress: false
+  monitoring: false
+  seaweedfs: false
+  computeplane: true
+  resourceQuotas:
+    cpu: "48"
+    memory: 40Gi
+    storage: 200Gi
+---
+apiVersion: apps.cozystack.io/v1alpha1
+kind: Tenant
+metadata:
+  name: aicust2
+  namespace: tenant-root
+spec:
+  etcd: false
+  host: ""
+  ingress: false
+  monitoring: false
+  seaweedfs: false
+  computeplane: true
+  resourceQuotas:
+    cpu: "48"
+    memory: 40Gi
+    storage: 200Gi
