@@ -159,6 +159,25 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              evaluationResults:
+                items:
+                  properties:
+                    name:
+                      type: string
+                    phase:
+                      type: string
+                    revision:
+                      type: string
+                    scores:
+                      additionalProperties:
+                        type: number
+                      type: object
+                  required:
+                  - name
+                  - phase
+                  - revision
+                  type: object
+                type: array
               evaluations:
                 items:
                   type: string

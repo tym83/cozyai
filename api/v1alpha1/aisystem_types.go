@@ -46,10 +46,18 @@ type AIRelationship struct {
 	Target   string `json:"target"`
 }
 
+type EvaluationSummary struct {
+	Name     string             `json:"name"`
+	Revision string             `json:"revision"`
+	Phase    string             `json:"phase"`
+	Scores   map[string]float64 `json:"scores,omitempty"`
+}
+
 type AISystemStatus struct {
-	ObservedGeneration int64            `json:"observedGeneration,omitempty"`
-	Relationships      []AIRelationship `json:"relationships,omitempty"`
-	Evaluations        []string         `json:"evaluations,omitempty"`
+	ObservedGeneration int64               `json:"observedGeneration,omitempty"`
+	Relationships      []AIRelationship    `json:"relationships,omitempty"`
+	Evaluations        []string            `json:"evaluations,omitempty"`
+	EvaluationResults  []EvaluationSummary `json:"evaluationResults,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`

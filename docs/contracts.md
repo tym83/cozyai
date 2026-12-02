@@ -29,6 +29,8 @@ Shared packages; any binary may import them, they import no `cmd`/component pack
 | `api/v1alpha1` | CRD types, well-known labels, annotations, finalizers, condition types and reasons. |
 | `internal/store` | Schema migrations, migration runner, repository interfaces and their Postgres implementations (each implementation lives next to the interface it implements and is written by the owning component's agent). |
 | `internal/usage` | Usage-event types and CloudEvents envelope; JSON Schema in `docs/usage-events.schema.json`. |
+| `internal/audit` | Metadata-only aep.audit/v1 client with durable per-replica spool and retry to AEP audit-forwarder `/cozyai`. |
+| `internal/enterprise` | Tenant inventory, shadow-AI discovery and EU/bank exports; reads Kubernetes and optionally attribution columns from usage/key tables. |
 | `internal/workload` | `ClusterResolver` and its fake. |
 | `internal/version`, `internal/stub` | Build version; placeholder main used until a binary is implemented. |
 
@@ -273,3 +275,32 @@ Credentials travel only in a non-echoed WebSocket protocol header, not URLs. SSH
 and web exec select only container `workload`. Sessions have structured audit
 start/end events and periodic revocation checks. See [pod access](pod-access.md)
 for the complete wire protocol, deployment, RBAC and audit retention contract.
+
+## 14. Enterprise evaluation and allocation
+
+`AISystem`, immutable `Evaluation` and `EvaluationSchedule` are namespaced in
+`tenant-<org>-<tier>`. `internal/controller/aisystem.Setup(mgr, core.Options)`
+registers all three reconcilers. Evaluations execute Jobs only through the
+workload resolver, using the tier-local gateway/S3 credential Secret. Numeric
+results come from successful Job pod termination messages; samples stay in the
+workload cluster. The image is supplied by digest. Suites require S3 version ID
+and SHA-256. Golden/RAG judges require a single-revision pinned gateway endpoint.
+
+The schedule controller creates unstructured AEP `ChangeRequest` objects in
+`tenant-<org>` for `model-rollback`; AEP owns authorization and weight changes.
+It never writes approvals. Its desired payload contains `namespace`, `endpoint`,
+`revision`, `digest`, `evaluation`, `baselineEvaluation`. See
+[enterprise.md](enterprise.md) for comparisons, source contracts and exports.
+
+Inventory may read **only attribution** from `api_keys` and `usage_events` for
+API-issued keys and observed shadow AI. It never reads key hashes/material and
+never writes either table. The export CLI uses Kubernetes RBAC and an optional
+read-only database credential; no public unauthenticated export is introduced.
+
+New meter route: `GET /v1/usage/allocation`, existing billing role or configured
+internal SA token. Query fields: organization, tier, cluster, gpuClass,
+resourceId, from, to, amount, currency, rateCard, capacityGPUSeconds. Returns
+`cost.Row[]` distributing the AEP source charge by GPU-seconds, with idle rows
+marked Unallocated and `ai.aenix.io/allocation=true`. These replace the source
+capacity allocation and never add a charge. Existing routes are unchanged.
+The feed retains AEP currency; consumers must reject mismatched currencies.

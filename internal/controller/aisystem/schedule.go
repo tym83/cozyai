@@ -72,6 +72,11 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		if err := r.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: s.Status.LastEvaluation}, &e); err != nil {
 			return ctrl.Result{}, err
 		}
+		if !reflect.DeepEqual(e.Spec, s.Spec.Template) {
+			s.Status.LastEvaluation = ""
+			s.Status.LastScheduledAt = nil
+			return r.scheduleStatus(ctx, &s, false, "TemplateChanged", "a new template needs a new evaluation")
+		}
 		if e.Status.Phase != "Complete" && e.Status.Phase != "Failed" {
 			return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 		}
@@ -99,7 +104,7 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 	// Deterministic time slot survives a crash between Create and status update.
 	slot := now.Unix() / int64(s.Spec.Interval.Duration.Seconds())
-	name := fmt.Sprintf("%.35s-%d", s.Name, slot)
+	name := fmt.Sprintf("%.25s-%d-%d", s.Name, s.Generation, slot)
 	e := &api.Evaluation{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace, Labels: map[string]string{api.LabelAISystem: s.Spec.Template.AISystem}, OwnerReferences: []metav1.OwnerReference{{APIVersion: api.GroupVersion.String(), Kind: "EvaluationSchedule", Name: s.Name, UID: s.UID, Controller: ptr(true)}}}, Spec: s.Spec.Template}
 	if err := r.Create(ctx, e); err != nil && !apierrors.IsAlreadyExists(err) {
 		return ctrl.Result{}, err

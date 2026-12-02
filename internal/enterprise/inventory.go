@@ -41,6 +41,7 @@ func Discover(ctx context.Context, c client.Reader, ns string) (Inventory, error
 		s := &out.Systems[i]
 		s.Status.Relationships = nil
 		s.Status.Evaluations = nil
+		s.Status.EvaluationResults = nil
 		byName[s.Name] = s
 	}
 	add := func(system, kind, name, relation, target string) bool {
@@ -93,6 +94,7 @@ func Discover(ctx context.Context, c client.Reader, ns string) (Inventory, error
 	for _, e := range evaluations.Items {
 		if s := byName[e.Spec.AISystem]; s != nil {
 			s.Status.Evaluations = append(s.Status.Evaluations, e.Name)
+			s.Status.EvaluationResults = append(s.Status.EvaluationResults, api.EvaluationSummary{Name: e.Name, Revision: e.Spec.Revision, Phase: e.Status.Phase, Scores: e.Status.Scores})
 		}
 	}
 	// These optional producers use the common AISystem label and object references.

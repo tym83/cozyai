@@ -20,12 +20,15 @@ rules:
     resources: ["*/status", "*/finalizers"]
     verbs: ["get", "update", "patch"]
   - apiGroups: ["ai.aenix.io"]
-    resources: ["modelapprovals"]
+    resources: ["modelapprovals", "evaluations"]
     verbs: ["create", "delete"]
   # Read the provider's immutable-version pod template catalog.
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["aep.aenix.io"]
+    resources: ["changerequests"]
+    verbs: ["get", "create"]
   # Workload cluster kubeconfigs and APIKey target Secrets in tenant namespaces.
   - apiGroups: [""]
     resources: ["secrets"]

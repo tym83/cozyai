@@ -1,0 +1,27 @@
+name: evaluation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s images/evaluation
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.evaluation
+          load: true
+          tags: cozyai-evaluation:test
+          cache-from: type=gha,scope=evaluation
+          cache-to: type=gha,mode=max,scope=evaluation
+      - name: Import actual runner dependencies
+        run: docker run --rm --entrypoint python cozyai-evaluation:test -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
