@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/podaccess"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"github.com/tym83/cozyai/internal/workload"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sync/errgroup"
@@ -47,6 +48,7 @@ func run() error {
 	flag.IntVar(&max, "max-sessions", 128, "Concurrent sessions per replica")
 	flag.DurationVar(&duration, "max-duration", time.Hour, "Maximum session lifetime")
 	flag.Parse()
+	defer telemetry.Start("pod-access")()
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("public-origin must be an HTTPS origin without path or credentials")
@@ -112,7 +114,7 @@ func run() error {
 	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	health.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	for addr, handler := range map[string]http.Handler{":8080": s.Handler(), ":8081": health} {
-		srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
+		srv := &http.Server{Addr: addr, Handler: telemetry.HTTP("pod-access.http", handler), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
 		group.Go(func() error {
 			stop := context.AfterFunc(ctx, func() {
 				shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)

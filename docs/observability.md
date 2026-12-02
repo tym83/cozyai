@@ -111,6 +111,6 @@ namespace-local OTEL Secret in each workload namespace, set
 The generated inference NetworkPolicy permits only these destinations on TCP
 443; use a public HTTPS ingress on that port. No telemetry credential is given
 to the model engine. Downloader uses the shared Python three-signal wrapper;
-model-artifact and both proxy modes use the Go SDK. Publish the changed controller
-and downloader images and pin their new digests before enabling these settings;
-older pinned images do not implement the added flags or SDK.
+model-artifact and both proxy modes use the Go SDK. The chart pins signed controller and downloader images implementing these
+settings. When overriding images, publish and pin compatible builds; older
+images do not implement the added flags or SDK.
