@@ -12,7 +12,7 @@ func Setup(mgr ctrl.Manager, opts core.Options) error {
 	if opts.Resolver == nil {
 		return fmt.Errorf("aisystem: workload resolver is required")
 	}
-	if err := ctrl.NewControllerManagedBy(mgr).Named("aisystem-inventory").For(&api.AISystem{}).Complete(&InventoryReconciler{Client: mgr.GetClient()}); err != nil {
+	if err := ctrl.NewControllerManagedBy(mgr).Named("aisystem-inventory").For(&api.AISystem{}).Complete(&InventoryReconciler{Client: mgr.GetClient(), Pool: opts.InventoryPool}); err != nil {
 		return err
 	}
 	if err := ctrl.NewControllerManagedBy(mgr).Named("evaluation").For(&api.Evaluation{}).Complete(&EvaluationReconciler{Client: mgr.GetClient(), Resolver: opts.Resolver, Image: opts.Images.Evaluation}); err != nil {

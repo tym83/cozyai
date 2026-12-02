@@ -88,6 +88,8 @@ The `ai.aenix.io/aisystem` label associates endpoints/models and optional
 `spec.dataset`, `spec.outputModel` (string references). These are producer
 contracts; absent CRDs are ignored, permission/read failures are not. Inventory
 refreshes every minute and includes Evaluation summaries and numeric scores.
+The controller also reads attribution for API-issued keys and the last 30 days
+of model calls when its inventory database pool is configured.
 
 ```sh
 go run ./cmd/cozyai-enterprise --namespace tenant-bank-prod --format eu-ai-act
@@ -110,7 +112,7 @@ and evaluations, with spreadsheet formula escaping.
 ## Audit client
 
 `internal/audit.New(spoolDir, forwarderURL, token)` creates a client for
-`POST /cozyai`; `Append` persists an `aep.audit/v1` event batch and fsyncs it
+`POST /cozyai`; organization is mandatory on every event. `Append` persists an `aep.audit/v1` event batch and fsyncs it
 before returning. Run `Run(ctx)` in the component lifecycle. Flush retries
 failed HTTP responses with exponential backoff up to one minute. Files are
 removed only after successful acknowledgement. Stable event IDs permit receiver

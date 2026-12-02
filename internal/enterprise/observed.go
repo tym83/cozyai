@@ -79,6 +79,13 @@ func ObserveUsage(ctx context.Context, pool *pgxpool.Pool, tenant string, since 
 	for v := range models {
 		inventory.Shadow.Models = append(inventory.Shadow.Models, v)
 	}
+	for i := range inventory.Systems {
+		relationships := inventory.Systems[i].Status.Relationships
+		sort.Slice(relationships, func(i, j int) bool {
+			a, b := relationships[i], relationships[j]
+			return a.Kind+"/"+a.Name+"/"+a.Relation+"/"+a.Target < b.Kind+"/"+b.Name+"/"+b.Relation+"/"+b.Target
+		})
+	}
 	sort.Strings(inventory.Shadow.Keys)
 	sort.Strings(inventory.Shadow.Models)
 	return nil

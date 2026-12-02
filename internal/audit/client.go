@@ -29,11 +29,18 @@ type Event struct {
 	Source       string  `json:"source"`
 	Action       string  `json:"action"`
 	Actor        string  `json:"actor"`
-	Organization string  `json:"organization,omitempty"`
+	Organization string  `json:"organization"`
 	Resource     string  `json:"resource"`
 	Details      Details `json:"details"`
 }
 type Details struct {
+	KeyID         string `json:"keyID,omitempty"`
+	Endpoint      string `json:"endpoint,omitempty"`
+	Rule          string `json:"rule,omitempty"`
+	Digest        string `json:"digest,omitempty"`
+	ChangeRequest string `json:"changeRequest,omitempty"`
+	ReasonCode    string `json:"reasonCode,omitempty"`
+
 	RequestID string `json:"requestID,omitempty"`
 	AISystem  string `json:"aisystem,omitempty"`
 	Model     string `json:"model,omitempty"`
@@ -68,7 +75,7 @@ func New(dir, endpoint, token string) (*Client, error) {
 // Append returns only after the record and directory entry are durable. Full
 // disks and spool limits are surfaced to the caller, never silently dropped.
 func (c *Client) Append(e Event) error {
-	if e.ID == "" || e.Action == "" || e.Actor == "" || e.Resource == "" || e.Source == "" {
+	if e.ID == "" || e.Action == "" || e.Actor == "" || e.Resource == "" || e.Source == "" || e.Organization == "" {
 		return fmt.Errorf("missing audit identity")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, e.Time); err != nil {

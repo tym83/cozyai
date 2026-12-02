@@ -2,6 +2,7 @@ package aisystem
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/enterprise"
 	"reflect"
@@ -10,7 +11,10 @@ import (
 	"time"
 )
 
-type InventoryReconciler struct{ client.Client }
+type InventoryReconciler struct {
+	client.Client
+	Pool *pgxpool.Pool
+}
 
 func (r *InventoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var s api.AISystem
@@ -20,6 +24,11 @@ func (r *InventoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	inventory, err := enterprise.Discover(ctx, r.Client, s.Namespace)
 	if err != nil {
 		return ctrl.Result{}, err
+	}
+	if r.Pool != nil {
+		if err := enterprise.ObserveUsage(ctx, r.Pool, s.Namespace, time.Now().Add(-30*24*time.Hour), &inventory); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	for _, v := range inventory.Systems {
 		if v.Name == s.Name {

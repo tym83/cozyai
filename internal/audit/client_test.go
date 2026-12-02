@@ -32,7 +32,7 @@ func TestDurableRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := Event{ID: "request-1", Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "gateway", Action: "invoke", Actor: "key/1", Resource: "model/a"}
+	e := Event{Organization: "bank", ID: "request-1", Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "gateway", Action: "invoke", Actor: "key/1", Resource: "model/a"}
 	if err = c.Append(e); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestInvalidAndConflict(t *testing.T) {
 	if c.Append(Event{}) == nil {
 		t.Fatal("invalid accepted")
 	}
-	e := Event{ID: "x", Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "catalog", Actor: "u", Action: "read", Resource: "m"}
+	e := Event{Organization: "bank", ID: "x", Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "catalog", Actor: "u", Action: "read", Resource: "m"}
 	if err := c.Append(e); err != nil {
 		t.Fatal(err)
 	}
