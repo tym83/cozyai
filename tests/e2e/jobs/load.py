@@ -56,6 +56,8 @@ def request(index):
     return result
 
 
+if config.get('alignMinute'):
+    time.sleep(61 - time.time() % 60)
 started = time.monotonic()
 with concurrent.futures.ThreadPoolExecutor(max_workers=config['concurrency']) as pool:
     results = list(pool.map(request, range(config['requests'])))
