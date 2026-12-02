@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/store"
 )
 
@@ -291,21 +292,13 @@ func (c *Cache) Authenticate(ctx context.Context, material string, remote netip.
 			return store.APIKey{}, ErrUnknownKey
 		}
 	}
-	if !k.Usable(now) {
-		return store.APIKey{}, ErrRevokedKey
-	}
-	if len(k.AllowedCIDRs) > 0 {
-		ok := false
-		for _, p := range k.AllowedCIDRs {
-			if remote.IsValid() && p.Contains(remote.Unmap()) {
-				ok = true
-				break
-			}
+	if err := keymaterial.Validate(k, remote, now); err != nil {
+		if !k.Usable(now) {
+			return store.APIKey{}, ErrRevokedKey
 		}
-		if !ok {
-			return store.APIKey{}, ErrSourceDenied
-		}
+		return store.APIKey{}, ErrSourceDenied
 	}
+
 	return k, nil
 }
 

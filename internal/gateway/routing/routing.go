@@ -14,6 +14,7 @@ import (
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
+	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/store"
 	coordination "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -53,7 +54,7 @@ type Router struct {
 }
 
 func Allowed(k store.APIKey, model string) bool {
-	return len(k.AllowedModels) == 0 || slices.Contains(k.AllowedModels, model)
+	return keymaterial.Allowed(k, model)
 }
 func (r *Router) visible(e ai.InferenceEndpoint, tenant string) bool {
 	return e.Spec.Publish != nil && (e.Namespace == tenant || (e.Namespace == r.ProviderTenant && e.Spec.Publish.Visibility == ai.VisibilityPublic))

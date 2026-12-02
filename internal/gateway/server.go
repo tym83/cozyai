@@ -28,6 +28,7 @@ import (
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/gateway/routing"
+	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/usage"
 )
@@ -552,32 +553,5 @@ func rewriteMultipart(body []byte, contentType, model string) ([]byte, string, e
 
 // Forwarded addresses are trusted only from explicitly configured ingress peers.
 func (s *Server) clientAddress(r *http.Request) netip.Addr {
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
-		return netip.Addr{}
-	}
-	current := peer.Addr().Unmap()
-	trusted := func(ip netip.Addr) bool {
-		for _, p := range s.TrustedProxies {
-			if p.Contains(ip) {
-				return true
-			}
-		}
-		return false
-	}
-	if !trusted(current) {
-		return current
-	}
-	chain := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	for i := len(chain) - 1; i >= 0; i-- {
-		ip, err := netip.ParseAddr(strings.TrimSpace(chain[i]))
-		if err != nil {
-			return peer.Addr().Unmap()
-		}
-		current = ip.Unmap()
-		if !trusted(current) {
-			return current
-		}
-	}
-	return current
+	return keymaterial.ClientAddress(r, s.TrustedProxies)
 }
