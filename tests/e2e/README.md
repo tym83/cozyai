@@ -17,12 +17,18 @@ distinct. A stand run with anything other than `pass` exits nonzero, even when
 Go reports a prerequisite as SKIP. Without `COZYAI_E2E=1`, tests make no stand
 requests. Helpers do not retain raw HTTP bodies, kubeconfigs or credentials.
 
-The current main has a serverless API and meter but a placeholder controller/gateway/sandbox API.
-All 39 scenario entry points check real Deployment availability before attempting
-their driver. Only B1 has an end-to-end driver in this revision; R has a separate
-partial authorization driver. Other procedures are specified in `../scenarios`
-but deliberately report `unimplemented` if their dependencies become ready.
-This is an acceptance backlog, not a claim that those scenarios have passed.
+The driver registry in the tagged Go files records the implemented checks.
+Missing components are distinguished from a failed assertion. The work is ongoing;
+scenario procedures without a registered driver still fail acceptance as unimplemented.
+Model fixtures are reconciled by Flux from `fixtures/`; the lock file pins the
+Hugging Face revisions and CPU vLLM image digest. Only repository metadata is
+resolved on the laptop; model weights download in the cluster.
+
+R creates dedicated ServiceAccounts in the two customer namespaces and binds the
+existing product roles. Tokens include the Kubernetes and cozyai audiences and
+remain in memory. CRUD probes use real temporary objects; Secrets contain a dummy
+sentinel, and exec probes run in each customer's ComputePlane. No custom allow-list
+roles are created. Each failed assertion is recorded independently.
 
 ## B1 worker fixtures
 
