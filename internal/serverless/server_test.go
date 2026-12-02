@@ -181,3 +181,33 @@ func TestCorporateWebhookProxyRejectsPrivateTargets(t *testing.T) {
 		t.Fatal("target was not rejected before dialing proxy", err)
 	}
 }
+
+func TestPrivateWebhookAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		host, allowed string
+		wantCalls     int
+	}{
+		{"10.20.30.40", "", 0}, {"10.20.30.40", "10.20.30.40", 1},
+		{"10.20.30.40", "10.20.30.41", 0}, {"127.0.0.1", "127.0.0.1", 0},
+		{"169.254.169.254", "169.254.169.254", 0},
+	} {
+		t.Run(tc.host+"/"+tc.allowed, func(t *testing.T) {
+			calls := 0
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				http.Error(w, "fixture refuses tunnel", http.StatusForbidden)
+			}))
+			defer proxy.Close()
+			t.Setenv("HTTPS_PROXY", proxy.URL)
+			t.Setenv("COZYAI_WEBHOOK_ALLOWED_HOSTS", tc.allowed)
+			response, err := NewWebhookClient().Get("https://" + tc.host + "/callback")
+			if err == nil {
+				response.Body.Close()
+				t.Fatal("fixture unexpectedly succeeded")
+			}
+			if calls != tc.wantCalls {
+				t.Fatalf("proxy calls=%d want=%d: %v", calls, tc.wantCalls, err)
+			}
+		})
+	}
+}

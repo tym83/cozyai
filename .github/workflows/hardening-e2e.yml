@@ -2,6 +2,9 @@ name: hardening-e2e
 on:
   pull_request:
   workflow_call:
+concurrency:
+  group: hardening-e2e-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 permissions:
   contents: read
   packages: write

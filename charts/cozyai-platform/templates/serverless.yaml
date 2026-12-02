@@ -34,6 +34,8 @@ spec:
             - {name: COZYAI_IDENTITY_FILE, value: /etc/cozyai/identity/identity.json}
             {{- end }}
             {{- include "cozyai.corporateEnv" . | nindent 12 }}
+            - name: COZYAI_WEBHOOK_ALLOWED_HOSTS
+              value: {{ join "," .Values.serverless.webhookAllowedHosts | quote }}
             - name: COZYAI_PEPPER_DIR
               value: /etc/cozyai/pepper
             - name: COZYAI_TRUSTED_PROXY_CIDRS

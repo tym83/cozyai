@@ -75,6 +75,8 @@ components:
 # Management API replicas, not customer worker replicas. The controller alone
 # creates/deletes individual customer worker pods in resolved workload clusters.
 serverless:
+  # Exact operator-approved private callback hosts; metadata/loopback remain denied.
+  webhookAllowedHosts: []
   pepperSecret: cozyai-key-pepper
   trustedProxyCIDRs: []
   replicas: 2

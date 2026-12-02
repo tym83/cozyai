@@ -40,7 +40,7 @@ binaries-start:
 .PHONY: evidence hardening-test
 EVIDENCE_OUTPUT ?= evidence.tar.gz
 evidence:
-	python3 tools/evidence.py --run-dir "$(RUN_DIR)" --output "$(EVIDENCE_OUTPUT)" $(if $(COSIGN_KEY),--key "$(COSIGN_KEY)")
+	python3 tools/evidence.py --run-dir "$(RUN_DIR)" --output "$(EVIDENCE_OUTPUT)" $(if $(COSIGN_KEY),--key "$(COSIGN_KEY)") $(if $(COSIGN_OFFLINE),--offline)
 hardening-test:
 	go test ./internal/security ./internal/posture
 	python3 -m unittest discover -s tools -p 'test_*.py'

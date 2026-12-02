@@ -81,6 +81,11 @@ IngressClass must actually point to a privately addressed controller, and privat
 DNS/TLS secrets must be provisioned by the bank. Changing a class name alone
 cannot convert a public load balancer to a private one.
 
+Private webhook callback hosts require the operator-owned
+`serverless.webhookAllowedHosts` exact allow-list; loopback/link-local/metadata
+addresses remain forbidden. Corporate-proxy webhook requests keep destination
+checks and never silently fall back to direct egress.
+
 Set `gateway.ingress.host` for an arbitrary API hostname; `domain` remains the
 fallback. Serverless, meter and controller workload domain/class/issuer settings
 are independently configurable. Workload clusters still use authenticated HTTPS

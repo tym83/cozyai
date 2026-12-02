@@ -48,7 +48,7 @@ unredacted Secrets, credentials, request payloads or raw namespace dumps.
 ```sh
 make evidence RUN_DIR=artifacts/bank-run EVIDENCE_OUTPUT=dist/evidence.tar.gz
 # For an offline bank signing key/KMS URI:
-make evidence RUN_DIR=artifacts/bank-run EVIDENCE_OUTPUT=dist/evidence.tar.gz COSIGN_KEY=awskms:///key-id
+make evidence RUN_DIR=artifacts/bank-run EVIDENCE_OUTPUT=dist/evidence.tar.gz COSIGN_KEY=awskms:///key-id COSIGN_OFFLINE=1
 cosign verify-blob --bundle dist/evidence.tar.gz.sigstore.json \
   --certificate-identity 'https://github.com/tym83/cozyai/.github/workflows/images.yml@refs/tags/vVERSION' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/evidence.tar.gz

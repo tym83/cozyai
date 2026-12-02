@@ -10,6 +10,9 @@ on:
   push:
     branches: [main, feat/hardening]
     tags: ["v*"]
+concurrency:
+  group: images-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 permissions:
   contents: read
   packages: write
@@ -20,6 +23,7 @@ jobs:
     if: inputs.component != 'runtime-audit'
     runs-on: ubuntu-latest
     strategy:
+      max-parallel: 2
       matrix:
         name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
         variant: [standard, fips]
@@ -74,6 +78,26 @@ jobs:
           platforms: ${{ matrix.name == 'training' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - name: Exercise the shipped runtime and FIPS downgrade guard
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}@${{ steps.build.outputs.digest }}
+          COMPONENT: ${{ matrix.name }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          binary="/$COMPONENT"
+          if [ "$COMPONENT" = downloader ]; then
+            binary=/usr/local/bin/model-artifact
+            docker run --rm --platform linux/amd64 --entrypoint /usr/bin/python3 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; print("downloader imports passed")'
+          fi
+          docker run --rm --platform linux/amd64 --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
+          grep -Ei 'usage' /tmp/runtime-help.log
+          if [ "$VARIANT" = fips ]; then
+            if docker run --rm --platform linux/amd64 --env GODEBUG=fips140=off --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-downgrade.log 2>&1; then
+              echo 'image accepted FIPS downgrade' >&2
+              exit 1
+            fi
+            grep -q 'required FIPS module v1.0.0 is not active' /tmp/runtime-downgrade.log
+          fi
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign the published digest (keyless)
         env:
@@ -110,6 +134,7 @@ jobs:
   provenance:
     needs: subjects
     strategy:
+      max-parallel: 2
       matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
     permissions:
       actions: read
@@ -126,6 +151,7 @@ jobs:
   release-materials:
     needs: [subjects, provenance]
     strategy:
+      max-parallel: 2
       matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:

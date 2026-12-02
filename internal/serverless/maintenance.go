@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,16 @@ func validWebhook(raw string) bool {
 // NewWebhookClient prevents webhooks from reaching internal services, including
 // through redirects or DNS rebinding. HTTPS remains end-to-end verified.
 func NewWebhookClient() *http.Client {
+	allowedHosts := map[string]bool{}
+	for _, host := range strings.Split(os.Getenv("COZYAI_WEBHOOK_ALLOWED_HOSTS"), ",") {
+		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
+			allowedHosts[host] = true
+		}
+	}
+	addressAllowed := func(host string, ip netip.Addr) bool {
+		ip = ip.Unmap()
+		return publicIP(ip) || (allowedHosts[strings.ToLower(host)] && ip.IsPrivate())
+	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -38,7 +49,7 @@ func NewWebhookClient() *http.Client {
 		}
 		for _, ip := range ips {
 			ip = ip.Unmap()
-			if !publicIP(ip) {
+			if !addressAllowed(host, ip) {
 				return nil, fmt.Errorf("webhook target is not public")
 			}
 		}
@@ -82,7 +93,7 @@ func NewWebhookClient() *http.Client {
 					return nil, fmt.Errorf("webhook target has no addresses")
 				}
 				for _, ip := range ips {
-					if !publicIP(ip.Unmap()) {
+					if !addressAllowed(r.URL.Hostname(), ip) {
 						return nil, fmt.Errorf("webhook target is not public")
 					}
 				}

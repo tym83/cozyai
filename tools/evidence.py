@@ -92,11 +92,16 @@ def main():
     p.add_argument("--output", required=True)
     p.add_argument("--threat-model", default="docs/threat-model.md")
     p.add_argument("--key", help="cosign key URI; omit for workload OIDC identity")
+    p.add_argument("--offline", action="store_true", help="key-based signing without public transparency upload")
     a = p.parse_args()
+    if a.offline and not a.key:
+        p.error("--offline requires --key")
     out = pack(a.run_dir, a.output, a.threat_model)
     command = ["cosign", "sign-blob", "--yes", "--bundle", str(out) + ".sigstore.json"]
     if a.key:
         command += ["--key", a.key]
+    if a.offline:
+        command += ["--tlog-upload=false"]
     # No success is reported unless signing succeeds. An unsigned archive left
     # after failure is not a release artifact and must not be published.
     subprocess.run(command + [str(out)], check=True)

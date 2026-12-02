@@ -36,6 +36,10 @@ API Kubernetes, хранилища, прокси и внутренних мар�
 публичный egress. Сам ingress-контроллер, его адреса, DNS и сертификаты должны
 быть внутренними. Имя класса само по себе этого не гарантирует.
 
+Внутренние callback webhook разрешаются точным операторским списком
+`serverless.webhookAllowedHosts`; loopback/link-local/metadata остаются запрещены.
+При настроенном proxy прямого fallback нет.
+
 Произвольный API hostname задаётся через `gateway.ingress.host`; адреса
 serverless, meter и workload ingress настраиваются независимо. Межкластерные
 вызовы сохраняют HTTPS и токены. Образы платформы distroless/non-root; чарты
