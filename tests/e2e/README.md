@@ -17,7 +17,7 @@ distinct. A stand run with anything other than `pass` exits nonzero, even when
 Go reports a prerequisite as SKIP. Without `COZYAI_E2E=1`, tests make no stand
 requests. Helpers do not retain raw HTTP bodies, kubeconfigs or credentials.
 
-The current main has a serverless API but a placeholder controller/gateway/meter.
+The current main has a serverless API and meter but a placeholder controller/gateway/sandbox API.
 All 39 scenario entry points check real Deployment availability before attempting
 their driver. Only B1 has an end-to-end driver in this revision; R has a separate
 partial authorization driver. Other procedures are specified in `../scenarios`
