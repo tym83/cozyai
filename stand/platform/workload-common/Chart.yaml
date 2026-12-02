@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cozyai-e2e-workload
+version: 0.1.0
+description: Certificate issuer for the authorized workshop ComputePlanes
+type: application
