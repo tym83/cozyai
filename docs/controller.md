@@ -61,7 +61,7 @@ ClusterModels never enter this exception path.
 The controller accepts successful results only from a Pod owned by the expected
 Job, validates the strict result schema and bucket paths, and writes Downloaded,
 Scanned, Verified, Approved and Ready conditions. An optional
-`--auto-approve-models` policy creates ModelApproval objects only for scanned,
+`--auto-approve-tenant-models` policy creates ModelApproval objects only for scanned,
 tenant-owned artifacts without executable code. Approval expiry/deletion is
 rechecked at serving time; stale Model status cannot grant permission.
 

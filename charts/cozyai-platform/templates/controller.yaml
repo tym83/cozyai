@@ -45,7 +45,7 @@ spec:
             - --model-bucket-cidrs={{ join "," .Values.controller.modelBucketCIDRs }}
             - --model-bucket-port={{ .Values.controller.modelBucketPort }}
             - --hf-endpoint={{ .Values.controller.hfEndpoint }}
-            - --auto-approve-models={{ .Values.controller.autoApproveModels }}
+            - --auto-approve-tenant-models={{ .Values.controller.autoApproveModels }}
             - --service-monitors={{ .Values.controller.serviceMonitors }}
             - --monitoring-namespace={{ .Values.controller.monitoringNamespace }}
             - --dns-namespace={{ .Values.controller.dnsNamespace }}
