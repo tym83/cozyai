@@ -204,3 +204,27 @@ an RFC3339 millisecond timestamp. The active sandbox interval starts there, and 
 preceding warm interval (`<UID>/<restartCount>/warm`) ends at exactly that instant.
 Warm-node intervals use `<UID>/<reservationEpoch>` when a node leaves and later
 re-enters the warm pool; completed reservations are never reopened.
+## 11. Gateway implementation additions
+
+- `InferenceEndpoint.status.revisions[].serviceURL` is the reachable address of
+  that revision. The controller supplies it for every weighted or shadow
+  revision. A single-revision endpoint may use `status.serviceURL`; a gateway
+  must not silently route a multi-revision endpoint through one shared URL.
+- Gateway file and batch runtime state lives in `gateway_files`,
+  `gateway_batches`, and `gateway_batch_results`. Gateway is their writer.
+  `store.BatchQueue` is the producer subset of `store.Jobs`: the gateway may
+  enqueue batch envelopes, observe results and request cancellation. Serverless
+  remains the sole owner of worker leasing, execution, expiry and retries.
+- The configured batch worker endpoint receives `kind: cozyai.batch/v1`, batch
+  ID, tenant, input file ID, route and attribution. See `docs/gateway.md` for the
+  envelope/result contract. Queue handoff is retried with the batch UUID as the
+  job ID, so restart does not create another job.
+- The public meter ingest URL is `/internal/meter/v1/intervals` on `ai.<domain>`.
+  The gateway Ingress sends only this exact path to meter port 8090. Meter must
+  serve this alias with the same per-cluster authentication as its internal
+  `/internal/v1/intervals` route; no other meter-internal route is exposed.
+- OIDC inference accepts a JWT with the configured issuer and audience and
+  derives tenant membership from verified groups. `X-Tenant` selects among
+  memberships; it never grants membership. Key administration uses TokenReview
+  or OIDC followed by SubjectAccessReview for `apikeys.ai.aenix.io` in that
+  namespace. OIDC user calls are attributed to their subject, not a shared key.

@@ -24,6 +24,13 @@ spec:
         - name: serverless
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.serverless) | quote }}
           args: ["--namespace={{ .Release.Namespace }}"]
+          env:
+            - name: COZYAI_PEPPER_DIR
+              value: /etc/cozyai/pepper
+            - name: COZYAI_TRUSTED_PROXY_CIDRS
+              value: {{ join "," .Values.serverless.trustedProxyCIDRs | quote }}
+          volumeMounts:
+            - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           envFrom:
             - secretRef:
                 name: {{ .Values.serverless.secretName }}
@@ -42,6 +49,9 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+      volumes:
+        - name: pepper
+          secret: {secretName: {{ .Values.serverless.pepperSecret }}, defaultMode: 288}
 ---
 apiVersion: v1
 kind: Service

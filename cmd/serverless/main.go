@@ -7,18 +7,22 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/tym83/cozyai/internal/serverless"
-	"github.com/tym83/cozyai/internal/store"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/tym83/cozyai/internal/keymaterial"
+	"github.com/tym83/cozyai/internal/serverless"
+	"github.com/tym83/cozyai/internal/store"
 )
 
 func main() {
@@ -35,11 +39,18 @@ func run() error {
 	flag.StringVar(&namespace, "namespace", "cozy-ai", "Controller ServiceAccount namespace")
 	flag.StringVar(&kubeconfig, "kubeconfig", "", "Management kubeconfig (default in-cluster)")
 	flag.Parse()
-	secret := []byte(os.Getenv("COZYAI_HMAC_SECRET"))
+	pepperDir := os.Getenv("COZYAI_PEPPER_DIR")
+	if pepperDir == "" {
+		pepperDir = "/etc/cozyai/pepper"
+	}
+	ring, err := keymaterial.LoadKeyring(pepperDir)
+	if err != nil {
+		return err
+	}
 	workerSecret := []byte(os.Getenv("COZYAI_WORKER_HMAC_SECRET"))
 	webhookSecret := []byte(os.Getenv("COZYAI_WEBHOOK_SECRET"))
-	if len(secret) < 32 || len(workerSecret) < 32 || len(webhookSecret) < 32 {
-		return fmt.Errorf("HMAC, worker and webhook secrets must each be at least 32 bytes")
+	if len(workerSecret) < 32 || len(webhookSecret) < 32 {
+		return fmt.Errorf("worker and webhook secrets must each be at least 32 bytes")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -54,11 +65,18 @@ func run() error {
 		}
 		slog.Warn("database schema ahead", "error", e)
 	}
-	keyID := os.Getenv("COZYAI_HMAC_KEY_ID")
-	if keyID == "" {
-		keyID = "v1"
+	s := serverless.New(store.NewPGJobs(pool), serverless.PGAuthenticator{Pool: pool, Ring: ring})
+	for _, cidr := range strings.Split(os.Getenv("COZYAI_TRUSTED_PROXY_CIDRS"), ",") {
+		if strings.TrimSpace(cidr) == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(strings.TrimSpace(cidr))
+		if err != nil {
+			return err
+		}
+		s.TrustedProxies = append(s.TrustedProxies, p)
 	}
-	s := serverless.New(store.NewPGJobs(pool), serverless.PGAuthenticator{Pool: pool, Secrets: map[string][]byte{keyID: secret}})
+
 	s.WorkerSecret = workerSecret
 	s.WebhookSecret = webhookSecret
 	cfg, e := rest.InClusterConfig()

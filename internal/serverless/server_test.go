@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/store"
 )
 
@@ -140,5 +141,30 @@ func TestWebhookAddressRestrictions(t *testing.T) {
 	}
 	if !publicIP(netip.MustParseAddr("8.8.8.8")) {
 		t.Fatal("public blocked")
+	}
+}
+
+func TestTrustedIngressKeyCIDR(t *testing.T) {
+	for _, trusted := range []bool{false, true} {
+		s := testServer()
+		if trusted {
+			s.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+		}
+		s.Auth = AuthFunc(func(_ context.Context, _ string, addr netip.Addr) (store.APIKey, error) {
+			k := store.APIKey{Tenant: "one", AllowedModels: []string{"echoendpoint01"}, AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}
+			return k, keymaterial.Validate(k, addr, time.Now())
+		})
+		r := httptest.NewRequest("POST", "/v2/echoendpoint01/run", strings.NewReader(`{"input":1}`))
+		r.RemoteAddr = "10.0.0.1:123"
+		r.Header.Set("X-Forwarded-For", "192.0.2.42")
+		w := httptest.NewRecorder()
+		s.Public().ServeHTTP(w, r)
+		want := 401
+		if trusted {
+			want = 200
+		}
+		if w.Code != want {
+			t.Fatalf("trusted=%v: %d %s", trusted, w.Code, w.Body)
+		}
 	}
 }

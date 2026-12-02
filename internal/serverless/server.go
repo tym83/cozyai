@@ -6,10 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/tym83/cozyai/internal/keymaterial"
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -19,16 +20,17 @@ import (
 )
 
 type Server struct {
-	Jobs          store.Jobs
-	Auth          Authenticator
-	InternalAuth  func(*http.Request) bool
-	Blobs         Blobs
-	WorkerSecret  []byte
-	WebhookSecret []byte
-	WebhookClient *http.Client
-	Lease         time.Duration
-	Poll          time.Duration
-	QueueLimit    int
+	TrustedProxies []netip.Prefix
+	Jobs           store.Jobs
+	Auth           Authenticator
+	InternalAuth   func(*http.Request) bool
+	Blobs          Blobs
+	WorkerSecret   []byte
+	WebhookSecret  []byte
+	WebhookClient  *http.Client
+	Lease          time.Duration
+	Poll           time.Duration
+	QueueLimit     int
 }
 
 func New(j store.Jobs, a Authenticator) *Server {
@@ -151,7 +153,7 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "invalid_api_key")
 		return
 	}
-	key, err := s.Auth.Authenticate(ctx, bearer(r), remote(r))
+	key, err := s.Auth.Authenticate(ctx, bearer(r), keymaterial.ClientAddress(r, s.TrustedProxies))
 	if err != nil {
 		fail(w, 401, "invalid_api_key")
 		return
@@ -161,11 +163,11 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	if key.Tenant != ep.Tenant {
+	if !keymaterial.Visible(key, ep.Tenant) {
 		fail(w, 404, "not_found")
 		return
 	}
-	if len(key.AllowedModels) > 0 && !slices.Contains(key.AllowedModels, epID) && !slices.Contains(key.AllowedModels, "*") {
+	if !keymaterial.Allowed(key, epID) {
 		fail(w, 403, "endpoint_not_allowed")
 		return
 	}

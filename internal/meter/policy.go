@@ -15,21 +15,14 @@ import (
 
 // AnnotationRateCardSeries on a UsagePolicy selects the RateCard series of
 // the tenant; without it the tenant is priced with rating.DefaultSeries.
-const AnnotationRateCardSeries = "ai.aenix.io/rate-card-series"
+const AnnotationRateCardSeries = rating.AnnotationRateCardSeries
 
 // ThresholdBalanceExhausted is the implicit threshold of prepaid policies:
 // workloads stop when the available balance reaches zero (DESIGN §5.3).
 const ThresholdBalanceExhausted = "balance-exhausted"
 
 // SeriesOf returns the RateCard series of a policy.
-func SeriesOf(p *v1alpha1.UsagePolicy) string {
-	if p != nil {
-		if s := p.Annotations[AnnotationRateCardSeries]; s != "" {
-			return s
-		}
-	}
-	return rating.DefaultSeries
-}
+func SeriesOf(p *v1alpha1.UsagePolicy) string { return rating.SeriesOf(p) }
 
 // severity orders usage states: OK < Warning < Blocked < Suspended.
 func severity(s v1alpha1.UsageState) int {

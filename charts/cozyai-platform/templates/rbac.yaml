@@ -59,8 +59,14 @@ metadata:
     {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 4 }}
 rules:
   - apiGroups: ["ai.aenix.io"]
-    resources: ["inferenceendpoints", "usagepolicies", "models", "clustermodels"]
+    resources: ["inferenceendpoints", "usagepolicies", "models", "clustermodels", "ratecards"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
 {{- end }}
 {{- if .Values.components.serverless.enabled }}
 ---

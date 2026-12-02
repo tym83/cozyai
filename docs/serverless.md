@@ -16,7 +16,11 @@ ingress disabled. Never expose port 8090 to workload clusters.
 Provision `serverless.secretName` through GitOps/External Secrets with:
 
 - COZYAI_PG_DSN: platform database connection string.
-- COZYAI_HMAC_SECRET, COZYAI_HMAC_KEY_ID (default v1): same key material/id as gateway.
+- API-key peppers are mounted separately using `serverless.pepperSecret` (default
+  `cozyai-key-pepper`, shared with gateway), at `/etc/cozyai/pepper`. Each file is
+  one pepper ID, with `current` selecting the issuing ID. All IDs are accepted
+  for verification during rotation. The former COZYAI_HMAC_SECRET/KEY_ID pair
+  is replaced by this mounted keyring.
 - COZYAI_WORKER_HMAC_SECRET: independent secret for endpoint worker-token hashes.
 - COZYAI_WEBHOOK_SECRET: independent signing root; each secret at least 32 bytes.
 - COZYAI_S3_ENDPOINT (HTTPS), COZYAI_S3_BUCKET, COZYAI_S3_REGION,
@@ -110,3 +114,17 @@ GPU is required. The SDK harness fakes only Kubernetes TokenReview and exercises
 the production binary. Full J2 scale-to-zero and meter-accounting validation,
 and B6's cross-tenant latency threshold, additionally require the integrated
 workload controller and stand scenario; a unit test is not evidence for those.
+
+## Shared client-key verification
+
+Gateway and serverless use `internal/keymaterial` for expiry, revocation, CIDR,
+tenant/resource restrictions and pepper rotation. Externally provisioned bearer
+material is accepted; it need not start with `sk-cozy-`. An empty resource list
+or an explicit `*` permits all otherwise-visible resources. Serverless still
+checks Postgres on each request and fails closed on database failure.
+
+Set `serverless.trustedProxyCIDRs` to the ingress peers (the gateway equivalent
+is `gateway.config.trustedProxyCIDRs`). The chart passes this through
+COZYAI_TRUSTED_PROXY_CIDRS. Both APIs walk X-Forwarded-For from the direct peer
+back through explicitly trusted hops; headers from untrusted peers are ignored.
+Worker tokens and webhook signing roots remain separate credentials.
