@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlparse
 
 
@@ -130,26 +131,35 @@ def sync():
         raise ValueError('invalid approved digest')
     bucket = os.environ['MODEL_BUCKET']
     prefix = 'models/sha256/' + digest[7:] + '/'
-    root = Path(os.environ.get('MODEL_ROOT', '/weights'))
-    root.mkdir(parents=True, exist_ok=True)
-    if any(root.iterdir()):
-        raise ValueError('weight directory must be empty')
+    destination = Path(os.environ.get('MODEL_ROOT', '/weights'))
+    destination.parent.mkdir(parents=True, exist_ok=True)
     client = s3_client((os.environ.get('MODEL_BUCKET_ENDPOINT') or None), destination=True)
     response = client.get_object(Bucket=bucket, Key=prefix + 'manifest.json')
     with response['Body'] as body:
         manifest = body.read(16 * 1024 * 1024 + 1)
     if len(manifest) > 16 * 1024 * 1024 or 'sha256:' + hashlib.sha256(manifest).hexdigest() != digest:
         raise ValueError('manifest does not match approved digest')
-    entries = json.loads(manifest)['files']
-    for entry in entries:
-        client.download_file(bucket, prefix + 'weights/' + entry['path'], str(safe_path(root, entry['path'])))
-    metadata = Path('/work/manifest.json')
+    metadata = Path(os.environ.get('WORK_DIR', '/work')) / 'manifest.json'
     metadata.write_bytes(manifest)
-    verify = ['--root', str(root), '--manifest', str(metadata), '--digest', digest,
-              '--format', os.environ.get('MODEL_FORMAT', 'safetensors')]
-    if os.environ.get('APPROVED_CODE_DIGEST') == digest:
-        verify.append('--trust-remote-code')
-    artifact(*verify)
+    def verify(root):
+        args = ['--root', str(root), '--manifest', str(metadata), '--digest', digest,
+                '--format', os.environ.get('MODEL_FORMAT', 'safetensors')]
+        if os.environ.get('APPROVED_CODE_DIGEST') == digest:
+            args.append('--trust-remote-code')
+        artifact(*args)
+    if destination.exists() and any(destination.iterdir()):
+        verify(destination)
+        return
+    # An interrupted download never leaves partial weights in the serving path.
+    with tempfile.TemporaryDirectory(prefix='.sync-', dir=destination.parent) as tmp:
+        root = Path(tmp) / 'weights'
+        root.mkdir()
+        for entry in json.loads(manifest)['files']:
+            client.download_file(bucket, prefix + 'weights/' + entry['path'], str(safe_path(root, entry['path'])))
+        verify(root)
+        if destination.exists():
+            destination.rmdir()
+        root.rename(destination)
 
 
 if __name__ == '__main__':

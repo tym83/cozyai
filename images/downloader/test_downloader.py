@@ -38,3 +38,37 @@ class Sync(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'approved digest'):
                         downloader.sync()
         client.download_file.assert_not_called()
+
+    def test_failed_download_is_retryable(self):
+        import hashlib
+        import io
+        import os
+        from unittest.mock import Mock, patch
+        manifest = b'{"files":[{"path":"weights.safetensors","sha256":"abc","size":3}]}'
+        digest = 'sha256:' + hashlib.sha256(manifest).hexdigest()
+        client = Mock()
+        client.get_object.side_effect = lambda **kw: {'Body': io.BytesIO(manifest)}
+        attempts = 0
+        def download(bucket, key, path):
+            nonlocal attempts
+            Path(path).write_bytes(b'abc')
+            attempts += 1
+            if attempts == 1:
+                raise OSError('connection lost')
+        client.download_file.side_effect = download
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'base'
+            with patch.dict(os.environ, {'MODEL_DIGEST': digest, 'MODEL_BUCKET': 'models',
+                                         'MODEL_ROOT': str(target), 'WORK_DIR': tmp}), \
+                 patch.object(downloader, 's3_client', return_value=client), \
+                 patch.object(downloader, 'artifact', return_value=b'') as verify:
+                with self.assertRaises(OSError):
+                    downloader.sync()
+                self.assertFalse(target.exists())
+                verify.assert_not_called()
+                downloader.sync()
+                self.assertEqual((target / 'weights.safetensors').read_bytes(), b'abc')
+                verify.assert_called_once()
+                downloader.sync()
+                self.assertEqual(verify.call_count, 2)
+                self.assertEqual(client.download_file.call_count, 2)
