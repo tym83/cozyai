@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,9 +63,7 @@ func kueueFairness(t *testing.T, r *result) {
 	}
 	// Credentials travel over stdin and remain only in namespaced Secret objects.
 	raw, _ := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": objects})
-	if _, err = cp("aicust1", raw, "apply", "--validate=false", "-f", "-"); err != nil {
-		t.Fatal("Kueue fixture creation failed")
-	}
+
 	t.Cleanup(func() {
 		for _, ns := range []string{a, b} {
 			for _, kind := range []string{"namespace", "clusterqueue", "priorityclass"} {
@@ -79,6 +78,9 @@ func kueueFairness(t *testing.T, r *result) {
 			}
 		}
 	})
+	if _, err = cp("aicust1", raw, "apply", "--validate=false", "-f", "-"); err != nil {
+		t.Fatal("Kueue fixture creation failed")
+	}
 	submit := func(ns, id string) {
 		obj := map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": map[string]any{"name": id, "namespace": ns, "labels": map[string]any{"kueue.x-k8s.io/queue-name": "cozyai", "ai.aenix.io/capacity-class": "interruptible"}}, "spec": map[string]any{"suspend": true, "backoffLimit": int64(1), "activeDeadlineSeconds": int64(900), "template": map[string]any{"spec": map[string]any{"automountServiceAccountToken": false, "priorityClassName": ns, "terminationGracePeriodSeconds": int64(30), "restartPolicy": "Never", "containers": []any{map[string]any{"name": "handler", "image": "python:3.12-slim", "command": []any{"python", "-c", preemptionHandler}, "envFrom": []any{map[string]any{"secretRef": map[string]any{"name": "callback"}}}, "env": []any{map[string]any{"name": "JOB_ID", "value": id}}, "resources": map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "32Mi", "nvidia.com/gpu": "1"}, "limits": map[string]any{"cpu": "100m", "memory": "64Mi", "nvidia.com/gpu": "1"}}}}}}}}
 		raw, _ := json.Marshal(obj)
@@ -106,6 +108,12 @@ func kueueFairness(t *testing.T, r *result) {
 	submit(a, "low-1")
 	submit(a, "low-2")
 	poll(t, "queue A borrows idle quota", 3*time.Minute, func() bool { return running(a) == 2 })
+	for _, job := range []string{"low-1", "low-2"} {
+		poll(t, "preemption signal handler ready", time.Minute, func() bool {
+			raw, err := cp("aicust1", nil, "-n", a, "logs", "job/"+job, "--tail=5")
+			return err == nil && strings.Contains(string(raw), "HANDLER_READY")
+		})
+	}
 	submit(b, "high-1")
 	poll(t, "cohort shares one GPU per queue", 3*time.Minute, func() bool { return running(a) == 1 && running(b) == 1 })
 	r.Measured["fairShareGPU"] = map[string]int{"queueA": 1, "queueB": 1}
@@ -135,5 +143,7 @@ func kueueFairness(t *testing.T, r *result) {
 		t.Fatal("invalid Kueue workload evidence")
 	}
 	r.Measured["queueWorkloads"] = workloads
+	r.Status = "partial"
+	r.Reason = "Kueue preemption measured; callback originated in the workload, platform preemption notification still unverified"
 }
 func init() { drivers["D7"] = kueueFairness }

@@ -2,12 +2,13 @@
 # Values stay in process memory and stdin, never argv, logs or files.
 set -euo pipefail
 set +x
-python3 - <<'PY'
-import base64, json, os, secrets, subprocess, urllib.parse
+DIR="$(cd "$(dirname "$0")" && pwd)"
+python3 - "$DIR/../cp-kubectl.sh" <<'PY'
+import base64, json, os, secrets, subprocess, sys, urllib.parse
 k = ['kubectl', '--kubeconfig', os.path.expanduser('~/workshop.txt'),
      '--context', 'admin@workshop', '--request-timeout=30s']
-def secret(ns, name):
-    p = subprocess.run(k + ['-n', ns, 'get', 'secret', name,
+def secret(ns, name, command=None):
+    p = subprocess.run((command or k) + ['-n', ns, 'get', 'secret', name,
                            '--ignore-not-found', '-o', 'json'], capture_output=True)
     if p.returncode:
         raise SystemExit('Cannot read Secret ' + ns + '/' + name)
@@ -29,13 +30,13 @@ values = {
     'COZYAI_WEBHOOK_SECRET': secrets.token_hex(32),
 }
 # Create, not apply: competing invocations never rotate live peppers.
-def create_once(name, values):
-    if secret('cozy-ai', name):
+def create_once(name, values, namespace='cozy-ai', command=None):
+    if secret(namespace, name, command):
         print('Existing ' + name + ' retained')
         return
     obj = {'apiVersion':'v1', 'kind':'Secret', 'metadata':{
-        'name':name, 'namespace':'cozy-ai'}, 'stringData':values}
-    r = subprocess.run(k + ['create', '-f', '-'], input=json.dumps(obj).encode(), capture_output=True)
+        'name':name, 'namespace':namespace}, 'stringData':values}
+    r = subprocess.run((command or k) + ['create', '-f', '-'], input=json.dumps(obj).encode(), capture_output=True)
     if r.returncode:
         raise SystemExit('Secret creation failed; no credential output retained')
     print('Created ' + name)
@@ -51,7 +52,19 @@ create_once('cozyai-gateway-credentials', {
 # Cozystack provisions the bucket; model acquisition stays inside the cluster.
 bucket = secret('tenant-aiprov', 'bucket-cozyai-models-controller-credentials')
 if bucket:
-    create_once('cozyai-model-bucket', {
+    credentials = {
         'AWS_ACCESS_KEY_ID': decode(bucket, 'accessKey'),
-        'AWS_SECRET_ACCESS_KEY': decode(bucket, 'secretKey')})
+        'AWS_SECRET_ACCESS_KEY': decode(bucket, 'secretKey')}
+    create_once('cozyai-model-bucket', credentials)
+    create_once('cozyai-model-bucket', credentials, 'tenant-aiprov')
+    for tenant in ('aicust1', 'aicust2'):
+        command = [sys.argv[1], tenant]
+        namespace = 'tenant-' + tenant
+        obj = {'apiVersion':'v1', 'kind':'Namespace', 'metadata':{
+            'name':namespace, 'labels':{'ai.aenix.io/managed':'true'}}}
+        result = subprocess.run(command + ['apply', '--validate=false', '-f', '-'],
+                                input=json.dumps(obj).encode(), capture_output=True)
+        if result.returncode:
+            raise SystemExit('Cannot prepare authorized model acquisition namespace')
+        create_once('cozyai-model-bucket', credentials, namespace, command)
 PY

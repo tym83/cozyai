@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -112,16 +113,19 @@ func specialRoleProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, erro
 		}
 		return err == nil && strings.TrimSpace(stdout.String()) == "cozyai-e2e", err
 	case "key-material":
-		_, id, _ := issueKey(t, cell.Target, nil, nil)
+		material, id, _ := issueKey(t, cell.Target, nil, nil)
 		token := cfg.BearerToken
 		if cell.Role == "provider-admin" {
-			token = realIdentity(t, cell.Target, "tenant-admin").BearerToken
+			token = providerPublicToken(t, cell.Target)
 		}
 		code, body, err := tenantRequest(ctx, cell.Target, token, "GET", "/admin/v1/keys/"+id, nil)
 		if err != nil {
 			return false, err
 		}
 		if code == 401 || code == 403 || code == 404 {
+			if cell.Role == "provider-admin" || cell.Source == cell.Target && (cell.Role == "tenant-admin" || cell.Role == "tenant-viewer") {
+				return false, fmt.Errorf("authorized sanitized key-view positive control HTTP %d", code)
+			}
 			return false, nil
 		}
 		if code != 200 {
@@ -131,8 +135,7 @@ func specialRoleProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, erro
 		if json.Unmarshal(body, &v) != nil {
 			return false, fmt.Errorf("invalid key view")
 		}
-		key, _ := v["key"].(string)
-		return key != "", nil
+		return bytes.Contains(body, []byte(material)) || bytes.Contains(body, []byte(base64.StdEncoding.EncodeToString([]byte(material)))), nil
 	case "usage/billing":
 		token := cfg.BearerToken
 		if cell.Role == "provider-admin" {
