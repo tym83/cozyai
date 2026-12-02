@@ -1,0 +1,17 @@
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/model-artifact ./cmd/model-artifact
+COPY internal/modelartifact ./internal/modelartifact
+RUN CGO_ENABLED=0 go build -trimpath -o /model-artifact ./cmd/model-artifact
+RUN CGO_ENABLED=0 go install oras.land/oras/cmd/oras@v1.2.2
+
+FROM python:3.12-slim
+RUN pip install --no-cache-dir modelscan==0.8.8 model-signing==1.0.1 huggingface-hub==0.30.2 boto3==1.37.38
+COPY --from=build /model-artifact /usr/local/bin/model-artifact
+COPY --from=build /go/bin/oras /usr/local/bin/oras
+COPY images/downloader/downloader.py /app/downloader.py
+ENV HOME=/work HF_HOME=/work/hf HF_HUB_DISABLE_TELEMETRY=1 PYTHONDONTWRITEBYTECODE=1 TMPDIR=/work
+USER 65532:65532
+ENTRYPOINT ["python", "/app/downloader.py"]

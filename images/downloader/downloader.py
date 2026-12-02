@@ -1,0 +1,120 @@
+"""Acquire model files without importing any downloaded code."""
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+from urllib.parse import urlparse
+
+
+def safe_path(root, name):
+    p = PurePosixPath(name)
+    if not name or p.is_absolute() or '..' in p.parts or '\\' in name or str(p) != name:
+        raise ValueError('unsafe artifact path')
+    target = root.joinpath(*p.parts)
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise ValueError('artifact escapes root')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def s3_client(endpoint=None, destination=False):
+    import boto3
+    prefix = 'MODEL_BUCKET_' if destination else ''
+    return boto3.client('s3', endpoint_url=endpoint,
+                       aws_access_key_id=os.environ.get(prefix + 'AWS_ACCESS_KEY_ID'),
+                       aws_secret_access_key=os.environ.get(prefix + 'AWS_SECRET_ACCESS_KEY'))
+
+
+def fetch_s3(source, root):
+    parsed = urlparse(source['url'])
+    prefix = parsed.path.lstrip('/').rstrip('/') + '/'
+    client = s3_client(source.get('endpoint'))
+    count = 0
+    for page in client.get_paginator('list_objects_v2').paginate(Bucket=parsed.netloc, Prefix=prefix):
+        for item in page.get('Contents', []):
+            key = item['Key']
+            if key.endswith('/'):
+                continue
+            dest = safe_path(root, key[len(prefix):])
+            client.download_file(parsed.netloc, key, str(dest))
+            count += 1
+    if not count:
+        raise ValueError('source contains no files')
+
+
+def fetch(source, root):
+    if 'huggingFace' in source:
+        from huggingface_hub import HfApi, hf_hub_download
+        hf = source['huggingFace']
+        api = HfApi(endpoint=os.environ.get('HF_ENDPOINT'), token=os.environ.get('HF_TOKEN'))
+        for name in api.list_repo_files(hf['repo'], revision=hf['revision']):
+            cached = hf_hub_download(hf['repo'], name, revision=hf['revision'],
+                                     endpoint=os.environ.get('HF_ENDPOINT'), token=os.environ.get('HF_TOKEN'))
+            shutil.copyfile(cached, safe_path(root, name))
+    elif 's3' in source:
+        fetch_s3(source['s3'], root)
+    elif 'oci' in source:
+        subprocess.run(['oras', 'pull', '--output', str(root), source['oci']['reference']], check=True)
+    else:
+        raise ValueError('unsupported source')
+
+
+def artifact(*args):
+    return subprocess.check_output(['model-artifact', *args])
+
+
+def acquire():
+    spec = json.loads(os.environ['MODEL_SPEC'])
+    root = Path('/work/weights')
+    root.mkdir(parents=True, exist_ok=False)
+    fetch(spec['source'], root)
+    # The manifest builder rejects symlinks and special files before scanners run.
+    manifest = artifact('--mode', 'manifest', '--root', str(root))
+    digest = 'sha256:' + hashlib.sha256(manifest).hexdigest()
+    manifest_path = Path('/work/manifest.json')
+    manifest_path.write_bytes(manifest)
+    from modelscan.modelscan import ModelScan
+    scan = ModelScan().scan(str(root))
+    if scan.get('errors') or scan.get('issues'):
+        raise ValueError('ModelScan rejected artifact or failed')
+    signing = spec.get('signing', {})
+    signed_by = ''
+    if signing.get('required') or signing.get('identity'):
+        if not signing.get('identity') or not signing.get('issuer'):
+            raise ValueError('signature identity and issuer are required')
+        subprocess.run(['model_signing', 'verify', str(root), '--signature', str(root / 'model.sig'),
+                        '--identity', signing['identity'], '--identity-provider', signing['issuer']], check=True)
+        signed_by = signing['identity']
+    verify = ['--root', str(root), '--manifest', str(manifest_path), '--digest', digest,
+              '--format', spec.get('format', 'safetensors')]
+    # Permission comes from a controller-supplied digest, not model spec alone.
+    trust = os.environ.get('APPROVED_CODE_DIGEST') == digest
+    if trust:
+        verify.append('--trust-remote-code')
+    artifact(*verify)
+    bom = artifact('--mode', 'bom', '--root', str(root), '--name', os.environ.get('MODEL_NAME', 'model'),
+                   '--license', spec.get('license', ''))
+    bucket = os.environ['MODEL_BUCKET']
+    prefix = 'models/sha256/' + digest[7:] + '/'
+    client = s3_client(os.environ.get('MODEL_BUCKET_ENDPOINT'), destination=True)
+    entries = json.loads(manifest)['files']
+    for entry in entries:
+        client.upload_file(str(safe_path(root, entry['path'])), bucket, prefix + 'weights/' + entry['path'])
+    client.put_object(Bucket=bucket, Key=prefix + 'manifest.json', Body=manifest)
+    client.put_object(Bucket=bucket, Key=prefix + 'bom.json', Body=bom)
+    uri = 's3://' + bucket + '/' + prefix
+    result = {'digest': digest, 'storageURI': uri + 'weights/', 'manifestURI': uri + 'manifest.json',
+              'aibomURI': uri + 'bom.json', 'signedBy': signed_by,
+              'sizeBytes': sum(f['size'] for f in entries),
+              'scan': {'result': 'Passed', 'scanner': 'modelscan ' + scan['summary']['modelscan_version'],
+                       'hasExecutableCode': any(f['path'].endswith('.py') for f in entries)}}
+    Path('/dev/termination-log').write_text(json.dumps(result, separators=(',', ':')))
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] != ['acquire']:
+        raise SystemExit('expected acquire')
+    acquire()
