@@ -5,6 +5,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 REF="${1:?Usage: stand/deploy.sh <git-ref>}"
 REV="$(git -C "$DIR" rev-parse --verify "$REF^{commit}")"
 [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
+IMAGE_REV="$(git -C "$DIR" rev-parse --verify "${COZYAI_IMAGE_REVISION:-$REV}^{commit}")"
+[[ "$IMAGE_REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
 K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
 # Namespace and the narrowly scoped root-ingress policy are bootstrap objects.
 printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply --validate=false -f -
@@ -12,9 +14,9 @@ printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai
 "${K[@]}" apply --validate=false -f "$DIR/platform/gateway-egress.yaml"
 "$DIR/platform/secrets.sh"
 apply_release_document() {
-  python3 - "$DIR/platform/release.yaml" "$REV" "$1" <<'PYDOC' | "${K[@]}" apply --validate=false -f -
+  python3 - "$DIR/platform/release.yaml" "$REV" "$1" "$IMAGE_REV" <<'PYDOC' | "${K[@]}" apply --validate=false -f -
 import pathlib, sys
-text = pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2])
+text = pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]).replace('${COZYAI_IMAGE_REVISION}', sys.argv[4])
 print(text.split('\n---\n')[int(sys.argv[3])])
 PYDOC
 }
@@ -38,8 +40,8 @@ GENERATION="$("${K[@]}" -n cozy-ai get helmrelease cozyai -o jsonpath='{.metadat
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
 "${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
 for component in serverless meter gateway controller; do
-  "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$REV" --timeout=300s
+  "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$IMAGE_REV" --timeout=300s
   "${K[@]}" -n cozy-ai rollout status "deployment/cozyai-$component" --timeout=180s
 done
 python3 "$DIR/platform/smoke.py" --components serverless meter gateway controller
-printf '\nDeployed revision %s; public component health passed\n' "$REV"
+printf '\nDeployed chart revision %s, image revision %s; public component health passed\n' "$REV" "$IMAGE_REV"

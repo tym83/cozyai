@@ -7,7 +7,9 @@ stand/deploy.sh origin/main
 ```
 
 The script pins Flux's GitRepository and platform image tags to the resolved
-commit (`sha-<40 hex>`). Controller digest overrides are cleared so an upstream
+commit (`sha-<40 hex>`). For a chart-only correction, an explicitly set
+`COZYAI_IMAGE_REVISION` may reuse a previously built immutable image revision;
+the deployment output records both revisions. The default keeps them identical. Controller digest overrides are cleared so an upstream
 chart default cannot silently override the selected revision. It applies the
 HelmRelease, waits for the certificate and exact Deployment revisions, and runs
 strict public HTTPS and root-ingress-to-Pod health checks. A response must identify
