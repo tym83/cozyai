@@ -32,7 +32,9 @@ func TestDiscoveryAndExports(t *testing.T) {
 	foreign := shadow.DeepCopy()
 	foreign.Name = "foreign"
 	foreign.Namespace = "tenant-other-prod"
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, key, shadow, ep, model, orphan, foreign).Build()
+	dataset := &unstructured.Unstructured{Object: map[string]any{"apiVersion": api.GroupVersion.String(), "kind": "Dataset", "metadata": map[string]any{"name": "training", "namespace": ns, "labels": map[string]any{api.LabelAISystem: "credit"}}, "spec": map[string]any{"sources": []any{"s3://docs/v1"}}}}
+	finetune := &unstructured.Unstructured{Object: map[string]any{"apiVersion": api.GroupVersion.String(), "kind": "FineTune", "metadata": map[string]any{"name": "tune", "namespace": ns, "labels": map[string]any{api.LabelAISystem: "credit"}}, "spec": map[string]any{"baseModel": "m", "dataset": "training", "outputModel": "tuned"}}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, key, shadow, ep, model, orphan, foreign, dataset, finetune).Build()
 	inv, err := Discover(t.Context(), c, ns)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +42,7 @@ func TestDiscoveryAndExports(t *testing.T) {
 	if len(inv.Shadow.Keys) != 1 || inv.Shadow.Keys[0] != "shadow" || len(inv.Shadow.Models) != 1 || inv.Shadow.Models[0] != "orphan" {
 		t.Fatalf("%+v", inv.Shadow)
 	}
-	if len(inv.Systems[0].Status.Relationships) != 3 {
+	if len(inv.Systems[0].Status.Relationships) != 7 {
 		t.Fatalf("%+v", inv.Systems[0].Status)
 	}
 	var b bytes.Buffer
