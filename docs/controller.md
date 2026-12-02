@@ -104,7 +104,8 @@ namespaces. The gateway reads only the management copy, requires HTTPS, and
 attaches the token to upstream requests. The proxy strips it before forwarding
 to the engine and reads the mounted token on every request to support rotation.
 Controller reconciliation propagates management token changes. Finalization
-removes both copies. Gateway permissions do not include workload kubeconfigs.
+removes both copies. Per-endpoint Roles grant only GET of the corresponding Secret. Gateway permissions
+do not include workload kubeconfigs.
 
 `controller.runtimeImages.backendProxy` uses the controller image with
 `--backend-proxy`; it must be digest-pinned. Provider endpoints use the direct
@@ -112,7 +113,7 @@ management-cluster Service protected by gateway pod/namespace selectors.
 
 ## Remaining integration work
 
-Triton gateway protocol integration and final image publication are still pending.
+Final image publication and complete CI checks are still pending.
 GPU loading and real workload ingress connectivity require deployment validation;
 unit tests exercise rendering and the authenticated streaming proxy.
 

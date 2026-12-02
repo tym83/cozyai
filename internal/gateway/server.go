@@ -16,12 +16,14 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/identity"
@@ -69,7 +71,9 @@ type Server struct {
 	failed         atomic.Bool
 }
 
-var routes = map[string]string{"/v1/chat/completions": "chat.completions", "/v1/completions": "completions", "/v1/responses": "responses", "/v1/embeddings": "embeddings", "/v1/rerank": "rerank", "/v1/audio/transcriptions": "audio.transcriptions"}
+var tritonModelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+var routes = map[string]string{"/v1/predict": "predict", "/v1/chat/completions": "chat.completions", "/v1/completions": "completions", "/v1/responses": "responses", "/v1/embeddings": "embeddings", "/v1/rerank": "rerank", "/v1/audio/transcriptions": "audio.transcriptions"}
 
 func (s *Server) Drain()      { s.draining.Store(true) }
 func (s *Server) Ready() bool { return !s.draining.Load() && !s.failed.Load() }
@@ -281,6 +285,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if (route == "predict") != (target.Endpoint.Spec.Backend == ai.BackendTriton) {
+		writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "Triton endpoints require /v1/predict; other endpoints use their OpenAI route"))
+		return
+	}
+	if route == "predict" && stream {
+		writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "tensor prediction does not support streaming"))
+		return
+	}
 	duration := s.MaxDuration
 	if duration <= 0 {
 		duration = 10 * time.Minute
@@ -312,6 +324,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route == "embeddings" || route == "rerank" {
 		maxTokens = 0
 	}
+	if route == "predict" {
+		prompt, reservedInput, maxTokens = 0, 0, 0
+	}
 	ls, price, err := s.Policy.For(ctx, k, model)
 	if err != nil {
 		writeError(w, err)
@@ -327,7 +342,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	c := counts{Input: prompt}
+	c := counts{Input: prompt, Exact: route == "predict"}
 	reached := false
 	status := 0
 	// Use the pricing timestamp in usage so a RateCard boundary cannot change
@@ -454,7 +469,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, apierr.New(502, apierr.CodeUpstreamError, "invalid upstream response"))
 		return
 	}
-	c.observe(data)
+	if route != "predict" {
+		c.observe(data)
+	}
 	data, err = s.filter(ctx, "post", k.Tenant, model, data)
 	if err != nil {
 		writeError(w, err)
@@ -486,6 +503,18 @@ func upstreamRequest(ctx context.Context, t routing.Target, path, contentType st
 	u, err := url.Parse(t.URL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, apierr.New(502, apierr.CodeModelUnavailable, "invalid upstream address")
+	}
+	if t.Endpoint.Spec.Backend == ai.BackendTriton {
+		if path != "/v1/predict" || !tritonModelName.MatchString(t.Model) {
+			return nil, apierr.New(400, apierr.CodeInvalidRequest, "invalid Triton route or model name")
+		}
+		path = "/v2/models/" + t.Model + "/infer"
+		var object map[string]json.RawMessage
+		if json.Unmarshal(body, &object) != nil || object == nil {
+			return nil, apierr.New(400, apierr.CodeInvalidRequest, "expected tensor JSON")
+		}
+		delete(object, "model")
+		body, _ = json.Marshal(object)
 	}
 	u.Path = strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), "/v1") + path
 	u.RawQuery = ""

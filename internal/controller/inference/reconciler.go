@@ -16,6 +16,7 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -89,6 +90,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 		}
 		if cl.Name != "management" {
+			meta := metav1.ObjectMeta{Name: inferenceproxy.SecretName(string(e.UID)), Namespace: r.Options.ControllerNamespace}
+			for _, obj := range []client.Object{&rbacv1.Role{ObjectMeta: meta}, &rbacv1.RoleBinding{ObjectMeta: meta}} {
+				if err := core.DeleteIgnoreNotFound(ctx, r.Client, obj); err != nil {
+					return ctrl.Result{}, err
+				}
+			}
 			for _, location := range []struct {
 				c         client.Client
 				namespace string

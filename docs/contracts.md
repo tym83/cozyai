@@ -228,3 +228,21 @@ re-enters the warm pool; completed reservations are never reopened.
   memberships; it never grants membership. Key administration uses TokenReview
   or OIDC followed by SubjectAccessReview for `apikeys.ai.aenix.io` in that
   namespace. OIDC user calls are attributed to their subject, not a shared key.
+
+## 12. Controller inference transport
+
+Tenant revision `serviceURL` values are HTTPS workload Ingress addresses. A
+controller-created endpoint proxy authenticates requests before forwarding them
+to the model engine. The gateway reads `cozyai-backend-<endpointUID>` in the
+platform namespace and sends its `token` only over HTTPS. Per-endpoint Roles
+allow only GET of that named Secret, never workload kubeconfigs. The controller
+owns token projection, Ingresses and cleanup. Provider revision Services remain
+internal to management and admit only gateway pods.
+
+`POST /v1/predict` is the tensor-inference extension for Triton backends. The
+request contains `model` (the published gateway name) and Triton V2 JSON
+`inputs`/optional `outputs`/`parameters`. Gateway selects the revision and forwards
+to `/v2/models/<published-name>/infer`, removing its `model` selector. The Triton
+repository model name must match the published name. Tensor responses are
+returned unchanged; token counts are zero and compute is billed by meter-agent
+intervals. RPM/concurrency/admission and model visibility checks still apply.
