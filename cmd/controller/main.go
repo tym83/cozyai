@@ -7,6 +7,7 @@ import (
 	"os"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/approval"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/version"
@@ -69,6 +70,7 @@ func run() error {
 	setups := []func(ctrl.Manager, core.Options) error{
 		volume.Setup,
 		setupAPIKeys,
+		approval.Setup,
 	}
 	for _, setup := range setups {
 		if err := setup(mgr, opts); err != nil {
