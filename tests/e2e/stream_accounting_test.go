@@ -25,7 +25,7 @@ func streamDrain(t *testing.T, r *result) {
 	defer stream.Close()
 	chunks := 0
 	finished := false
-	started := time.Now()
+	var started time.Time
 	patched := false
 	for stream.Next() {
 		chunk := stream.Current()
@@ -38,6 +38,7 @@ func streamDrain(t *testing.T, r *result) {
 			}
 		}
 		if chunks > 0 && !patched {
+			started = time.Now()
 			_, err := api.Patch(ctx, name, types.MergePatchType, []byte(`{"spec":{"scaling":{"minReplicas":0,"maxReplicas":1,"idleTimeout":"1s","targetInFlight":1}}}`), metav1.PatchOptions{})
 			if err != nil {
 				t.Fatal(err)
