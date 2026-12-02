@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import tempfile
 import unittest
@@ -52,15 +53,36 @@ class Tests(unittest.TestCase):
             self.assertEqual((restored / "optimizer.pt").read_bytes(), b"optimizer-state")
             self.assertIsNone(Checkpoints(s3, "bucket", "tenant/other-uid").restore(root))
 
-    def test_integrity_and_traversal_fail_closed(self):
-        for name in ("../../escape", "/absolute", "safe"):
-            s3 = S3()
-            s3.objects["uid/latest.json"] = json.dumps({"step": 1, "files": {
-                "trainer_state.json": {"sha256": "0" * 64, "size": 1},
-                name: {"sha256": "0" * 64, "size": 1}}}).encode()
-            s3.objects["uid/objects/" + "0" * 64] = b"bad"
-            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
-                Checkpoints(s3, "bucket", "uid").restore(tmp)
+    def test_traversal_is_rejected_even_with_valid_hashes(self):
+        digest = hashlib.sha256(b"valid").hexdigest()
+        for name in ("../../escape", "/absolute", "sub/../escape", "sub\\escape"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                s3 = S3()
+                s3.objects["uid/latest.json"] = json.dumps({"step": 1, "files": {
+                    "trainer_state.json": {"sha256": digest, "size": 5},
+                    name: {"sha256": digest, "size": 5}}}).encode()
+                s3.objects["uid/objects/" + digest] = b"valid"
+                with self.assertRaisesRegex(ValueError, "unsafe checkpoint path"):
+                    Checkpoints(s3, "bucket", "uid").restore(tmp)
+
+    def test_corruption_fails_closed(self):
+        digest = hashlib.sha256(b"valid").hexdigest()
+        s3 = S3()
+        s3.objects["uid/latest.json"] = json.dumps({"step": 1, "files": {
+            "trainer_state.json": {"sha256": digest, "size": 5}}}).encode()
+        s3.objects["uid/objects/" + digest] = b"wrong"
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            Checkpoints(s3, "bucket", "uid").restore(tmp)
+
+    def test_symlink_in_checkpoint_is_not_uploaded(self):
+        s3 = S3()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "trainer_state.json").write_text("{}")
+            (root / "link").symlink_to(root / "trainer_state.json")
+            with self.assertRaisesRegex(ValueError, "symlinks"):
+                Checkpoints(s3, "bucket", "uid").publish(root, 1)
+            self.assertNotIn("uid/latest.json", s3.objects)
 
     def test_auth_error_is_not_empty_checkpoint(self):
         class Denied(S3):
