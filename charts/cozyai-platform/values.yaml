@@ -112,6 +112,7 @@ gateway:
     limits: {memory: 512Mi}
   config:
     providerTenant: tenant-aiprov
+    trustedProxyCIDRs: []
     RPM: 600
     TPM: 1000000
     Concurrency: 100

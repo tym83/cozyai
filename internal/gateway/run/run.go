@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,17 +31,21 @@ import (
 	"github.com/tym83/cozyai/internal/store"
 	coordination "k8s.io/api/coordination/v1"
 	core "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/leaderelection"
+	"k8s.io/client-go/tools/leaderelection/resourcelock"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type Config struct {
-	Namespace             string `json:"namespace"`
-	ProviderTenant        string `json:"providerTenant"`
-	Replicas              int    `json:"replicas"`
+	TrustedProxyCIDRs     []string `json:"trustedProxyCIDRs"`
+	Namespace             string   `json:"namespace"`
+	ProviderTenant        string   `json:"providerTenant"`
+	Replicas              int      `json:"replicas"`
 	RPM, TPM, Concurrency int64
 	TenantRPM, TenantTPM  int64
 	External              []routing.External `json:"external"`
@@ -200,12 +205,19 @@ func Run(ctx context.Context, o Options) error {
 	}()
 
 	s := &gateway.Server{Keys: kc, Identity: oidcAuth, Router: router, Activator: act, Limits: lm, Policy: &gateway.Policy{Client: cl, History: usageStore, DefaultRPM: cfg.RPM, DefaultTPM: cfg.TPM, DefaultConcurrency: cfg.Concurrency, TenantRPM: cfg.TenantRPM, TenantTPM: cfg.TenantTPM}, Journal: j, Replica: replica, Metrics: metrics, BodyLimits: cfg.BodyLimits, MaxDuration: time.Duration(cfg.StreamSeconds) * time.Second, Audit: &gateway.Audit{Writer: os.Stdout, Stream: replica + "/" + uuid.NewString()}}
+	for _, cidr := range cfg.TrustedProxyCIDRs {
+		p, err := netip.ParsePrefix(cidr)
+		if err != nil {
+			return err
+		}
+		s.TrustedProxies = append(s.TrustedProxies, p)
+	}
 	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, FailOpen: cfg.GuardrailsFailOpen}
 	}
 	bs := store.NewPGBatches(pool)
-	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000}
+	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000, MaxBytes: cfg.BodyLimits["/v1/files"]}
 	if cfg.S3Endpoint != "" {
 		s3, err := minio.New(cfg.S3Endpoint, &minio.Options{Creds: credentials.NewEnvAWS(), Secure: true})
 		if err != nil {
@@ -216,20 +228,26 @@ func Run(ctx context.Context, o Options) error {
 	s.Batch = batch
 	if cfg.BatchQueue != "" {
 		go func() {
-			t := time.NewTicker(2 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-runCtx.Done():
-					return
-				case <-t.C:
-					if e := batch.Sync(runCtx); e != nil {
-						slog.Error("batch reconciliation failed", "error", e)
+			for runCtx.Err() == nil {
+				lock := &resourcelock.LeaseLock{LeaseMeta: metav1.ObjectMeta{Name: "cozyai-gateway-batches", Namespace: cfg.Namespace}, Client: kube.CoordinationV1(), LockConfig: resourcelock.ResourceLockConfig{Identity: replica}}
+				leaderelection.RunOrDie(runCtx, leaderelection.LeaderElectionConfig{Lock: lock, LeaseDuration: 30 * time.Second, RenewDeadline: 20 * time.Second, RetryPeriod: 5 * time.Second, ReleaseOnCancel: true, Callbacks: leaderelection.LeaderCallbacks{OnStartedLeading: func(leader context.Context) {
+					t := time.NewTicker(2 * time.Second)
+					defer t.Stop()
+					for {
+						select {
+						case <-leader.Done():
+							return
+						case <-t.C:
+							if e := batch.Sync(leader); e != nil {
+								slog.Error("batch reconciliation failed", "error", e)
+							}
+						}
 					}
-				}
+				}, OnStoppedLeading: func() { slog.Info("batch leadership released") }}})
 			}
 		}()
 	}
+
 	health := http.NewServeMux()
 	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	health.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {

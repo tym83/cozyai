@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -297,5 +298,19 @@ func TestMetricsIncludeRefusals(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("authentication errors are not counted")
+	}
+}
+
+func TestTrustedProxyAddresses(t *testing.T) {
+	s := &Server{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}
+	r := httptest.NewRequest("GET", "/v1/models", nil)
+	r.RemoteAddr = "10.1.1.1:123"
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 192.0.2.1, 10.1.2.3")
+	if ip := s.clientAddress(r); ip.String() != "192.0.2.1" {
+		t.Fatal(ip)
+	}
+	r.RemoteAddr = "198.51.100.1:123"
+	if ip := s.clientAddress(r); ip.String() != "198.51.100.1" {
+		t.Fatal("spoofed proxy", ip)
 	}
 }

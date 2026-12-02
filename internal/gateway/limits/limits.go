@@ -72,6 +72,7 @@ type Manager struct {
 	Redis    redis.UniversalClient
 	Replica  string
 	Replicas int
+	Now      func() time.Time
 	mu       sync.Mutex
 	local    map[string]*counter
 }
@@ -120,7 +121,7 @@ func (m *Manager) Acquire(ctx context.Context, ls []Limit, tokens, cost int64) (
 	return t, nil
 }
 func (m *Manager) acquire(ctx context.Context, l Limit, tokens, cost int64) (reservation, error) {
-	minute := time.Now().Unix() / 60
+	minute := m.now().Unix() / 60
 	tag := "{" + l.Entity + "}"
 	r := reservation{limit: l, tokens: tokens, cost: cost, minute: minute, keys: []string{"cozyai:rl:" + tag + ":rpm:" + strconv.FormatInt(minute, 10), "cozyai:rl:" + tag + ":tpm:" + strconv.FormatInt(minute, 10), "cozyai:cc:" + tag, "cozyai:budget:" + tag + ":" + l.Period, "cozyai:budget:" + tag + ":reserved", "cozyai:reservation:" + tag + ":" + uuid.NewString()}}
 	if tokens < 0 || cost < 0 || cost > 1<<52 || l.Budget > 1<<52 || l.Spent > 1<<52 {
@@ -187,7 +188,7 @@ func (t *Ticket) finish(ctx context.Context, tokens, cost int64, rollback bool) 
 	for _, r := range t.entries {
 		m := t.manager
 		m.mu.Lock()
-		c := m.counter(r.limit.Entity, time.Now().Unix()/60)
+		c := m.counter(r.limit.Entity, m.now().Unix()/60)
 		c.inflight = max(0, c.inflight-1)
 		if c.minute == r.minute {
 			c.tpm += tokens - r.tokens
@@ -293,4 +294,11 @@ func (m *Manager) reap(ctx context.Context, keys []string) {
 			_ = m.Redis.HDel(ctx, keys[4], replica).Err()
 		}
 	}
+}
+
+func (m *Manager) now() time.Time {
+	if m.Now != nil {
+		return m.Now()
+	}
+	return time.Now()
 }

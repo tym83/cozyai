@@ -22,6 +22,8 @@ func TestVisibilityWeightsAndAdapters(t *testing.T) {
 	_ = ai.AddToScheme(scheme)
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(endpoint("tenant-a", "local", "model"), endpoint("provider", "public", "model"), endpoint("tenant-b", "private", "private")).Build()
 	r := &Router{Client: cl, ProviderTenant: "provider"}
+	pick := int32(0)
+	r.Pick = func(n int32) int32 { v := pick % n; pick++; return v }
 	k := store.APIKey{Tenant: "tenant-a"}
 	count := 0
 	for range 1000 {

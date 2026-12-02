@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -22,6 +23,9 @@ func TestThreeReplicas(t *testing.T) {
 			rd := redis.NewClient(&redis.Options{Addr: srv.Addr()})
 			defer rd.Close()
 			ms := []*Manager{{Redis: rd, Replica: "a", Replicas: 3}, {Redis: rd, Replica: "b", Replicas: 3}, {Redis: rd, Replica: "c", Replicas: 3}}
+			for _, m := range ms {
+				m.Now = func() time.Time { return time.Unix(1800000000, 0) }
+			}
 			l := tc.limit
 			l.Entity = "k:key"
 			l.Period = "today"

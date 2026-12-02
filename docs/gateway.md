@@ -26,7 +26,9 @@ NetworkPolicy denies egress except DNS and the explicit
 `gateway.networkPolicy.egress` rules. Supply destination selectors/CIDRs and
 ports for Kubernetes API, Postgres, Valkey, model upstreams, JWKS, S3, filters
 and any allow-listed external providers. No tenant-to-management pod-network
-connectivity is required. The public ingress has `/v1`, `/admin/v1/keys`, `/v2`
+connectivity is required. Set `trustedProxyCIDRs` to ingress peers if key network
+restrictions must use client addresses from X-Forwarded-For. Other peers cannot
+spoof those addresses. The public ingress has `/v1`, `/admin/v1/keys`, `/v2`
 and only the exact meter ingestion path described in the contracts.
 
 Request limits default to 8 MiB for JSON inference, 32 MiB for transcription and
@@ -158,7 +160,7 @@ stream but cannot retract earlier events.
 Files are tenant-scoped, stored in configured S3 (or inline in Postgres without
 S3), with SHA-256 and metadata in the database. JSONL batches require unique
 `custom_id`, POST, matching route, visible/allowed model and no streaming.
-A batch UUID identifies the serverless job; a background loop retries handoff.
+A batch UUID identifies the serverless job; a leader-elected loop retries handoff.
 The configured serverless worker executes customer input in its workload
 cluster. No worker runs in the gateway pod.
 

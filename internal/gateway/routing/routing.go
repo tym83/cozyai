@@ -49,6 +49,7 @@ type Router struct {
 	ProviderTenant string
 	Externals      []External
 	AllowedRegions []string
+	Pick           func(int32) int32
 }
 
 func Allowed(k store.APIKey, model string) bool {
@@ -137,6 +138,9 @@ func (r *Router) Resolve(ctx context.Context, k store.APIKey, model string) (Tar
 			return Target{}, apierr.New(502, apierr.CodeModelUnavailable, "no serving revision")
 		}
 		pick := rand.Int32N(total)
+		if r.Pick != nil {
+			pick = r.Pick(total)
+		}
 		for _, v := range e.Spec.Revisions {
 			u := revisionURL(e, v.Name)
 			if v.Mirror {

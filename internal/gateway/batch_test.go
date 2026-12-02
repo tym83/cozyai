@@ -74,3 +74,43 @@ func TestBatchUploadQueueAndIsolation(t *testing.T) {
 		t.Fatal(v, err)
 	}
 }
+
+type memoryObjects map[string][]byte
+
+func (m memoryObjects) Put(_ context.Context, key string, b []byte) error {
+	m[key] = append([]byte(nil), b...)
+	return nil
+}
+func (m memoryObjects) Get(_ context.Context, key string) ([]byte, error) {
+	b, ok := m[key]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return b, nil
+}
+func (m memoryObjects) Delete(_ context.Context, key string) error { delete(m, key); return nil }
+func TestObjectStorageHandoff(t *testing.T) {
+	st := gwtest.NewBatches()
+	objects := memoryObjects{}
+	b := &BatchAPI{Files: st, Batches: st, Objects: objects, Jobs: gwtest.NewJobs()}
+	ctx := context.Background()
+	f, err := b.save(ctx, store.APIKey{Tenant: "tenant-a", ID: "k"}, "batch", "input.jsonl", []byte("input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Ref == "" || f.Content != nil || f.SHA256 == "" {
+		t.Fatal(f)
+	}
+	got, err := b.content(ctx, f)
+	if err != nil || string(got) != "input" {
+		t.Fatal(string(got), err)
+	}
+	v := store.Batch{ID: "batch-6f1c1a52-6f5e-4b8a-9a43-1d6f2f1d0a05", Tenant: "tenant-a", InputFileID: f.ID, QueueID: "batch-worker", ExpiresAt: time.Now().Add(time.Hour)}
+	if err = b.dispatch(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	j, err := b.Jobs.Get(ctx, v.QueueID, batchJobID(v.ID))
+	if err != nil || !bytes.Contains(j.Input, []byte(f.Ref)) {
+		t.Fatal(string(j.Input), err)
+	}
+}

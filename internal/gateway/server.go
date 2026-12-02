@@ -47,24 +47,25 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 }
 
 type Server struct {
-	Keys        *keys.Cache
-	Identity    identity.Authenticator
-	Router      *routing.Router
-	Activator   *routing.Activator
-	Limits      *limits.Manager
-	Policy      *Policy
-	Journal     Recorder
-	Admin       *Admin
-	Batch       *BatchAPI
-	Guard       guardrails.Hook
-	HTTP        *http.Client
-	Metrics     *Metrics
-	Audit       *Audit
-	Replica     string
-	MaxDuration time.Duration
-	BodyLimits  map[string]int64
-	draining    atomic.Bool
-	failed      atomic.Bool
+	TrustedProxies []netip.Prefix
+	Keys           *keys.Cache
+	Identity       identity.Authenticator
+	Router         *routing.Router
+	Activator      *routing.Activator
+	Limits         *limits.Manager
+	Policy         *Policy
+	Journal        Recorder
+	Admin          *Admin
+	Batch          *BatchAPI
+	Guard          guardrails.Hook
+	HTTP           *http.Client
+	Metrics        *Metrics
+	Audit          *Audit
+	Replica        string
+	MaxDuration    time.Duration
+	BodyLimits     map[string]int64
+	draining       atomic.Bool
+	failed         atomic.Bool
 }
 
 var routes = map[string]string{"/v1/chat/completions": "chat.completions", "/v1/completions": "completions", "/v1/responses": "responses", "/v1/embeddings": "embeddings", "/v1/rerank": "rerank", "/v1/audio/transcriptions": "audio.transcriptions"}
@@ -93,8 +94,7 @@ func writeError(w http.ResponseWriter, err error) {
 }
 func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	raw := bearer(r)
-	addr, _ := netip.ParseAddrPort(r.RemoteAddr)
-	k, err := s.Keys.Authenticate(r.Context(), raw, addr.Addr())
+	k, err := s.Keys.Authenticate(r.Context(), raw, s.clientAddress(r))
 	if err == nil {
 		return k, nil
 	}
@@ -548,4 +548,36 @@ func rewriteMultipart(body []byte, contentType, model string) ([]byte, string, e
 		return nil, "", err
 	}
 	return out.Bytes(), writer.FormDataContentType(), nil
+}
+
+// Forwarded addresses are trusted only from explicitly configured ingress peers.
+func (s *Server) clientAddress(r *http.Request) netip.Addr {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}
+	}
+	current := peer.Addr().Unmap()
+	trusted := func(ip netip.Addr) bool {
+		for _, p := range s.TrustedProxies {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	if !trusted(current) {
+		return current
+	}
+	chain := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for i := len(chain) - 1; i >= 0; i-- {
+		ip, err := netip.ParseAddr(strings.TrimSpace(chain[i]))
+		if err != nil {
+			return peer.Addr().Unmap()
+		}
+		current = ip.Unmap()
+		if !trusted(current) {
+			return current
+		}
+	}
+	return current
 }
