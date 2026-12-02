@@ -27,6 +27,10 @@ class AcceptanceDriverTests(unittest.TestCase):
             args = argparse.Namespace(namespace="tenant-bank-prod", system="s", schedule="s", enterprise="cli", organization="bank", start="2026-01-01T00:00:00Z", end="2026-02-01T00:00:00Z", audit_bucket="audit", otel_evidence=file.name, key_admin_url="https://gateway")
             with patch.object(mrm, "run", side_effect=command):
                 self.assertEqual(mrm.check(args)["result"], "pass")
+                schedule["spec"]["monitoring"]["maxAgeSeconds"] = 301
+                with self.assertRaises(AssertionError):
+                    mrm.check(args)
+                schedule["spec"]["monitoring"]["maxAgeSeconds"] = 300
                 telemetry["cozyai-controller"]["traces"] = 0
                 file.seek(0); file.truncate(); json.dump(telemetry, file); file.flush()
                 with self.assertRaises(AssertionError):

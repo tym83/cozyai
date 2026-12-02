@@ -61,7 +61,7 @@ CI также запускает настоящий Collector и проверя�
 транспорт, но не доставку в банковский кабинет поставщика или каждый компонент.
 
 После интеграции controller задайте опубликованный дайджест runner в
-`controller.evaluationImage`. `telemetry.enabled` настраивает также Deployment
+`images.evaluation.digest`. `telemetry.enabled` настраивает также Deployment
 контроллера. Для downloader, model-artifact и inference proxy создайте OTEL Secret
 в каждом workload namespace, укажите имя в `controller.workloadTelemetrySecret`,
 а фиксированные адреса Collector — в `controller.workloadTelemetryCIDRs`.

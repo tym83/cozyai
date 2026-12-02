@@ -102,7 +102,7 @@ token must receive HTTP 401. The `mrm-collector-evidence` CI artifact contains
 exported records, timing and Collector diagnostics. Its synthetic probe tests
 transport, not delivery to a bank's vendor account or every deployed component.
 
-After controller integration, set `controller.evaluationImage` to the published
+After controller integration, set `images.evaluation.digest` to the published
 runner digest. `telemetry.enabled` also configures the controller Deployment.
 For downloader, model-artifact and inference proxy processes, provision the same
 namespace-local OTEL Secret in each workload namespace, set

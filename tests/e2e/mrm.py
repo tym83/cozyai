@@ -30,6 +30,7 @@ def check(args):
         assert (condition["status"] == "True") == expected
     schedule = run("kubectl", "-n", args.namespace, "get", "evaluationschedule", args.schedule, "-o", "json")
     thresholds = schedule["spec"]["monitoring"]
+    assert 60 <= thresholds["maxAgeSeconds"] <= 300
     assert thresholds["maxDrift"] <= .10
     assert thresholds["minQuality"] >= .90
     assert thresholds["maxFailureRate"] <= .01

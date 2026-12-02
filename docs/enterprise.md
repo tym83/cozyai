@@ -163,3 +163,9 @@ exact allocation and HTTP authorization. PostgreSQL tests cover observed shadow
 keys. The evaluation CI builds the image and imports actual tool dependencies;
 Python tests exercise judge/RAG aggregation and malformed results without model
 downloads. Full live model/garak runs require the workload cluster and its suites.
+
+With the controller transport integration, evaluation Jobs use the selected
+revision's namespace-local Service on port 8000; endpoint status URLs identify
+the separately authenticated external proxy and are not used for these calls.
+The judge still uses the public gateway. Configure `images.evaluation.digest`
+in the chart; the standard registry mirror setting applies to this image.
