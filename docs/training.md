@@ -42,6 +42,8 @@ spec:
     configMap: risk-lora-v1
     method: lora # or full
     nodes: 2
+    nodeResources: {cpu: "8", memory: 64Gi}
+    scratchSize: 200Gi
     gpu: {class: h100, count: 2}
     checkpoint:
       endpoint: https://objects.bank.example
@@ -55,6 +57,12 @@ spec:
       interface: net1
       gidIndex: 3
 ```
+
+Per-node CPU/memory requests can be set with `nodeResources`; memory is also
+a hard limit. Defaults are 1 CPU and 4Gi RAM. `scratchSize` defaults to 20Gi,
+sets the local workspace limit and reserves matching ephemeral storage. Budget
+admission multiplies the same CPU/RAM/GPU vector by node count. Reserve sufficient
+RAM for the shared-memory volume as well as model/trainer processes.
 
 Task fields are immutable. Create a new job for new inputs/configuration; only
 `spec.suspended` is mutable. ConfigMap `risk-lora-v1` must exist in the workload
@@ -203,7 +211,8 @@ memory has no tenant isolation; use one trust domain per shared pool.
 Run `tests/e2e/k-training-render.sh` locally/CI. K12–K14 numeric criteria and hardware
 checks are in `tests/scenarios/k-bank.md`. For the fake-GPU stand use the digest of
 `Dockerfile.training-smoke`, an immutable ConfigMap (any nonempty `train.yaml`), an
-S3 Secret and a 2-node job without fabric. Run `k12-training.py` with explicit
+S3 Secret and a 2-node job without fabric (`nodeResources: {cpu: "1", memory: 2Gi}`,
+`scratchSize: 2Gi` for the small stand). Run `k12-training.py` with explicit
 management/workload contexts; it tests user suspension and Kueue Workload
 deactivation/eviction/re-admission, restores active state and writes JSON evidence. Real preemption is tested with a competing priority workload in a
 dedicated queue, not by mutating another tenant's quota. `k13-nim.py` requires a

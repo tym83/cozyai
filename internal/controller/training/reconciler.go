@@ -112,7 +112,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return finish(j.Status.Phase, j.Status.Phase, "Terminal job; create a new AITrainingJob to retrain")
 	}
 	if exists {
-		compute, err := core.ResolveCompute(ctx, r.Client, &j.Spec.Task.GPU, nil)
+		compute, err := ResolveCompute(ctx, r.Client, j.Spec.Task)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -161,7 +161,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err := validateInputs(ctx, cl.Client, cl.TenantNamespace, j.Spec.Task); err != nil {
 		return finish("Pending", "InputsUnavailable", err.Error())
 	}
-	compute, err := core.ResolveCompute(ctx, r.Client, &j.Spec.Task.GPU, nil)
+	compute, err := ResolveCompute(ctx, r.Client, j.Spec.Task)
 	if err != nil {
 		return finish("Pending", "NoCapacity", err.Error())
 	}

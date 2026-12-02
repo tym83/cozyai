@@ -2,7 +2,9 @@
 package training
 
 import (
+	"context"
 	"fmt"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"strconv"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
@@ -34,6 +36,10 @@ func labels(j *api.AITrainingJob) map[string]string {
 // suspend after creation; the controller never force-applies this field.
 func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructured.Unstructured, *unstructured.Unstructured, error) {
 	task := j.Spec.Task
+	scratch := resource.MustParse("20Gi")
+	if task.ScratchSize != nil {
+		scratch = task.ScratchSize.DeepCopy()
+	}
 	if task.Nodes < 1 || task.GPU.Count < 1 || task.Image == "" {
 		return nil, nil, fmt.Errorf("invalid training dimensions or image")
 	}
@@ -69,7 +75,7 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 		Containers: []corev1.Container{{Name: "node", Image: task.Image, Command: []string{"python", "/opt/cozyai/train.py"}, Env: env, Resources: compute.Resources,
 			SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
 			VolumeMounts:    []corev1.VolumeMount{{Name: "config", MountPath: "/config", ReadOnly: true}, {Name: "work", MountPath: "/workspace"}, {Name: "shm", MountPath: "/dev/shm"}}}},
-		Volumes: []corev1.Volume{{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: task.ConfigMap}}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}, {Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: core.Ptr(resource.MustParse("8Gi"))}}}},
+		Volumes: []corev1.Volume{{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: task.ConfigMap}}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &scratch}}}, {Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: core.Ptr(resource.MustParse("8Gi"))}}}},
 	}}
 	pm, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&pod)
 	if err != nil {
@@ -102,4 +108,30 @@ func stringMap(in map[string]string) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+// ResolveCompute supplies the same resource vector to admission and rendering.
+func ResolveCompute(ctx context.Context, reader client.Reader, task api.TrainingTask) (core.Compute, error) {
+	compute, err := core.ResolveCompute(ctx, reader, &task.GPU, nil)
+	if err != nil {
+		return compute, err
+	}
+	if task.NodeResources != nil {
+		if task.NodeResources.CPU.Sign() <= 0 || task.NodeResources.Memory.Sign() <= 0 {
+			return compute, fmt.Errorf("node CPU and memory must be positive")
+		}
+		compute.Resources.Requests[corev1.ResourceCPU] = task.NodeResources.CPU
+		compute.Resources.Requests[corev1.ResourceMemory] = task.NodeResources.Memory
+	}
+	compute.Resources.Limits[corev1.ResourceMemory] = compute.Resources.Requests[corev1.ResourceMemory]
+	scratch := resource.MustParse("20Gi")
+	if task.ScratchSize != nil {
+		scratch = task.ScratchSize.DeepCopy()
+	}
+	if scratch.Sign() <= 0 {
+		return compute, fmt.Errorf("scratchSize must be positive")
+	}
+	compute.Resources.Requests[corev1.ResourceEphemeralStorage] = scratch
+	compute.Resources.Limits[corev1.ResourceEphemeralStorage] = scratch
+	return compute, nil
 }

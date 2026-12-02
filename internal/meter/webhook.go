@@ -71,6 +71,12 @@ func (h Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		input.CapacityClass = usage.CapacityInterruptible
 		input.GPUClass = body.Spec.Task.GPU.Class
 		input.GPUCount = max(1, body.Spec.Task.GPU.Count) * body.Spec.Task.Nodes
+		input.CPUMillis = 1000 * int64(body.Spec.Task.Nodes)
+		input.MemoryBytes = 4 * 1024 * 1024 * 1024 * int64(body.Spec.Task.Nodes)
+		if body.Spec.Task.NodeResources != nil {
+			input.CPUMillis = body.Spec.Task.NodeResources.CPU.MilliValue() * int64(body.Spec.Task.Nodes)
+			input.MemoryBytes = body.Spec.Task.NodeResources.Memory.Value() * int64(body.Spec.Task.Nodes)
+		}
 	case "GPUPod":
 		input.Product = usage.ProductGPUPod
 	case "ServerlessEndpoint":

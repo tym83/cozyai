@@ -27,7 +27,12 @@ Workload-учётной записи контроллера нужны CRUD дл
 Основные поля `spec.task`: образ по digest, имя неизменяемой ConfigMap с ключом
 `train.yaml`, метод `lora` или `full`, число узлов, класс и количество GPU на узел,
 параметры S3 и интервал checkpoint в шагах. `task` неизменяем; для другого образа
-или данных создайте новое задание. Изменяемый переключатель — `spec.suspended`.
+или данных создайте новое задание. `nodeResources` задаёт CPU/RAM на узел
+(по умолчанию 1 CPU/4Gi; RAM также ограничена limit), `scratchSize` — размер
+локальной рабочей области и запрос ephemeral storage (по умолчанию 20Gi).
+При проверке бюджета ресурсы умножаются на число узлов. Для smoke-стенда
+задайте 1 CPU, 2Gi RAM и scratchSize 2Gi; для full fine-tuning учтите RAM
+процессов и shared memory. Изменяемый переключатель — `spec.suspended`.
 
 ConfigMap и Secret должны существовать в namespace нагрузки. Secret содержит
 `AWS_ACCESS_KEY_ID` и `AWS_SECRET_ACCESS_KEY`; используйте External Secrets,

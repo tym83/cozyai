@@ -155,11 +155,41 @@ spec:
                     - lora
                     - full
                     type: string
+                  nodeResources:
+                    description: NodeResources sizes each trainer, independently of
+                      the GPU count.
+                    properties:
+                      cpu:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        default: "2"
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      memory:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        default: 8Gi
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                    type: object
                   nodes:
                     format: int32
                     maximum: 512
                     minimum: 1
                     type: integer
+                  scratchSize:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: ScratchSize bounds local inputs/checkpoints; request
+                      matching ephemeral capacity.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: scratchSize must be positive
+                      rule: quantity(string(self)).isGreaterThan(quantity('0'))
                 required:
                 - checkpoint
                 - configMap
@@ -171,6 +201,9 @@ spec:
                 x-kubernetes-validations:
                 - message: task is immutable; create a new AITrainingJob
                   rule: self == oldSelf
+                - message: node CPU and memory must be positive
+                  rule: '!has(self.nodeResources) || (quantity(string(self.nodeResources.cpu)).isGreaterThan(quantity(''0''))
+                    && quantity(string(self.nodeResources.memory)).isGreaterThan(quantity(''0'')))'
             required:
             - task
             type: object

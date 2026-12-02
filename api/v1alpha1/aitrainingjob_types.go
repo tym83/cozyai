@@ -1,10 +1,22 @@
 package v1alpha1
 
-import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+import (
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
 
 // TrainingTask is immutable: retries always use the same image and data.
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="task is immutable; create a new AITrainingJob"
+// +kubebuilder:validation:XValidation:rule="!has(self.nodeResources) || (quantity(string(self.nodeResources.cpu)).isGreaterThan(quantity('0')) && quantity(string(self.nodeResources.memory)).isGreaterThan(quantity('0')))",message="node CPU and memory must be positive"
 type TrainingTask struct {
+	// NodeResources sizes each trainer, independently of the GPU count.
+	// +optional
+	NodeResources *CPURequest `json:"nodeResources,omitempty"`
+	// ScratchSize bounds local inputs/checkpoints; request matching ephemeral capacity.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="quantity(string(self)).isGreaterThan(quantity('0'))",message="scratchSize must be positive"
+	ScratchSize *resource.Quantity `json:"scratchSize,omitempty"`
+
 	// Image contains the LLaMA-Factory runtime and cozyai checkpoint callback.
 	// +kubebuilder:validation:Pattern=`^[^@\s]+@sha256:[0-9a-f]{64}$`
 	Image string `json:"image"`

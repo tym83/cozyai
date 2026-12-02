@@ -10,6 +10,7 @@ import (
 	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -271,5 +272,26 @@ func TestCompletedJobCannotRestartThroughSuspendToggle(t *testing.T) {
 	tj := core.Object(trainGVK, j.Namespace, Name(j))
 	if err := remote.Get(t.Context(), client.ObjectKeyFromObject(tj), tj); !apierrors.IsNotFound(err) {
 		t.Fatal("completed job was recreated", err)
+	}
+}
+
+func TestNodeResourceSizing(t *testing.T) {
+	r, _, _, j := setup(t)
+	j.Spec.Task.NodeResources = &api.CPURequest{CPU: resource.MustParse("8"), Memory: resource.MustParse("64Gi")}
+	scratch := resource.MustParse("200Gi")
+	j.Spec.Task.ScratchSize = &scratch
+	compute, err := ResolveCompute(t.Context(), r.Client, j.Spec.Task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compute.Resources.Requests.Cpu().MilliValue() != 8000 || compute.Resources.Limits.Memory().String() != "64Gi" {
+		t.Fatal(compute.Resources)
+	}
+	if v := compute.Resources.Requests[corev1.ResourceEphemeralStorage]; v.String() != "200Gi" {
+		t.Fatal(v)
+	}
+	j.Spec.Task.NodeResources.CPU = resource.MustParse("0")
+	if _, err := ResolveCompute(t.Context(), r.Client, j.Spec.Task); err == nil {
+		t.Fatal("zero CPU accepted")
 	}
 }
