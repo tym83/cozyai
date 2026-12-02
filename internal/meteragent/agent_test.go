@@ -1,0 +1,149 @@
+package meteragent
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/usage"
+	core "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+type sink struct {
+	fail   bool
+	states map[string]usage.IntervalUsage
+}
+
+func (s *sink) Send(_ context.Context, b Batch) ([]string, error) {
+	if s.fail {
+		return nil, errors.New("meter unavailable")
+	}
+	var ack []string
+	for _, iv := range b.Intervals {
+		if old, ok := s.states[iv.IntervalID]; !ok || old.Sequence < iv.Sequence {
+			s.states[iv.IntervalID] = iv
+		}
+		ack = append(ack, Key(iv))
+	}
+	return ack, nil
+}
+func pod(at time.Time) *core.Pod {
+	return &core.Pod{ObjectMeta: metav1.ObjectMeta{Name: "gpu", Namespace: "work", UID: "pod-uid", Labels: map[string]string{api.LabelManaged: "true", api.LabelBillable: "true", api.LabelTenant: "tenant", api.LabelProduct: "gpu-pod"}}, Status: core.PodStatus{Phase: core.PodRunning, ContainerStatuses: []core.ContainerStatus{{Name: "main", State: core.ContainerState{Running: &core.ContainerStateRunning{StartedAt: metav1.NewTime(at)}}}}}}
+}
+func newAgent(t *testing.T) (*Agent, *sink) {
+	t.Helper()
+	spool, err := Open(filepath.Join(t.TempDir(), "spool.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &sink{states: map[string]usage.IntervalUsage{}}
+	return &Agent{Spool: spool, Sender: s, Cluster: "cluster", Tenant: "tenant", Checkpoint: time.Second}, s
+}
+func TestOutageDeletionAndAgentRestart(t *testing.T) {
+	a, s := newAgent(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at)
+	if _, err := a.ObservePod(p, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.fail = true
+	end := at.Add(3 * time.Minute)
+	p.DeletionTimestamp = &metav1.Time{Time: end}
+	remove, err := a.ObservePod(p, nil, end)
+	if err != nil || remove {
+		t.Fatalf("premature release: %v %v", remove, err)
+	}
+	if err = a.Flush(ctx); err == nil {
+		t.Fatal("expected outage")
+	}
+	a.Spool, err = Open(a.Spool.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.fail = false
+	if err = a.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	remove, err = a.ObservePod(p, nil, end.Add(time.Second))
+	if err != nil || !remove {
+		t.Fatalf("ack did not release: %v %v", remove, err)
+	}
+	if len(s.states) != 1 || !s.states["pod-uid/0"].End.Equal(end) {
+		t.Fatal(s.states)
+	}
+}
+func TestSafetyValve(t *testing.T) {
+	a, s := newAgent(t)
+	s.fail = true
+	at := time.Now()
+	p := pod(at)
+	p.DeletionTimestamp = &metav1.Time{Time: at.Add(time.Second)}
+	if _, err := a.ObservePod(p, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	remove, err := a.ObservePod(p, nil, at.Add(11*time.Minute))
+	if err != nil || !remove {
+		t.Fatalf("%v %v", remove, err)
+	}
+	r := a.Spool.State.Records["pod-uid/0"]
+	if r.Interval.EndSource != "reconciled-later" || a.Spool.State.SafetyReleases != 1 {
+		t.Fatal(r)
+	}
+}
+func TestNodeLossAndClockSkew(t *testing.T) {
+	for _, skew := range []time.Duration{0, -2 * time.Second} {
+		t.Run(skew.String(), func(t *testing.T) {
+			a, _ := newAgent(t)
+			at := time.Now().UTC().Truncate(time.Millisecond)
+			p := pod(at)
+			hb := at.Add(skew)
+			if _, err := a.ObservePod(p, &hb, at.Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			r := a.Spool.State.Records["pod-uid/0"]
+			expected := hb
+			if hb.Before(at) {
+				expected = at
+			}
+			if !r.Interval.End.Equal(expected) || r.Interval.EndSource != usage.EndNodeLost {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+func TestRestartIntervalsDoNotOverlap(t *testing.T) {
+	a, _ := newAgent(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at)
+	if _, err := a.ObservePod(p, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	p.Status.ContainerStatuses[0].RestartCount = 1
+	p.Status.ContainerStatuses[0].State.Running.StartedAt = metav1.NewTime(at.Add(time.Minute))
+	if _, err := a.ObservePod(p, nil, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	old, next := a.Spool.State.Records["pod-uid/0"], a.Spool.State.Records["pod-uid/1"]
+	if old.Interval.End == nil || !old.Interval.End.Equal(next.Interval.Start) {
+		t.Fatal(old, next)
+	}
+}
+func TestNodeBillingExcludesPod(t *testing.T) {
+	a, _ := newAgent(t)
+	p := pod(time.Now())
+	p.Labels[LabelBillingMode] = "node"
+	if _, err := a.ObservePod(p, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Spool.State.Records) != 0 {
+		t.Fatal("double billing")
+	}
+}

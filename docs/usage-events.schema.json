@@ -100,7 +100,7 @@
         "templateVersion": {"type": "string"},
         "start": {"type": "string", "format": "date-time"},
         "end": {"type": "string", "format": "date-time", "description": "Absent while the interval is open."},
-        "endSource": {"enum": ["container-terminated", "pod-deleted", "finalizer-timeout", "node-lost", "reconciled", "object-deleted"]},
+        "endSource": {"enum": ["container-terminated", "pod-deleted", "finalizer-timeout", "reconciled-later", "node-lost", "reconciled", "object-deleted"]},
         "checkpointAt": {"type": "string", "format": "date-time"},
         "billable": {"type": "boolean"},
         "pricing": {"$ref": "#/$defs/pricing"}
