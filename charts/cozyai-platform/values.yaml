@@ -20,12 +20,12 @@ images:
     digest: ""
   evaluation:
     repository: ghcr.io/tym83/cozyai-evaluation
-    tag: ""
-    digest: ""
+    tag: sha-e7941d9f888ef2a91d967f9bea4bca968e000671
+    digest: sha256:79d5fe7945b340c89cac92308815fedf83ca146c779b2e139304766606f77de9
   controller:
     repository: ghcr.io/tym83/cozyai-controller
-    tag: sha-9fda8bb6cde1b1590a6d21518eac747fc39a45c8
-    digest: sha256:505f2bbfc023512bee0e71e5b83f62e0406292b8dc43240817074de0d424d56f
+    tag: sha-676f912be9c8ce1d35f4392d586acb9bf9649afb
+    digest: sha256:161f5691bc9c67d2f3c526ce4182226af1d20d38c87802b0915b5029c0e285d5
   podAccess:
     repository: ghcr.io/tym83/cozyai-pod-access
     tag: sha-9fda8bb6cde1b1590a6d21518eac747fc39a45c8
@@ -224,7 +224,7 @@ controller:
     vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     triton: nvcr.io/nvidia/tritonserver:26.09-py3@sha256:350820308a0e62efbb22f9d4e5b29c970b7c7a54f7b275674e457e5fd8bab1a5
     downloader: ghcr.io/tym83/cozyai-downloader@sha256:cd50126ba91d6f5e99e94266f560b43342da20086b8674cfdbe78c733d701fdb
-    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:505f2bbfc023512bee0e71e5b83f62e0406292b8dc43240817074de0d424d56f
+    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:161f5691bc9c67d2f3c526ce4182226af1d20d38c87802b0915b5029c0e285d5
   modelBucket: ""
   modelBucketEndpoint: ""
   modelBucketSecret: cozyai-model-bucket
