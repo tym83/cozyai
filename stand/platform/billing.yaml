@@ -17,10 +17,10 @@ spec:
             backend:
               service:
                 name: cozyai-meter
-                port: {number: 8090}
+                port: {number: 8080}
           - path: /v1/usage
             pathType: Prefix
             backend:
               service:
                 name: cozyai-meter
-                port: {number: 8090}
+                port: {number: 8080}

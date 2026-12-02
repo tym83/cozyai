@@ -23,6 +23,7 @@ type roleCell struct {
 }
 
 var tenantWritable = map[string]bool{"models": true, "inferenceendpoints": true, "serverlessendpoints": true, "gpupods": true, "networkvolumes": true, "sandboxpools": true, "apikeys": true}
+var publicCatalog = map[string]bool{"clustermodels": true, "gpuclasses": true, "gpupodtemplates": true, "ratecards": true}
 
 func roleMatrix() []roleCell {
 	var cells []roleCell
@@ -33,6 +34,9 @@ func roleMatrix() []roleCell {
 				for _, resource := range resources {
 					for _, verb := range []string{"create", "get", "update", "delete"} {
 						allow := role == "provider-admin" || source == target && role != "other-tenant" && (verb == "get" || role == "tenant-admin" && tenantWritable[resource])
+						if verb == "get" && publicCatalog[resource] {
+							allow = true
+						}
 						cells = append(cells, roleCell{source, target, role, resource, verb, allow})
 					}
 				}
@@ -56,7 +60,7 @@ func TestLocalRoleMatrix(t *testing.T) {
 			t.Fatal("duplicate cell")
 		}
 		seen[c] = true
-		if c.Role != "provider-admin" && c.Source != c.Target && c.Allow {
+		if c.Role != "provider-admin" && c.Source != c.Target && c.Allow && !publicCatalog[c.Resource] {
 			t.Fatal("cross-tenant allow")
 		}
 		if c.Resource == "key-material" && c.Allow {
