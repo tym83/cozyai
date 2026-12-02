@@ -144,15 +144,15 @@ func TestKubernetesAccessE2E(t *testing.T) {
 	}
 	readFile := func(path string) string {
 		t.Helper()
-		var b bytes.Buffer
-		err := gateway.Executor.Exec(ctx, target, []string{"cat", path}, false, strings.NewReader(""), &b, &b, nil)
+		var b, stderr bytes.Buffer
+		err := gateway.Executor.Exec(ctx, target, []string{"cat", path}, false, nil, &b, &stderr, nil)
 		if err != nil {
-			t.Fatal(err, b.String())
+			t.Fatal(err, b.String(), stderr.String())
 		}
 		return b.String()
 	}
-	if readFile("/tmp/ssh-marker") != "ssh-main" {
-		t.Fatal("SSH did not run in the main container")
+	if got := readFile("/tmp/ssh-marker"); got != "ssh-main" {
+		t.Fatalf("main-container SSH marker: %q", got)
 	}
 	web := httptest.NewServer(gateway.Handler())
 	defer web.Close()
@@ -170,8 +170,8 @@ func TestKubernetesAccessE2E(t *testing.T) {
 		}
 	}
 	ws.Close()
-	if readFile("/tmp/web-marker") != "web-main" {
-		t.Fatal("web terminal did not run in main container")
+	if got := readFile("/tmp/web-marker"); got != "web-main" {
+		t.Fatalf("main-container web marker: %q", got)
 	}
 	tlsServer, tlsClient := tlsPair(t)
 	tcp := listener(t)

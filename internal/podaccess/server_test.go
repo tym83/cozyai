@@ -362,7 +362,7 @@ func TestTTYInputKeepsOutputOpenUntilSessionEnds(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		if err != context.Canceled {
+		if err != io.EOF {
 			t.Fatal(err)
 		}
 	case <-time.After(time.Second):

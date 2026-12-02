@@ -24,7 +24,7 @@ func (KubernetesStreams) Exec(ctx context.Context, t Target, command []string, t
 	if err != nil {
 		return err
 	}
-	req := c.CoreV1().RESTClient().Post().Resource("pods").Namespace(t.Namespace).Name(t.Pod).SubResource("exec").VersionedParams(&corev1.PodExecOptions{Container: "workload", Command: command, Stdin: true, Stdout: true, Stderr: !tty, TTY: tty}, scheme.ParameterCodec)
+	req := c.CoreV1().RESTClient().Post().Resource("pods").Namespace(t.Namespace).Name(t.Pod).SubResource("exec").VersionedParams(&corev1.PodExecOptions{Container: "workload", Command: command, Stdin: in != nil, Stdout: true, Stderr: !tty, TTY: tty}, scheme.ParameterCodec)
 	exec, err := remotecommand.NewSPDYExecutor(t.Cluster.Config, http.MethodPost, req.URL())
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func (r ttyInput) Read(p []byte) (int, error) {
 			return n, nil
 		}
 		<-r.ctx.Done()
-		return 0, r.ctx.Err()
+		return 0, io.EOF
 	}
 	return n, err
 }
