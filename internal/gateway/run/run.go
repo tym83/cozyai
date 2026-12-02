@@ -291,14 +291,12 @@ func Run(ctx context.Context, o Options) error {
 	health.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	public := &http.Server{Addr: o.PublicAddress, Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	probe := &http.Server{Addr: o.HealthAddress, Handler: health, ReadHeaderTimeout: 5 * time.Second}
-	public.TLSConfig = tlsConfig
-	go func() {
-		if tlsConfig != nil {
-			errs <- public.ListenAndServeTLS("", "")
-		} else {
-			errs <- public.ListenAndServe()
-		}
-	}()
+	var secure *http.Server
+	if tlsConfig != nil {
+		secure = &http.Server{Addr: ":8443", Handler: s, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+		go func() { errs <- secure.ListenAndServeTLS("", "") }()
+	}
+	go func() { errs <- public.ListenAndServe() }()
 	go func() { errs <- probe.ListenAndServe() }()
 	select {
 	case <-ctx.Done():
@@ -313,6 +311,12 @@ func Run(ctx context.Context, o Options) error {
 	if e := public.Shutdown(shutdown); e != nil {
 		_ = public.Close()
 		err = e
+	}
+	if secure != nil {
+		if e := secure.Shutdown(shutdown); e != nil {
+			_ = secure.Close()
+			err = e
+		}
 	}
 	_ = probe.Shutdown(shutdown)
 	stop()

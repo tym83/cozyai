@@ -67,7 +67,7 @@ func TestCorporateRealm(t *testing.T) {
 func TestUnsafeChartConfig(t *testing.T) {
 	for _, args := range [][]string{
 		{"--set", "identity.keycloak.enabled=true", "--set", "identity.keycloak.url=http://bank.example"},
-		{"--set", "identity.enabled=true", "--set", "identity.tlsSecret=tls"},
+		{"--set", "identity.enabled=true", "--set", "identity.spiffe.example=missing-cert"},
 		{"--set", "openbao.enabled=true"},
 		{"--set", "openbao.enabled=true", "--set", "openbao.seal=shamir"},
 	} {
@@ -90,5 +90,17 @@ func TestExternalSeals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMTLSRetainsWorkerIngress(t *testing.T) {
+	b, e := render(t, "--set", "identity.enabled=true", "--set", "identity.tlsSecret=bank-tls")
+	if e != nil {
+		t.Fatalf("%s: %v", b, e)
+	}
+	for _, want := range []string{"port: 8443", "path: /v2", "path: /internal/meter/v1/intervals"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %s", want)
+		}
 	}
 }

@@ -119,7 +119,9 @@ func run() error {
 	})
 	hm.Handle("GET /metrics", promhttp.Handler())
 	servers := []*http.Server{{Addr: listen, Handler: s.Public()}, {Addr: internal, Handler: s.Internal()}, {Addr: health, Handler: hm}}
-	servers[0].TLSConfig = tlsConfig
+	if tlsConfig != nil {
+		servers = append(servers, &http.Server{Addr: ":8443", Handler: s.Public(), TLSConfig: tlsConfig})
+	}
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {
 		srv.ReadHeaderTimeout = 5 * time.Second

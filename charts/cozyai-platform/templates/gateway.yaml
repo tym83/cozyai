@@ -55,6 +55,9 @@ spec:
         - name: gateway
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.gateway) | quote }}
           ports:
+            {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+            - {name: mtls, containerPort: 8443}
+            {{- end }}
             - {name: http, containerPort: 8080}
             - {name: health, containerPort: 8081}
           env:
@@ -125,6 +128,9 @@ metadata:
 spec:
   selector: {app.kubernetes.io/name: cozyai-gateway}
   ports:
+    {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+    - {name: mtls, port: 8443, targetPort: mtls}
+    {{- end }}
     - {name: http, port: 8080, targetPort: http}
     - {name: health, port: 8081, targetPort: health}
 ---
@@ -148,7 +154,7 @@ spec:
   ingress:
     - from:
         - namespaceSelector: {{ .Values.gateway.networkPolicy.ingressNamespaceSelector | toJson }}
-      ports: [{protocol: TCP, port: 8080}]
+      ports: [{protocol: TCP, port: 8080}{{ if and .Values.identity.enabled .Values.identity.tlsSecret }}, {protocol: TCP, port: 8443}{{ end }}]
     - from:
         - namespaceSelector: {{ .Values.gateway.networkPolicy.monitoringNamespaceSelector | toJson }}
       ports: [{protocol: TCP, port: 8081}]

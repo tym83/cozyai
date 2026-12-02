@@ -46,6 +46,9 @@ spec:
             - secretRef:
                 name: {{ .Values.serverless.secretName }}
           ports:
+            {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+            - {name: mtls, containerPort: 8443}
+            {{- end }}
             - {name: http, containerPort: 8080}
             - {name: internal, containerPort: 8090}
             - {name: health, containerPort: 8081}
@@ -80,6 +83,9 @@ spec:
   selector:
     app.kubernetes.io/name: cozyai-serverless
   ports:
+    {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+    - {name: mtls, port: 8443, targetPort: mtls}
+    {{- end }}
     - {name: http, port: 8080, targetPort: http}
     - {name: internal, port: 8090, targetPort: internal}
     - {name: health, port: 8081, targetPort: health}
@@ -116,6 +122,11 @@ spec:
       app.kubernetes.io/name: cozyai-serverless
   policyTypes: [Ingress]
   ingress:
+    {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+    - from:
+        - namespaceSelector: {{ .Values.gateway.networkPolicy.ingressNamespaceSelector | toJson }}
+      ports: [{port: 8443}]
+    {{- end }}
     # Public API and workers authenticate every call. Only this port is exposed
     # through ingress; TokenReview protects the separate controller port.
     - ports: [{port: 8080}]

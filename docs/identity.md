@@ -32,14 +32,11 @@ identity:
     spiffe://bank.example/ns/tenant-bank/sa/inference:
       - {Tenant: tenant-bank, Role: developer}
   tlsSecret: bank-api-tls
-# Direct TLS is deliberately incompatible with an HTTP-terminating ingress.
-gateway:
-  ingress: {enabled: false}
-serverless:
-  ingress: {enabled: false}
 ```
 
-Use an L4 TLS passthrough endpoint to each public Service on port 8080. The TLS
+Use a separate L4 TLS passthrough hostname to each Service on port 8443.
+The existing HTTPS ingress on port 8080 remains in place for bearer-token clients,
+serverless workers and the exact public meter-ingest path. The TLS
 Secret contains `tls.crt`, `tls.key`, and the workload CA bundle `ca.crt`. Without
 `tlsSecret`, HTTPS may terminate at the trusted ingress, but SPIFFE authentication
 is unavailable. Forwarded certificate headers are ignored. Client certificates

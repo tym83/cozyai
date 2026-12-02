@@ -1,6 +1,6 @@
 {{- if .Values.identity.enabled }}
-{{- if and .Values.identity.tlsSecret (or .Values.gateway.ingress.enabled .Values.serverless.ingress.enabled) }}
-{{- fail "identity TLS requires L4 passthrough to API Services; disable HTTP ingresses" }}
+{{- if and .Values.identity.spiffe (not .Values.identity.tlsSecret) }}
+{{- fail "SPIFFE bindings require identity.tlsSecret" }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

@@ -298,7 +298,7 @@ identity:
   enabled: false
   issuers: []
   spiffe: {}
-  # Secret with tls.crt, tls.key, ca.crt. Enables direct TLS on public API ports.
+  # Secret with tls.crt, tls.key, ca.crt. Enables an additional direct TLS listener on port 8443.
   tlsSecret: ""
   keycloak:
     enabled: false
