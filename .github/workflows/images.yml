@@ -30,16 +30,16 @@ jobs:
           - {name: training, variant: fips}
           - {name: guardrails-worker, variant: fips}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
           flavor: |
@@ -58,7 +58,7 @@ jobs:
             echo "value=sha-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
       - id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: Dockerfile.${{ matrix.name }}
@@ -74,7 +74,7 @@ jobs:
           platforms: ${{ matrix.name == 'training' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign the published digest (keyless)
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
@@ -89,7 +89,7 @@ jobs:
         run: |
           mkdir -p subjects
           jq -n --arg image "${IMAGE,,}" --arg digest "$DIGEST" --arg name "$NAME" '{image:$image,digest:$digest,name:$name}' > "subjects/$NAME.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: subject-${{ matrix.name }}-${{ matrix.variant }}
           path: subjects/*.json
@@ -100,7 +100,7 @@ jobs:
     outputs:
       matrix: ${{ steps.collect.outputs.matrix }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: subject-*
           path: subjects
@@ -129,9 +129,9 @@ jobs:
       matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: anchore/sbom-action/download-syft@v0
-      - uses: sigstore/cosign-installer@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: SBOM in both bank intake formats
         env:
           IMAGE: ${{ matrix.image }}@${{ matrix.digest }}
@@ -140,7 +140,7 @@ jobs:
           for arch in amd64 arm64; do
             syft scan "registry:$IMAGE" --platform "linux/$arch" -o "cyclonedx-json=materials/$arch.cdx.json" -o "spdx-json=materials/$arch.spdx.json"
           done
-      - uses: aquasecurity/trivy-action@0.35.0
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
         with:
           image-ref: ${{ matrix.image }}@${{ matrix.digest }}
           format: json
@@ -159,7 +159,7 @@ jobs:
           done
           cosign download attestation "$IMAGE" > materials/attestations.jsonl
           printf '%s\n' "$IMAGE" > materials/image.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: materials-${{ matrix.name }}
           path: materials/
@@ -181,7 +181,7 @@ jobs:
       matrix:
         runtime: [vllmGPU, vllmCPU, triton]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python3 -m pip install PyYAML==6.0.3
       - name: Read the exact deployed image
         id: image
@@ -206,7 +206,7 @@ jobs:
           output-file: vulnerabilities.json
           # This is the complete inventory, not an assertion of zero upstream CVEs.
           fail-build: false
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vulnerabilities-${{ matrix.runtime }}
           path: vulnerabilities.json
@@ -223,8 +223,8 @@ jobs:
         image: valkey/valkey:8
         ports: ["6379:6379"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Strict approved-algorithm paths
@@ -250,7 +250,7 @@ jobs:
             grep -q 'required FIPS module v1.0.0 is not active' /tmp/self-check.log
             printf '%s: downgrade refused\n' "$binary" >> artifacts/startup-checks.log
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bank-fips
           path: artifacts/
@@ -263,24 +263,24 @@ jobs:
       id-token: write
       packages: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: sigstore/cosign-installer@v3
-      - uses: actions/download-artifact@v4
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: materials-*
           path: bank-run/materials
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bank-e2e
           path: bank-run/e2e
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bank-fips
           path: bank-run/fips
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: subject-*
           path: bank-run/subjects
@@ -307,7 +307,8 @@ jobs:
             echo 'tampered evidence accepted' >&2
             exit 1
           fi
-      - uses: actions/upload-artifact@v4
+          jq -n --arg sha256 "$(sha256sum dist/evidence.tar.gz | cut -d' ' -f1)" '{archiveSHA256:$sha256,signatureVerified:true,tamperRejected:true}' > dist/verification.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: signed-release-evidence
           path: dist/
@@ -318,4 +319,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/evidence.tar.gz dist/evidence.tar.gz.sigstore.json
+          gh release upload "$GITHUB_REF_NAME" dist/evidence.tar.gz dist/evidence.tar.gz.sigstore.json dist/verification.json

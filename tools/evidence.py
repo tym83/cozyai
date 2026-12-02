@@ -13,6 +13,7 @@ import pathlib
 import re
 import subprocess
 import tarfile
+import time
 
 CONTROLS = {
     "K5": ("DORA / OCC 2023-17", "Release SBOM, VEX, provenance and scan inventory"),
@@ -65,6 +66,7 @@ def load_run(root):
 
 
 def pack(root, output, threat_model):
+    started = time.monotonic()
     blobs = load_run(root)
     blobs["threat-model.md"] = pathlib.Path(threat_model).read_bytes()
     blobs["SHA256SUMS"] = "".join(hashlib.sha256(v).hexdigest() + "  " + k + "\n"
@@ -79,6 +81,8 @@ def pack(root, output, threat_model):
                     info = tarfile.TarInfo(name)
                     info.size, info.mode, info.mtime = len(payload), 0o644, 0
                     archive.addfile(info, io.BytesIO(payload))
+    if time.monotonic() - started > 60:
+        raise ValueError("evidence archive generation exceeded 60 seconds")
     return output
 
 

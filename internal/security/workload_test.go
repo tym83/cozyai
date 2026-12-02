@@ -33,7 +33,7 @@ func TestWorkloadInjection(t *testing.T) {
 					m := v.(map[string]any)
 					seen[m["name"].(string)] = m["value"].(string)
 				}
-				if seen["HTTPS_PROXY"] != p.HTTPSProxy || seen["SSL_CERT_FILE"] == "" {
+				if seen["HTTPS_PROXY"] != p.HTTPSProxy || seen["SSL_CERT_FILE"] == "" || seen["SSL_CERT_DIR"] != "/etc/cozyai/corporate-ca" {
 					t.Fatal(seen)
 				}
 			}

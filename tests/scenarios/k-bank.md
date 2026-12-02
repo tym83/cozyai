@@ -385,7 +385,11 @@ A render or unit result must never be presented as a live cluster result.
 
 Drivers: `tests/e2e/bank-hardening.sh` runs render/unit checks and optionally
 read-only live CIS auditing; `go run ./tests/e2e/hardening` audits stdin JSON/YAML.
-The release workflow gathers scan/SBOM/provenance artifacts. `make evidence`
+`tests/e2e/network-probe.sh` runs the live proxy/egress probe in an isolated
+`cozyai-hardening-probe*` namespace (and cleans it up); set `PROBE_IMAGE` to the
+CI-published probe image and select kubeconfig/context before running. The same
+driver runs in CI with an enforcing Calico CNI. The release workflow gathers
+scan/SBOM/provenance artifacts. `make evidence`
 packages an actual run directory and requires successful cosign signing.
 K20 here covers only evidence; disconnected installation duration and hardware
 specifications belong to the installation task. No GPU is required for these

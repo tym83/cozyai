@@ -105,6 +105,7 @@ func (p WorkloadPolicy) Mutate(u *unstructured.Unstructured) (bool, error) {
 						env["no_proxy"] = p.NoProxy
 					}
 					if p.BundleFile != "" {
+						env["SSL_CERT_DIR"] = "/etc/cozyai/corporate-ca"
 						for _, key := range []string{"SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE"} {
 							env[key] = "/etc/cozyai/corporate-ca/ca-bundle.crt"
 						}

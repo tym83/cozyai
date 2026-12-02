@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/tym83/cozyai/internal/security"
 	"io"
+	"net/netip"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/yaml"
@@ -94,8 +95,10 @@ func Audit(objects []object, opts Options) Report {
 				fail("K8.service", "public service exposure is forbidden")
 			}
 			for _, ingress := range list(at(m, "status", "loadBalancer", "ingress")) {
-				if obj(ingress)["hostname"] != nil || obj(ingress)["ip"] != nil {
-					fail("K8.address", "load balancer address requires independent private-address verification")
+				address := str(obj(ingress)["ip"])
+				ip, err := netip.ParseAddr(address)
+				if obj(ingress)["hostname"] != nil || err != nil || !ip.IsPrivate() {
+					fail("K8.address", "load balancer must have a verified private IP (hostnames require independent resolution)")
 				}
 			}
 		}

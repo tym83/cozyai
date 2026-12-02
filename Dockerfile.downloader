@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -12,13 +12,13 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFIPS140=$GOFIPS140 go inst
 
 # Match the Debian 12 distroless Python ABI. No package manager or shell is
 # shipped in the runtime. Python/OpenSSL is outside the Go FIPS boundary.
-FROM python:3.11-slim-bookworm AS python-deps
+FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS python-deps
 COPY images/downloader/requirements-test.txt /app/requirements-test.txt
 RUN pip install --no-cache-dir -r /app/requirements-test.txt opentelemetry-sdk==1.45.3 opentelemetry-exporter-otlp-proto-http==1.45.3 modelscan==0.8.8 model-signing==1.0.1 sigstore==3.6.5 pyOpenSSL==25.1.0 huggingface-hub==0.30.2 boto3==1.37.38
 RUN model_signing verify sigstore --help | grep -- --identity_provider
 RUN sed -i '1c#!/usr/bin/python3' /usr/local/bin/model_signing
 
-FROM gcr.io/distroless/python3-debian12:nonroot
+FROM gcr.io/distroless/python3-debian12:nonroot@sha256:7d1042ce588ab97019fe95c24ffca7bc5a82ccdac572511d5e09bda4435c89c5
 COPY --from=python-deps /usr/local/lib/python3.11/site-packages /app/site-packages
 COPY --from=python-deps /usr/local/bin/model_signing /usr/local/bin/model_signing
 COPY --from=build /model-artifact /usr/local/bin/model-artifact
