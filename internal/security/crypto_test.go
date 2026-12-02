@@ -3,7 +3,7 @@ package security
 import (
 	"crypto/fips140"
 	"crypto/tls"
- "go/ast"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -45,8 +45,7 @@ func TestTLSPolicy(t *testing.T) {
 // Deny cryptographic primitives outside the reviewed platform allow-list. This
 // complements execution under GODEBUG=fips140=only, which catches dependencies.
 func TestApprovedAlgorithms(t *testing.T) {
-	approved := map[string]bool{"crypto/hmac": true, "crypto/sha256": true, "crypto/sha512": true, "crypto/rand": true, "crypto/tls"
- "go/ast": true, "crypto/x509": true, "crypto/fips140": true, "crypto/subtle": true, "crypto": true, "crypto/rsa": true, "crypto/ecdsa": true, "crypto/elliptic": true, "crypto/aes": true, "crypto/cipher": true}
+	approved := map[string]bool{"crypto/hmac": true, "crypto/sha256": true, "crypto/sha512": true, "crypto/rand": true, "crypto/tls": true, "crypto/x509": true, "crypto/fips140": true, "crypto/subtle": true, "crypto": true, "crypto/rsa": true, "crypto/ecdsa": true, "crypto/elliptic": true, "crypto/aes": true, "crypto/cipher": true}
 	for _, root := range []string{"../../internal", "../../cmd"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -59,12 +58,21 @@ func TestApprovedAlgorithms(t *testing.T) {
 			if err != nil {
 				return err
 			}
-            ast.Inspect(f,func(n ast.Node) bool {
-                call,ok:=n.(*ast.CallExpr);if !ok {return true}
-                selector,ok:=call.Fun.(*ast.SelectorExpr);if !ok {return true}
-                switch selector.Sel.Name {case "NewSHA1","NewMD5","NewScript","WithoutEnforcement":t.Errorf("unapproved or bypassing crypto call %s in %s",selector.Sel.Name,path)}
-                return true
-            })
+			ast.Inspect(f, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				selector, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				switch selector.Sel.Name {
+				case "NewSHA1", "NewMD5", "NewScript", "WithoutEnforcement":
+					t.Errorf("unapproved or bypassing crypto call %s in %s", selector.Sel.Name, path)
+				}
+				return true
+			})
 			for _, i := range f.Imports {
 				v, _ := strconv.Unquote(i.Path.Value)
 				if (strings.HasPrefix(v, "crypto/") && !approved[v]) || strings.HasPrefix(v, "golang.org/x/crypto/") {
