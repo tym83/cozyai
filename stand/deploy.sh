@@ -7,6 +7,16 @@ REV="$(git -C "$DIR" rev-parse --verify "$REF^{commit}")"
 [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
 IMAGE_REV="$(git -C "$DIR" rev-parse --verify "${COZYAI_IMAGE_REVISION:-$REV}^{commit}")"
 [[ "$IMAGE_REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
+# A branch rebase can make a previously deployed commit unreachable to Flux.
+# Keep each deployed source available under a non-moving SHA-named tag.
+PIN="refs/tags/stand-$REV"
+REMOTE_PIN="$(git -C "$DIR" ls-remote origin "$PIN" | cut -f1)"
+if [[ -z "$REMOTE_PIN" ]]; then
+  git -C "$DIR" push origin "$REV:$PIN"
+elif [[ "$REMOTE_PIN" != "$REV" ]]; then
+  echo "Refusing a stand tag that points at another commit" >&2
+  exit 1
+fi
 K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
 # Namespace and the narrowly scoped root-ingress policy are bootstrap objects.
 printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply --validate=false -f -
@@ -22,7 +32,7 @@ PYDOC
 }
 # A values update can otherwise start an upgrade using the previous chart.
 apply_release_document 0
-"${K[@]}" -n cozy-ai wait gitrepository/cozyai --for="jsonpath={.status.artifact.revision}=sha1:$REV" --timeout=180s
+"${K[@]}" -n cozy-ai wait gitrepository/cozyai --for="jsonpath={.status.artifact.revision}=stand-$REV@sha1:$REV" --timeout=180s
 CHART_VERSION="$(git -C "$DIR" show "$REV:charts/cozyai-platform/Chart.yaml" | sed -n 's/^version: *//p')"
 CHART_REVISION="$CHART_VERSION+${REV:0:12}"
 if [[ -n "$("${K[@]}" -n cozy-ai get helmchart cozy-ai-cozyai --ignore-not-found -o name)" ]]; then
