@@ -100,8 +100,13 @@ def run():
         config.write_text(json.dumps({"apiVersion":"v1","kind":"Config","current-context":"ci",
             "clusters":[{"name":"ci","cluster":{"server":f"http://127.0.0.1:{fake.server_port}"}}],
             "users":[{"name":"ci","user":{}}],"contexts":[{"name":"ci","context":{"cluster":"ci","user":"ci"}}]}))
+        pepper = pathlib.Path(td) / "pepper"
+        pepper.mkdir()
+        (pepper / "current").write_text("v2")
+        (pepper / "v1").write_text(SECRET)
+        (pepper / "v2").write_text("rotated-" + SECRET)
         env = dict(os.environ, COZYAI_PG_DSN=os.environ["COZYAI_TEST_PG_DSN"],
-            COZYAI_HMAC_SECRET=SECRET, COZYAI_WORKER_HMAC_SECRET=SECRET, COZYAI_WEBHOOK_SECRET=SECRET)
+            COZYAI_PEPPER_DIR=str(pepper), COZYAI_WORKER_HMAC_SECRET=SECRET, COZYAI_WEBHOOK_SECRET=SECRET)
         server = start([str(ROOT / "bin/serverless"), "--kubeconfig", str(config)], "serverless", env)
         for _ in range(100):
             if server.poll() is not None:
