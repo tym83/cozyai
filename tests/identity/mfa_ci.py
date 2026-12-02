@@ -35,7 +35,7 @@ if __name__ == "__main__":
     name = "identity-mfa-" + uuid.uuid4().hex
     body = {"username": name, "enabled": True, "firstName": "Fixture", "lastName": "Identity", "email": name + "@example.invalid", "emailVerified": True, "requiredActions": [], "groups": ["/identity-ci"], "credentials": [
         {"type": "password", "value": "ci-only-operator-password", "temporary": False},
-        {"type": "otp", "secretData": json.dumps({"value": secret}), "credentialData": json.dumps({"subType": "totp", "digits": 6, "counter": 0, "period": 30, "algorithm": "HmacSHA1"})}
+        {"type": "otp", "secretData": json.dumps({"value": secret}), "credentialData": json.dumps({"subType": "totp", "secretEncoding": "BASE32", "digits": 6, "counter": 0, "period": 30, "algorithm": "HmacSHA1"})}
     ]}
     req = urllib.request.Request(BASE + "/admin/realms/cozyai/users", data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + admin, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as response:

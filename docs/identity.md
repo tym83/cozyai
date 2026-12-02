@@ -50,7 +50,8 @@ never grants a tenant. Restart pods after TLS trust or credential rotation.
 Each issuer must have an exact audience, explicit group mappings and an assurance
 policy. `requiredAMR` requires every listed authentication method; `requiredACR`
 accepts one listed level. When both are set, both must pass. Confirm claim semantics
-with the bank IdP team: an arbitrary `acr=1` is not proof of MFA. Entra group-overage
+with the bank IdP team. Entra v2 applications must request the optional `amr`
+access-token claim in the resource app registration; an arbitrary `acr=1` is not proof of MFA. Entra group-overage
 references do not grant membership; configure application-assigned groups or broker
 through Keycloak. Okta custom authorization servers and Ping use the same issuer,
 audience and group configuration. No unverified token claim determines privileges.
@@ -227,7 +228,9 @@ lies about recording defeats the control and is outside the trust boundary.
 checks isolation, MFA denials, issuer-specific quota IDs, expiry, certificate-header
 spoofing, recording failure and rendered security configuration. The `identity` CI
 workflow runs real Keycloak SCIM and real OpenBao transit with disposable fixtures;
-container workloads run only in CI. K6/K7 acceptance thresholds and remaining bank
+container workloads run only in CI. `tests/e2e/identity_auth.py --help` describes
+the live stand probe for three authentication modes, tenant denial and optional
+deterministic test-model usage parity. Never point it at another tenant's endpoint. K6/K7 acceptance thresholds and remaining bank
 qualification checks are in `tests/scenarios/k-bank.md`.
 
 Upstream references: [Keycloak 26.8 support status](https://www.keycloak.org/2026/10/keycloak-2680-released.html),
