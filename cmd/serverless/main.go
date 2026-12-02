@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -107,7 +108,7 @@ func run() error {
 		s.Blobs = b
 	}
 	hm := http.NewServeMux()
-	hm.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	hm.HandleFunc("GET /healthz", platformhealth.Identity("serverless"))
 	hm.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		c, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
