@@ -150,3 +150,19 @@ func TestHelmEnrollmentDefaults(t *testing.T) {
 		t.Fatal("public meter defaults missing")
 	}
 }
+
+func TestEnrollmentRevisionTracksDefaults(t *testing.T) {
+	cm := enrollment(`{"apiVersion":"bootstrap.ai.aenix.io/v1alpha1","budgets":[]}`)
+	defaults := platformDefaults(t)
+	old := EnrollmentRevision(cm, defaults)
+	if old != EnrollmentRevision(cm, defaults) {
+		t.Fatal("revision is not deterministic")
+	}
+	defaults.Data["defaults.json"] += "\n"
+	if old == EnrollmentRevision(cm, defaults) {
+		t.Fatal("defaults change did not invalidate readiness")
+	}
+	if EnrollmentRevision(cm, nil) != EnrollmentRevision(cm, &corev1.ConfigMap{}) {
+		t.Fatal("absent defaults must use empty bytes")
+	}
+}

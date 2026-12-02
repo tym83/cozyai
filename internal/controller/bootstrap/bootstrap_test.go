@@ -247,12 +247,24 @@ func testReconcileAndCredentials(t *testing.T, kind workload.Kind) {
 	if err := management.Get(ctx, req.NamespacedName, current); err != nil {
 		t.Fatal(err)
 	}
+	if current.Annotations["ai.aenix.io/bootstrap-state"] != "Ready" || current.Annotations[ObservedConfigAnnotation] != EnrollmentRevision(current, platformDefaults(t)) {
+		t.Fatal("readiness does not identify applied inputs")
+	}
 	current.Data = cm(cfg).Data
+	if current.Annotations[ObservedConfigAnnotation] == EnrollmentRevision(current, platformDefaults(t)) {
+		t.Fatal("stale Ready could acknowledge a new budget")
+	}
 	if err := management.Update(ctx, current); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Reconcile(ctx, req); err != nil {
 		t.Fatal(err)
+	}
+	if err := management.Get(ctx, req.NamespacedName, current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Annotations[ObservedConfigAnnotation] != EnrollmentRevision(current, platformDefaults(t)) {
+		t.Fatal("new budget was not acknowledged")
 	}
 	if err := remote.Get(ctx, client.ObjectKeyFromObject(&quota), &quota); err != nil {
 		t.Fatal(err)

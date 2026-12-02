@@ -113,7 +113,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		state = "Pending: " + err.Error()
 	}
 	cm.Annotations["ai.aenix.io/bootstrap-state"] = state
-	if before.Annotations["ai.aenix.io/bootstrap-state"] != state {
+	if err == nil {
+		cm.Annotations[ObservedConfigAnnotation] = EnrollmentRevision(&cm, &defaults)
+	}
+	if before.Annotations["ai.aenix.io/bootstrap-state"] != state || before.Annotations[ObservedConfigAnnotation] != cm.Annotations[ObservedConfigAnnotation] {
 		if patchErr := r.Patch(ctx, &cm, client.MergeFrom(before)); patchErr != nil {
 			return ctrl.Result{}, patchErr
 		}

@@ -3,6 +3,7 @@ package bootstrap
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,18 @@ const Label = "ai.aenix.io/bootstrap"
 const SystemNamespace = "cozy-ai-system"
 const ConfigAPIVersion = "bootstrap.ai.aenix.io/v1alpha1"
 const DefaultsName = "cozyai-bootstrap-defaults"
+const ObservedConfigAnnotation = "ai.aenix.io/bootstrap-observed-config"
+
+// EnrollmentRevision identifies the exact enrollment and defaults bytes. AEP
+// checks this alongside Ready to avoid observing readiness for an older budget.
+func EnrollmentRevision(cm, defaults *corev1.ConfigMap) string {
+	inherited := ""
+	if defaults != nil {
+		inherited = defaults.Data["defaults.json"]
+	}
+	digest := sha256.Sum256([]byte(cm.Data["config.json"] + "\x00" + inherited))
+	return fmt.Sprintf("%x", digest)
+}
 
 var chartNames = []string{"kueue", "agent-sandbox", "meter-agent", "spegel"}
 var revisionPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)

@@ -368,7 +368,13 @@ and reports tier, class, requested and available counts on failure. It must not
 write a competing remote ClusterQueue or ResourceQuota. Bootstrap resolves
 `kubernetes-apps-admin-kubeconfig` in that tier namespace and projects the same
 budgets as in GPU-cloud. AEP's `AIReady` waits for `ai.aenix.io/bootstrap-state:
-Ready` before enabling workloads. Token budgets remain a separate `UsagePolicy`.
+Ready` **and** a matching `ai.aenix.io/bootstrap-observed-config` before enabling
+workloads. The observed value is lowercase hexadecimal SHA-256 of the exact UTF-8
+`config.json` bytes, one NUL byte, then the exact UTF-8 `defaults.json` bytes (empty
+if the defaults ConfigMap is absent). The controller sets it only after successful
+reconciliation. AEP reads both objects and compares this hash; a lingering Ready
+annotation after a budget/defaults edit cannot acknowledge the new configuration.
+Token budgets remain a separate `UsagePolicy`.
 See [aep-tier.yaml](../examples/bootstrap/aep-tier.yaml) for the minimal object.
 
 **Semantic checks beyond JSON Schema.** AEP must additionally check unique class

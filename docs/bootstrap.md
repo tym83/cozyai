@@ -34,7 +34,8 @@ Apply enrollment before creating tenant workloads.
 `ai.aenix.io/bootstrap-state=Ready` on the ConfigMap means all four remote releases
 have current Ready conditions and quotas have been applied. Warning Events explain
 pending bootstrap. Workload provisioning and AEP's `AIReady` step must wait for this
-state during initial enrollment. AEP maps `Organization.spec.ai.tiers.<tier>.gpu`
+state and a matching `ai.aenix.io/bootstrap-observed-config` (the exact-input hash
+defined in contracts.md) during initial enrollment and updates. AEP maps `Organization.spec.ai.tiers.<tier>.gpu`
 to the same budgets, with nominal and hard equal to each class count; see
 [the tier example](../examples/bootstrap/aep-tier.yaml). There is no separate
 enterprise budget writer for the derived queue/quota objects.
