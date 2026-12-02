@@ -129,6 +129,12 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		engine.Args = args[1:]
 	}
 	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: RevisionName(e, revision), Namespace: namespace, Labels: labels}, Spec: appsv1.DeploymentSpec{Replicas: core.Ptr(replicas), Selector: &metav1.LabelSelector{MatchLabels: selector}, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{SecurityContext: &corev1.PodSecurityContext{FSGroup: core.Ptr[int64](65532), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, AutomountServiceAccountToken: core.Ptr(false), Tolerations: compute.Tolerations, InitContainers: init, Containers: []corev1.Container{engine}, Volumes: []corev1.Volume{{Name: "weights", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}}}
+	security := &corev1.SecurityContext{RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](65532), AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+	for i := range d.Spec.Template.Spec.InitContainers {
+		d.Spec.Template.Spec.InitContainers[i].SecurityContext = security.DeepCopy()
+	}
+	d.Spec.Template.Spec.Containers[0].SecurityContext = security.DeepCopy()
+	d.Spec.Template.Spec.Containers[0].Env = append(d.Spec.Template.Spec.Containers[0].Env, corev1.EnvVar{Name: "HOME", Value: "/tmp"}, corev1.EnvVar{Name: "HF_HOME", Value: "/tmp/hf"})
 	svc := &corev1.Service{ObjectMeta: d.ObjectMeta, Spec: corev1.ServiceSpec{Selector: selector, Ports: []corev1.ServicePort{{Name: "http", Port: 8000, TargetPort: intstr.FromInt32(8000)}}}}
 	metricsPort := int32(8000)
 	if e.Spec.Backend == api.BackendTriton {

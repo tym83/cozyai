@@ -203,11 +203,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if suspended {
 		desired = 0
 	}
-	if desired > 0 && before.Status.Replicas == 0 {
+	additional := desired*int32(len(e.Spec.Revisions)) - before.Status.Replicas
+	if additional > 0 {
 		if r.Options.Admitter == nil {
 			return fail(api.ReasonQuotaExceeded, "Meter admission is not configured")
 		}
-		response, err := r.Options.Admitter.Admit(ctx, core.AdmissionRequest{Tenant: e.Namespace, Product: "inference-endpoint", GPUCount: compute.GPUCount, CPUMillis: compute.Resources.Requests.Cpu().MilliValue(), MemoryBytes: compute.Resources.Requests.Memory().Value()})
+		request := core.AdmissionRequest{Tenant: e.Namespace, Product: "inference-endpoint", GPUCount: compute.GPUCount * additional, CPUMillis: compute.Resources.Requests.Cpu().MilliValue() * int64(additional), MemoryBytes: compute.Resources.Requests.Memory().Value() * int64(additional)}
+		if e.Spec.GPU != nil {
+			request.GPUClass = e.Spec.GPU.Class
+		}
+		response, err := r.Options.Admitter.Admit(ctx, request)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
