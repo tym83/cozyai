@@ -36,7 +36,7 @@ spec:
   values:
     components:
       controller: {enabled: false}
-      gateway: {enabled: false}
+      gateway: {enabled: true}
       meter: {enabled: true}
       sandboxApi: {enabled: false}
       serverless: {enabled: true}
@@ -49,15 +49,34 @@ spec:
       sandboxApi: {tag: "sha-${COZYAI_REVISION}"}
     serverless:
       ingress:
-        enabled: true
+        enabled: false
         host: ai.workshop.aenix.io
         className: tenant-root
         clusterIssuer: letsencrypt-prod
         tlsSecretName: ai-workshop-tls
     meter:
       ingress:
-        enabled: true
+        enabled: false
         host: ai.workshop.aenix.io
         className: tenant-root
         issuer: letsencrypt-prod
         tlsSecret: ai-workshop-tls
+    gateway:
+      replicas: 3
+      ingress:
+        enabled: true
+        tlsSecret: ai-workshop-tls
+      networkPolicy:
+        monitoringNamespaceSelector:
+          matchLabels: {kubernetes.io/metadata.name: tenant-root}
+        egress:
+          - to:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: tenant-aiprov}
+            ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 6379}, {protocol: TCP, port: 8000}]
+          - to:
+              - ipBlock: {cidr: 157.180.61.253/32}
+            ports: [{protocol: TCP, port: 6443}]
+          - to:
+              - ipBlock: {cidr: 95.217.172.133/32}
+            ports: [{protocol: TCP, port: 443}]
