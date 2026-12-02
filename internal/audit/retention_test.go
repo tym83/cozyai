@@ -25,3 +25,9 @@ func TestAuditRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestRetentionYearsCannotOverflowDays(t *testing.T) {
+	if CheckRetention(t.Context(), lock{minio.Compliance, ^uint(0), minio.Days}, "audit", ^uint(0)) == nil {
+		t.Fatal("overflow allowed an insufficient retention period")
+	}
+}

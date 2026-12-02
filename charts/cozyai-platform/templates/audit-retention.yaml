@@ -1,4 +1,4 @@
-{{- if lt (int .Values.auditRetention.years) 5 }}{{ fail "auditRetention.years must be at least 5" }}{{ end }}
+{{- if or (not (regexMatch "^[0-9]+$" (toString .Values.auditRetention.years))) (lt (int .Values.auditRetention.years) 5) }}{{ fail "auditRetention.years must be an integer of at least 5" }}{{ end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

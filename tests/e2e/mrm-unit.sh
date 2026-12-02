@@ -5,7 +5,9 @@ nice -n 10 go test -count=1 ./internal/mrm ./internal/audit ./internal/enterpris
 python3 -m unittest discover -s images/evaluation
 python3 -m unittest discover -s tests/e2e -p test_mrm.py
 helm template mrm charts/cozyai-platform --namespace cozy-ai --set telemetry.enabled=true >/dev/null
-if helm template mrm charts/cozyai-platform --set auditRetention.years=4 >/dev/null 2>&1; then
-  echo 'invalid audit retention was accepted' >&2
-  exit 1
-fi
+for years in 4 5.5 invalid; do
+  if helm template mrm charts/cozyai-platform --set auditRetention.years="$years" >/dev/null 2>&1; then
+    echo "invalid audit retention was accepted: $years" >&2
+    exit 1
+  fi
+done

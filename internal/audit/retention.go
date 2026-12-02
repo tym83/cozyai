@@ -23,7 +23,7 @@ func CheckRetention(ctx context.Context, c ObjectLockReader, bucket string, year
 	if enabled != "Enabled" || mode == nil || *mode != minio.Compliance || n == nil || unit == nil {
 		return fmt.Errorf("audit bucket requires enabled COMPLIANCE Object Lock")
 	}
-	if (*unit == minio.Years && *n >= years) || (*unit == minio.Days && uint64(*n) >= uint64(years)*366) {
+	if (*unit == minio.Years && *n >= years) || (*unit == minio.Days && uint64(*n)/366 >= uint64(years)) {
 		return nil
 	}
 	return fmt.Errorf("audit bucket retention is shorter than %d years", years)
