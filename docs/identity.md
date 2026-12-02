@@ -26,7 +26,7 @@ identity:
       clientID: cozyai
       requiredACR: [urn:cozyai:mfa]
       groupMappings:
-        bank-developers:
+        /bank-developers:
           - {Tenant: tenant-bank, Role: developer}
   spiffe:
     spiffe://bank.example/ns/tenant-bank/sa/inference:
@@ -51,7 +51,9 @@ with the bank IdP team. Entra v2 applications must request the optional `amr`
 access-token claim in the resource app registration; an arbitrary `acr=1` is not proof of MFA. Entra group-overage
 references do not grant membership; configure application-assigned groups or broker
 through Keycloak. Okta custom authorization servers and Ping use the same issuer,
-audience and group configuration. No unverified token claim determines privileges.
+audience and group configuration. No unverified token claim determines privileges. The chart emits full Keycloak
+group paths: use `/bank-developers` (including the leading slash) in exact
+`groupMappings`; the realm group definition itself uses `name: bank-developers`.
 
 Tokens older than 300 seconds require refresh, even when a corporate IdP issues
 longer-lived tokens. `maxTokenAgeSeconds` may tighten that bound; maximum token
