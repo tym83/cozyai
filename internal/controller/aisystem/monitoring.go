@@ -46,6 +46,8 @@ func monitoringHealth(e *api.Evaluation, t *api.MonitoringThresholds, now time.T
 }
 
 func (r *ScheduleReconciler) monitor(ctx context.Context, s *api.EvaluationSchedule) (ctrl.Result, error) {
+	// A failed API read must not leave a previously healthy alert gauge behind.
+	monitoringAlert.WithLabelValues(s.Namespace, s.Name).Set(1)
 	now := time.Now().UTC()
 	if r.Now != nil {
 		now = r.Now()

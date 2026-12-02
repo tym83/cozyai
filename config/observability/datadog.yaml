@@ -1,8 +1,21 @@
 # Merge with collector.yaml. DD_SITE, for example datadoghq.com.
 exporters:
-  otlp_http/bank:
+  otlp_http/datadog:
     metrics_endpoint: https://otlp.${env:DD_SITE}/v1/metrics
     traces_endpoint: https://otlp.${env:DD_SITE}/v1/traces
     logs_endpoint: https://otlp.${env:DD_SITE}/v1/logs
     headers:
       dd-api-key: ${env:DD_API_KEY}
+    sending_queue:
+      storage: file_storage
+      queue_size: 10000
+    retry_on_failure:
+      max_elapsed_time: 0s
+service:
+  pipelines:
+    metrics:
+      exporters: [otlp_http/datadog]
+    traces:
+      exporters: [otlp_http/datadog]
+    logs:
+      exporters: [otlp_http/datadog]

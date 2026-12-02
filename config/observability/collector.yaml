@@ -1,5 +1,7 @@
 # OpenTelemetry Collector Contrib. Mount /var/lib/otel on persistent storage.
 extensions:
+  bearertokenauth:
+    filename: /etc/otel/token/token
   file_storage:
     directory: /var/lib/otel
   health_check:
@@ -9,6 +11,8 @@ receivers:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth
         tls:
           cert_file: /etc/otel/tls/tls.crt
           key_file: /etc/otel/tls/tls.key
@@ -31,7 +35,7 @@ exporters:
     retry_on_failure:
       max_elapsed_time: 0s
 service:
-  extensions: [file_storage, health_check]
+  extensions: [file_storage, health_check, bearertokenauth]
   pipelines:
     traces:
       receivers: [otlp]

@@ -329,7 +329,7 @@ Run CPU checks with `tests/e2e/mrm-unit.sh`. Full installation acceptance:
 ```sh
 tests/e2e/mrm.py --namespace tenant-bank-prod --system credit --schedule credit \
   --organization bank --start 2026-11-01T00:00:00Z --end 2026-12-01T00:00:00Z \
-  --audit-bucket bank-audit --otel-evidence /tmp/bank-otel-evidence.json > /tmp/mrm-evidence.json
+  --key-admin-url https://ai.bank.example --audit-bucket bank-audit --otel-evidence /tmp/bank-otel-evidence.json > /tmp/mrm-evidence.json
 ```
 
 Use an approved stand tenant and its organization; the driver only reads. Provision

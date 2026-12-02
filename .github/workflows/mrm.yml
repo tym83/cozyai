@@ -44,11 +44,13 @@ jobs:
           SPLUNK_HEC_TOKEN: test
           SPLUNK_INDEX: audit
         run: |
-          mkdir -p /tmp/otel-tls /tmp/otel-storage
+          mkdir -p /tmp/otel-tls /tmp/otel-storage /tmp/otel-token
+          printf test-collector-token > /tmp/otel-token/token
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/tls.key -out /tmp/otel-tls/tls.crt -subj /CN=localhost -days 1
+          cp /tmp/otel-tls/tls.crt /tmp/otel-tls/ca.crt
           chmod 644 /tmp/otel-tls/*
           for backend in splunk datadog dynatrace; do
-            docker run --rm -v "$PWD/config/observability:/config:ro" -v /tmp/otel-tls:/etc/otel/tls:ro -v /tmp/otel-storage:/var/lib/otel \
+            docker run --rm -v "$PWD/config/observability:/config:ro" -v /tmp/otel-tls:/etc/otel/tls:ro -v /tmp/otel-storage:/var/lib/otel -v /tmp/otel-token:/etc/otel/token:ro \
               -e BANK_OTLP_ENDPOINT -e BANK_OTLP_AUTHORIZATION -e DT_ENDPOINT -e DT_API_TOKEN -e DD_SITE -e DD_API_KEY \
               -e SPLUNK_REALM -e SPLUNK_ACCESS_TOKEN -e SPLUNK_HEC_ENDPOINT -e SPLUNK_HEC_TOKEN -e SPLUNK_INDEX \
               otel/opentelemetry-collector-contrib:0.166.0 validate \

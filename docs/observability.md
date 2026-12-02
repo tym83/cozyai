@@ -42,12 +42,13 @@ with authentication; never a management pod address. Mount the corporate CA and
 set `OTEL_EXPORTER_OTLP_CERTIFICATE` where required. Prefer workload-local collectors
 when tenant isolation requires separate buffers. Collector ingress must enforce
 per-tenant authentication and size/rate limits; restrict network access to exporters.
-The supplied receiver uses TLS; it is intended behind that authenticated ingress,
-not as an unauthenticated public endpoint.
+The supplied receiver enforces TLS and bearer-token authentication from
+`/etc/otel/token/token`; mount that Secret and use tenant-specific collector
+instances/tokens or an identity-aware ingress for multi-tenant attribution.
 
 `config/observability/collector.yaml` is the base for Collector Contrib **0.166.0**.
 It uses TLS, memory limits, batching and persistent exporter queues. Mount
-`/etc/otel/tls/{tls.crt,tls.key}` and a writable persistent `/var/lib/otel`.
+`/etc/otel/tls/{tls.crt,tls.key}` and `/etc/otel/token/token` and a writable persistent `/var/lib/otel`.
 Load one vendor overlay using repeated `--config` flags:
 
 ```sh
@@ -84,8 +85,8 @@ Prometheus installation and connect Alertmanager to the bank's incident system.
 The durable `internal/audit` client delivers metadata to AEP `/cozyai`; AEP owns
 hash chaining and the WORM sink. Configure AEP's existing SIEM/syslog export to the
 bank's Splunk ingestion path. To bridge AEP's RFC5424 TCP stream through this
-Collector, add `audit-syslog.yaml` and route port 6514 only from AEP. TLS and mutual
-authentication are mandatory at the ingress boundary. Preserve the AEP event ID,
+Collector, add `audit-syslog.yaml` and route port 6514 only from AEP. The receiver enforces client certificates using `/etc/otel/tls/ca.crt` and
+RFC6587 octet-counted framing matching AEP. Preserve the AEP event ID,
 sequence and hash fields inside the log body and deduplicate on event ID. HEC is a
 search copy; keep the WORM archive for >=5 years as described in [mrm.md](mrm.md).
 

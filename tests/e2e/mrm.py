@@ -41,7 +41,10 @@ def check(args):
     assert (condition["status"] == "True") == healthy
     reports = {}
     for name in ("sr11-7", "nist-rmf", "nydfs-access"):
-        reports[name] = run(args.enterprise, "--namespace", args.namespace, "--format", name)
+        command = [args.enterprise, "--namespace", args.namespace, "--format", name]
+        if name == "nydfs-access":
+            command += ["--key-admin-url", args.key_admin_url]
+        reports[name] = run(*command)
     assert len(reports["nist-rmf"]["records"]) == 4
     reports["sox-itgc"] = run(args.enterprise, "--namespace", "tenant-" + args.organization, "--organization", args.organization, "--format", "sox-itgc", "--from", args.start, "--to", args.end)
     retention = run(args.enterprise, "--format", "audit-retention", "--audit-bucket", args.audit_bucket, "--retention-years", "5")
@@ -59,7 +62,7 @@ def check(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    for field in ("namespace", "system", "schedule", "organization", "start", "end", "audit-bucket", "otel-evidence"):
+    for field in ("namespace", "system", "schedule", "organization", "start", "end", "audit-bucket", "otel-evidence", "key-admin-url"):
         p.add_argument("--" + field, required=True)
     p.add_argument("--enterprise", default="cozyai-enterprise")
     print(json.dumps(check(p.parse_args()), indent=2))

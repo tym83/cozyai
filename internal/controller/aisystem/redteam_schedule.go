@@ -18,7 +18,7 @@ import (
 
 // monitor schedules recurring safety evaluations without requiring a canary or
 // creating rollback requests. Namespace checks retain organization isolation.
-func (r *ScheduleReconciler) monitor(ctx context.Context, s *api.EvaluationSchedule) (ctrl.Result, error) {
+func (r *ScheduleReconciler) monitorSafety(ctx context.Context, s *api.EvaluationSchedule) (ctrl.Result, error) {
 	tenant := "tenant-" + s.Spec.Organization
 	if s.Namespace != tenant && s.Namespace != tenant+"-nonprod" && s.Namespace != tenant+"-prod" {
 		return r.scheduleStatus(ctx, s, false, "OrganizationMismatch", "monitor must belong to its organization tenant")

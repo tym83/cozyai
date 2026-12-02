@@ -38,6 +38,7 @@ func run() error {
 	org := flag.String("organization", "", "SOX AEP organization")
 	bucket := flag.String("audit-bucket", "", "Audit bucket for read-only Object Lock verification")
 	years := flag.Uint("retention-years", 5, "Minimum audit retention in calendar years")
+	keyAdminURL := flag.String("key-admin-url", "", "HTTPS gateway origin for API-issued key rights; token in COZYAI_KEY_ADMIN_TOKEN")
 	flag.Parse()
 	if *format == "audit-retention" {
 		u, err := url.Parse(os.Getenv("COZYAI_AUDIT_S3_ENDPOINT"))
@@ -69,6 +70,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	cfg.Timeout = 30 * time.Second
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		return err
@@ -80,7 +82,22 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.nydfs-access/v1", *ns, "Kubernetes RBAC", grants, "Group membership must be joined with an IdP snapshot; external authorizers and API-issued inference keys require separate reviews."))
+		declared, err := enterprise.DeclaredKeyGrants(ctx, c, *ns)
+		if err != nil {
+			return err
+		}
+		evidence := enterprise.AccessEvidence{RBAC: grants, DeclaredKeys: declared, RuntimeKeys: []enterprise.KeyGrant{}}
+		limitations := []string{"Group membership must be joined with an IdP snapshot; external authorizers require separate review. Empty allowedModels means every model visible to the tenant."}
+		if *keyAdminURL != "" {
+			evidence.RuntimeKeys, err = enterprise.GatewayKeyGrants(ctx, nil, *keyAdminURL, os.Getenv("COZYAI_KEY_ADMIN_TOKEN"), *ns)
+			if err != nil {
+				return err
+			}
+			evidence.RuntimeKeysIncluded = true
+		} else {
+			limitations = append(limitations, "Runtime key rights were not requested; use --key-admin-url for complete gateway key coverage.")
+		}
+		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.nydfs-access/v1", *ns, "Kubernetes RBAC/APIKey and gateway admin API", evidence, limitations...))
 	}
 	if *format == "sox-itgc" {
 		if *ns != "tenant-"+*org {
@@ -100,12 +117,12 @@ func run() error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.sox-itgc/v1", *ns, "Kubernetes AEP ChangeRequest API", records, "Period ["+*from+","+*to+"); snapshot of retained objects, not a reconstruction of deleted history. Desired payload is hashed to exclude credentials."))
 	}
-	inv, err := enterprise.Discover(context.Background(), c, *ns)
+	inv, err := enterprise.Discover(ctx, c, *ns)
 	if err != nil {
 		return err
 	}
 	if dsn := os.Getenv("COZYAI_DATABASE_URL"); dsn != "" {
-		pool, err := pgxpool.New(context.Background(), dsn)
+		pool, err := pgxpool.New(ctx, dsn)
 		if err != nil {
 			return err
 		}
@@ -113,7 +130,7 @@ func run() error {
 		if *lookback <= 0 {
 			return fmt.Errorf("positive lookback required")
 		}
-		if err = enterprise.ObserveUsage(context.Background(), pool, *ns, time.Now().Add(-*lookback), &inv); err != nil {
+		if err = enterprise.ObserveUsage(ctx, pool, *ns, time.Now().Add(-*lookback), &inv); err != nil {
 			return err
 		}
 	}

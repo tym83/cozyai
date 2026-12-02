@@ -42,7 +42,10 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if s.Spec.Mode == "monitor" {
-		return r.monitor(ctx, &s)
+		return r.monitorSafety(ctx, &s)
+	}
+	if s.Spec.Monitoring != nil {
+		monitoringAlert.WithLabelValues(s.Namespace, s.Name).Set(1)
 	}
 	if s.Namespace != "tenant-"+s.Spec.Organization+"-prod" {
 		return r.scheduleStatus(ctx, &s, false, "OrganizationMismatch", "rollback schedules must belong to the organization's production tier")

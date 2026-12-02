@@ -27,7 +27,8 @@ Go-процессы передают heap/goroutine-метрики каждые 
 
 База `config/observability/collector.yaml` рассчитана на Collector Contrib 0.166.0:
 TLS, ограничение памяти, batching, дисковая очередь. Нужны сертификаты в
-`/etc/otel/tls` и постоянный том `/var/lib/otel`. Вход должен находиться за
+`/etc/otel/tls` и постоянный том `/var/lib/otel`, Secret токена `/etc/otel/token/token`.
+Receiver проверяет bearer-токен и TLS. Вход должен находиться за
 аутентифицированным ingress с изоляцией арендаторов, лимитами и NetworkPolicy.
 Загрузите базу и один overlay повторными аргументами `--config`:
 `splunk.yaml`, `datadog.yaml` или `dynatrace.yaml`. Базовые BANK_OTLP_* задаются
@@ -47,6 +48,7 @@ CI проверяет конфигурации реальным бинарник
 Аудит идёт через устойчивый клиент в AEP `/cozyai`; AEP обеспечивает цепочку хешей
 и WORM. Его SIEM/syslog-выгрузка направляется в Splunk. Overlay `audit-syslog.yaml`
 принимает RFC5424 TCP через TLS на 6514; ограничьте источник AEP и обеспечьте
-взаимную аутентификацию на границе ingress. Сохраняйте ID, последовательность и
+взаимную аутентификацию. Receiver проверяет клиентский сертификат по
+`/etc/otel/tls/ca.crt` и использует RFC6587 octet-counted framing, как AEP. Сохраняйте ID, последовательность и
 хеши; выполняйте дедупликацию по ID. HEC — поисковая копия, а не замена
 пятилетнему WORM-архиву. [Хранение и проверки MRM](mrm.ru.md).

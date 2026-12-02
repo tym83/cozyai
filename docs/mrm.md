@@ -94,7 +94,7 @@ on denied reads instead of silently claiming complete results.
 ```sh
 cozyai-enterprise --namespace tenant-bank-prod --format sr11-7
 cozyai-enterprise --namespace tenant-bank-prod --format nist-rmf
-cozyai-enterprise --namespace tenant-bank-prod --format nydfs-access
+cozyai-enterprise --namespace tenant-bank-prod --format nydfs-access --key-admin-url https://ai.bank.example
 cozyai-enterprise --namespace tenant-bank --organization bank --format sox-itgc \
   --from 2026-11-01T00:00:00Z --to 2026-12-01T00:00:00Z
 ```
@@ -105,8 +105,12 @@ implementation mapping, not a claim that every AI 600-1 suggested action is fulf
 NYDFS access export resolves RoleBindings and all ClusterRoleBindings into subjects,
 roles and verb/resource/resource-name rules. Aggregate ClusterRole rules are read
 as materialized by Kubernetes. Groups require a contemporaneous IdP membership
-snapshot; webhook authorizers, platform-specific access and API-issued inference
-keys need their own source exports. Access exports expose privileged identities;
+snapshot; webhook authorizers and platform-specific access need their own source
+exports. Declared APIKey rights are included. With `--key-admin-url` and
+`COZYAI_KEY_ADMIN_TOKEN` (list permission only), runtime key rights are read from
+the gateway admin API, including API-issued keys and revocation/expiry state.
+No key material or hashes are exported. Without the URL, runtime key coverage is
+explicitly marked incomplete. Empty allowedModels means every visible model. Access exports expose privileged identities;
 store with the bank's audit access policy.
 
 SOX reads paginated AEP ChangeRequests through the Kubernetes API, read-only, in
