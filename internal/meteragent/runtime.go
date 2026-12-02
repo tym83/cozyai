@@ -20,6 +20,7 @@ import (
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
@@ -88,13 +89,22 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 		case <-ctx.Done():
 		}
 	}
-	for _, inf := range []cache.SharedIndexInformer{pods, nodes, events, volumes} {
-		if _, err := inf.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: enqueue, UpdateFunc: func(_, n any) { enqueue(n) }, DeleteFunc: func(o any) {
-			if t, ok := o.(cache.DeletedFinalStateUnknown); ok {
-				o = t.Obj
+	deleted := func(o any) {
+		if t, ok := o.(cache.DeletedFinalStateUnknown); ok {
+			o = t.Obj
+		}
+		if obj, ok := o.(runtime.Object); ok {
+			copy := obj.DeepCopyObject()
+			if m, ok := copy.(metav1.Object); ok && m.GetDeletionTimestamp() == nil {
+				at := metav1.NewTime(time.Now().UTC())
+				m.SetDeletionTimestamp(&at)
 			}
-			enqueue(o)
-		}}); err != nil {
+			o = copy
+		}
+		enqueue(o)
+	}
+	for _, inf := range []cache.SharedIndexInformer{pods, nodes, events, volumes} {
+		if _, err := inf.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: enqueue, UpdateFunc: func(_, n any) { enqueue(n) }, DeleteFunc: deleted}); err != nil {
 			return err
 		}
 	}
@@ -102,7 +112,7 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 	if groups, err := k.Discovery().ServerResourcesForGroupVersion("kubevirt.io/v1"); err == nil && groups != nil && d != nil {
 		df := dynamicinformer.NewDynamicSharedInformerFactory(d, 0)
 		vm = df.ForResource(schema.GroupVersionResource{Group: "kubevirt.io", Version: "v1", Resource: "virtualmachineinstances"}).Informer()
-		if _, err = vm.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: enqueue, UpdateFunc: func(_, n any) { enqueue(n) }}); err != nil {
+		if _, err = vm.AddEventHandler(cache.ResourceEventHandlerFuncs{AddFunc: enqueue, UpdateFunc: func(_, n any) { enqueue(n) }, DeleteFunc: deleted}); err != nil {
 			return err
 		}
 		df.Start(ctx.Done())
@@ -119,8 +129,12 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 			if v.Labels[api.LabelManaged] != "true" || v.Labels[api.LabelBillable] != "true" {
 				return nil
 			}
+			if obj, exists, _ := nodes.GetStore().GetByKey(v.Spec.NodeName); exists && obj.(*core.Node).Labels[LabelBillingMode] == "node" {
+				v = v.DeepCopy()
+				v.Labels[LabelBillingMode] = "node"
+			}
 			finalizers := slices.Clone(v.Finalizers)
-			if !slices.Contains(finalizers, api.FinalizerMeter) && v.DeletionTimestamp == nil {
+			if !slices.Contains(finalizers, api.FinalizerMeter) && v.DeletionTimestamp == nil && v.Labels[LabelBillingMode] != "node" {
 				finalizers = append(finalizers, api.FinalizerMeter)
 				patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": v.ResourceVersion, "finalizers": finalizers}})
 				if _, err := k.CoreV1().Pods(v.Namespace).Patch(ctx, v.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {

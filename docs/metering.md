@@ -173,3 +173,15 @@ components: product-specific physical stop/resume, VM policy projection, sandbox
 issuance/pool transition timestamps, and exclusion in upstream hourly billing.
 Issuance annotations must be provided by the sandbox controller. These must be verified in D1–D9/J1 stand scenarios before a
 production release; unit tests alone do not establish the monthly accuracy SLO.
+
+Reference contracts inspected for export compatibility:
+
+- [billing-distro API reference](https://github.com/aenix-org/billing-distro/blob/main/APIRef.asciidoc)
+- [WHMCS UsageApi](https://github.com/aenix-org/cozystack-whmcs-plugin/blob/main/src/Kube/UsageApi.php)
+- [WHMCS PriceBook](https://github.com/aenix-org/cozystack-whmcs-plugin/blob/main/src/Billing/PriceBook.php)
+- AEP latest `origin/main`: `internal/cost/ledger.go` (`Row`) and
+  `internal/cost/store.go` (`SaveHour`).
+
+WHMCS PriceBook looks up arbitrary resource-type strings, so `AICharge` can be
+priced at one using the normal price configuration. Its generic resource display
+labels the unit as hours; correct currency-unit presentation still needs an adapter.

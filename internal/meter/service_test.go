@@ -224,3 +224,53 @@ func TestReconcileDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestExportTotalsMatchReport(t *testing.T) {
+	s := &Service{Store: memstore.New(func() time.Time { return epoch }), Config: config(t)}
+	if _, err := s.Store.UpsertInterval(t.Context(), interval()); err != nil {
+		t.Fatal(err)
+	}
+	report, err := s.Report(t.Context(), "tenant", epoch, epoch.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := AEPFeed(report)
+	view := UsageReportView(report)
+	if len(rows) != 1 || len(view.Report.Consumers) != 1 || rows[0].Cost.String() != report.Total || view.Report.Consumers[0].Consumptions[0].Quantity.String() != report.Total {
+		t.Fatal(rows, view)
+	}
+	page, err := s.Export(t.Context(), "test", store.StreamIntervals, 100, epoch.Add(time.Hour))
+	if err != nil || len(page.Events) != 1 {
+		t.Fatal(page, err)
+	}
+	event, ok := page.Events[0].(usage.Event[usage.IntervalUsage])
+	if !ok || event.Data.Pricing.Amount != report.Total {
+		t.Fatal(event)
+	}
+}
+func TestBillingSnapshotPostgres(t *testing.T) {
+	db := &store.PGMeter{Pool: pgtest.Pool(t)}
+	ctx := t.Context()
+	iv := interval()
+	if _, err := db.UpsertInterval(ctx, iv); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{Store: db, Config: config(t)}
+	before, _, err := s.Available(ctx, "tenant", *iv.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Settle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := s.Available(ctx, "tenant", *iv.End)
+	if err != nil || before.Cmp(after) != 0 {
+		t.Fatal(before, after, err)
+	}
+	foreign := iv
+	foreign.Tenant = "other"
+	foreign.Sequence++
+	if _, err = db.UpsertInterval(ctx, foreign); err != store.ErrConflict {
+		t.Fatalf("foreign upsert got %v", err)
+	}
+}

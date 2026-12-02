@@ -202,3 +202,21 @@ func TestSandboxWarmToClaim(t *testing.T) {
 		t.Fatal(warm, active)
 	}
 }
+
+func TestSpoolFailurePreventsRelease(t *testing.T) {
+	a, _ := newAgent(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at)
+	if _, err := a.ObservePod(p, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	a.Spool.Path = t.TempDir()
+	end := at.Add(time.Second)
+	p.DeletionTimestamp = &metav1.Time{Time: end}
+	if remove, err := a.ObservePod(p, nil, end); err == nil || remove {
+		t.Fatalf("failed write allowed release: %v %v", remove, err)
+	}
+	if remove, err := a.ObservePod(p, nil, end.Add(time.Hour)); err == nil || remove {
+		t.Fatalf("failed spool did not fail closed: %v %v", remove, err)
+	}
+}
