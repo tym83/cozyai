@@ -20,6 +20,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -33,6 +34,9 @@ spec:
             {{- range .Values.controller.extraArgs }}
             - {{ . | quote }}
             {{- end }}
+          volumeMounts:
+            - {name: credentials, mountPath: /etc/cozyai/credentials, readOnly: true}
+            - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           ports:
             - name: health
               containerPort: 8081
@@ -53,4 +57,9 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+      volumes:
+        - name: credentials
+          secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
+        - name: pepper
+          secret: {secretName: {{ .Values.gateway.pepperSecret }}, defaultMode: 288}
 {{- end }}

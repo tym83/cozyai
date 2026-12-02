@@ -184,10 +184,6 @@ type RevisionStatus struct {
 	Replicas int32 `json:"replicas,omitempty"`
 	// +optional
 	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
-	// URL is the base URL of the revision's Service that the gateway routes
-	// the revision's share of traffic to.
-	// +optional
-	URL string `json:"url,omitempty"`
 	// Mirror is true for a shadow revision.
 	// +optional
 	Mirror bool `json:"mirror,omitempty"`

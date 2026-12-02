@@ -423,11 +423,6 @@ spec:
                         ServiceURL is the address of this revision reachable by the gateway.
                         Required for endpoints with multiple revisions, including mirrors.
                       type: string
-                    url:
-                      description: |-
-                        URL is the base URL of the revision's Service that the gateway routes
-                        the revision's share of traffic to.
-                      type: string
                     weight:
                       format: int32
                       type: integer

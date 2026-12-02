@@ -226,7 +226,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, err
 		}
 		url := fmt.Sprintf("http://%s.%s.svc:8000", svc.Name, svc.Namespace)
-		e.Status.Revisions = append(e.Status.Revisions, api.RevisionStatus{Name: rev.Name, Digest: artifacts[i].Digest, Weight: rev.Weight, Mirror: rev.Mirror, Replicas: desired, ReadyReplicas: current.Status.ReadyReplicas, URL: url})
+		e.Status.Revisions = append(e.Status.Revisions, api.RevisionStatus{Name: rev.Name, Digest: artifacts[i].Digest, Weight: rev.Weight, Mirror: rev.Mirror, Replicas: desired, ReadyReplicas: current.Status.ReadyReplicas, ServiceURL: url})
 		e.Status.Replicas += desired
 		e.Status.ReadyReplicas += current.Status.ReadyReplicas
 	}
