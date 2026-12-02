@@ -4,6 +4,7 @@ package apikey
 import (
 	"context"
 	"fmt"
+	"go.opentelemetry.io/otel"
 	"net/netip"
 	"slices"
 	"time"
@@ -36,6 +37,8 @@ func (r *Reconciler) SetupWithManager(m ctrl.Manager) error {
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, span := otel.Tracer("cozyai").Start(ctx, "apikey.operation")
+	defer span.End()
 	var obj ai.APIKey
 	if err := r.Client.Get(ctx, req.NamespacedName, &obj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)

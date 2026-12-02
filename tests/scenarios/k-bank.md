@@ -307,3 +307,36 @@ and agents tasks; this service supplies the semantic inspection boundary.
 Held-out gate: `python3 tests/e2e/guardrails-corpus.py --help`. Its JSON evidence
 records separate language/direct/retrieval counts, rates and Wilson 95% intervals.
 Use an injection-only test policy to avoid counting PII blocks as injection recall.
+## MRM-owned scenarios: K1–K3, K10
+
+These sections belong to task `mrm`; other tasks append separate sections.
+No GPU, RDMA or InfiniBand is required. Hardware-only networking checks belong
+to the hardware probe, not these scenarios. Retain JSON, test logs, object UID,
+resourceVersion, UTC collection time and the release identity in the evidence pack.
+
+| ID | Setup and action | Numeric acceptance | Automated evidence |
+|---|---|---|---|
+| K1-validation | Tier 1/2, approved independent validation, HTTPS report, exact SHA-256; repeat with self-validation, pending/rejected, expiry, stale generation and wrong digest | 100% invalid promotions denied; tier 3 allowed only after current classification condition; condition refresh <=60 s | `TestPromotionGate`, `TestMRMAdmission`; live driver checks current controller condition |
+| K1-monitoring | Production schedule, pinned monitoring suite; equality and breach for each metric; missing/failed/stale evidence | drift <=0.10, quality >=0.90, failure rate <=0.01; evidence age <=300 s; interval 60 s; controller detection <=30 s, alert firing <=120 s including scrape and 60 s pending | `TestMonitoringThresholds`, `TestProductionMonitoringSchedulesAndAlerts`, Python runner tests; Prometheus alert and live driver |
+| K2 | Export NIST mapping and SR 11-7 inventory | exactly 4 functions (Govern/Map/Measure/Manage); 100% AISystems included with declared validation and model relationships | `TestRMFMapping`, inventory tests; live JSON exports |
+| K3-access | Namespaced and cluster bindings, groups, wildcard and resource-name rules | 100% source grants exported; 0 credentials; 0 grants silently omitted on denied/missing roles | `TestAccessReviewExpandsBothScopes`; live access export plus IdP membership snapshot |
+| K3-change | Read AEP ChangeRequests for UTC interval [from,to), including earlier requests approved in period | 100% matching retained production changes; 0 writes; to-exclusive boundary; desired payload hash, requester and approval identity/time retained | `TestSOXPeriodIncludesOldRequestsApprovedWithinPeriod`; live SOX export |
+| K3-retention | Render policy and inspect actual audit bucket | COMPLIANCE Object Lock >=5 calendar years; 4 years and GOVERNANCE rejected; 0 bucket mutations by verifier | `TestAuditRetention`, chart render test; live bucket check |
+| K10 | Trigger each component and query bank OTLP receiver | >=1 metric, log and trace per deployed component; p95 delivery <=60 s; 0 captured authorization tokens, request URLs, query strings or prompts | `TestOTLPThreeSignalsAndHTTPPrivacy`; receiver export and live driver |
+
+Run CPU checks with `tests/e2e/mrm-unit.sh`. Full installation acceptance:
+
+```sh
+tests/e2e/mrm.py --namespace tenant-bank-prod --system credit --schedule credit \
+  --organization bank --start 2026-11-01T00:00:00Z --end 2026-12-01T00:00:00Z \
+  --audit-bucket bank-audit --otel-evidence /tmp/bank-otel-evidence.json > /tmp/mrm-evidence.json
+```
+
+Use an approved stand tenant and its organization; the driver only reads. Provision
+workload gateway credentials and a versioned suite before running. Receiver evidence
+is a JSON map keyed by `cozyai-<component>` with `metrics`, `logs`, `traces` counts and
+`p95DeliverySeconds`, obtained from the bank backend for the test window. Do not
+manufacture receiver evidence. Missing credentials, CRDs, receiver evidence or
+permissions fail the driver. This read-only snapshot driver does not replace
+negative admission tests, the actual AEP apply check, or incident/identity tests.
+MFA, incident notifications and access revocation are owned by the identity/AEP work.

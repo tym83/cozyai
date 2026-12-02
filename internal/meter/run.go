@@ -3,6 +3,7 @@ package meter
 import (
 	"context"
 	"errors"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -18,7 +19,7 @@ type Server struct {
 
 func (s Server) NeedLeaderElection() bool { return false }
 func (s Server) Start(ctx context.Context) error {
-	server := &http.Server{Addr: s.Addr, Handler: s.Handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: time.Minute}
+	server := &http.Server{Addr: s.Addr, Handler: telemetry.HTTP("meter.request", s.Handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: time.Minute}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

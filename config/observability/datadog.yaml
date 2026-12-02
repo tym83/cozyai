@@ -1,0 +1,8 @@
+# Merge with collector.yaml. DD_SITE, for example datadoghq.com.
+exporters:
+  otlp_http/bank:
+    metrics_endpoint: https://otlp.${env:DD_SITE}/v1/metrics
+    traces_endpoint: https://otlp.${env:DD_SITE}/v1/traces
+    logs_endpoint: https://otlp.${env:DD_SITE}/v1/logs
+    headers:
+      dd-api-key: ${env:DD_API_KEY}

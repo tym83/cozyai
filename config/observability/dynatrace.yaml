@@ -1,0 +1,6 @@
+# Merge with collector.yaml. DT_ENDPOINT=https://<environment>.live.dynatrace.com/api/v2/otlp
+exporters:
+  otlp_http/bank:
+    endpoint: ${env:DT_ENDPOINT}
+    headers:
+      Authorization: Api-Token ${env:DT_API_TOKEN}

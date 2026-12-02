@@ -20,6 +20,10 @@ spec:
       containers:
         - name: meter
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.meter) | quote }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           args:
             - --namespace={{ .Release.Namespace }}
             - --billing-group={{ .Values.meter.billingGroup }}

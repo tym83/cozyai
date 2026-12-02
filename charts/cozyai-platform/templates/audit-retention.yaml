@@ -1,0 +1,10 @@
+{{- if lt (int .Values.auditRetention.years) 5 }}{{ fail "auditRetention.years must be at least 5" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-audit-retention
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+data:
+  object-lock.json: |
+    {"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Years":{{ .Values.auditRetention.years }}}}}

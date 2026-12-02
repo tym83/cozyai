@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"go.opentelemetry.io/otel"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -31,8 +32,13 @@ func Regressed(baseline, current float64, percent int32, lower bool) bool {
 	return delta > math.Abs(baseline)*float64(percent)/100
 }
 func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, span := otel.Tracer("cozyai").Start(ctx, "aisystem.operation")
+	defer span.End()
 	var s api.EvaluationSchedule
 	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
+		if apierrors.IsNotFound(err) {
+			monitoringAlert.DeleteLabelValues(req.Namespace, req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if s.Spec.Mode == "monitor" {
@@ -40,6 +46,9 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 	if s.Namespace != "tenant-"+s.Spec.Organization+"-prod" {
 		return r.scheduleStatus(ctx, &s, false, "OrganizationMismatch", "rollback schedules must belong to the organization's production tier")
+	}
+	if s.Spec.Monitoring != nil {
+		return r.monitor(ctx, &s)
 	}
 	if s.Spec.Suspended {
 		return r.scheduleStatus(ctx, &s, true, "Suspended", "schedule is suspended by its owner")

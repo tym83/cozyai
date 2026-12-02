@@ -1,0 +1,48 @@
+name: mrm
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - run: tests/e2e/mrm-unit.sh
+      - run: go test -race ./internal/mrm ./internal/telemetry ./internal/enterprise ./internal/controller/aisystem
+  collectors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate real Collector configs without backend traffic
+        env:
+          BANK_OTLP_ENDPOINT: https://bank.example:4318
+          BANK_OTLP_AUTHORIZATION: test
+          DT_ENDPOINT: https://test.live.dynatrace.com/api/v2/otlp
+          DT_API_TOKEN: test
+          DD_SITE: datadoghq.com
+          DD_API_KEY: test
+          SPLUNK_REALM: us0
+          SPLUNK_ACCESS_TOKEN: test
+          SPLUNK_HEC_ENDPOINT: https://splunk.example:8088/services/collector
+          SPLUNK_HEC_TOKEN: test
+          SPLUNK_INDEX: audit
+        run: |
+          mkdir -p /tmp/otel-tls
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/tls.key -out /tmp/otel-tls/tls.crt -subj /CN=localhost -days 1
+          chmod 644 /tmp/otel-tls/*
+          for backend in splunk datadog dynatrace; do
+            docker run --rm -v "$PWD/config/observability:/config:ro" -v /tmp/otel-tls:/etc/otel/tls:ro \
+              -e BANK_OTLP_ENDPOINT -e BANK_OTLP_AUTHORIZATION -e DT_ENDPOINT -e DT_API_TOKEN -e DD_SITE -e DD_API_KEY \
+              -e SPLUNK_REALM -e SPLUNK_ACCESS_TOKEN -e SPLUNK_HEC_ENDPOINT -e SPLUNK_HEC_TOKEN -e SPLUNK_INDEX \
+              otel/opentelemetry-collector-contrib:0.166.0 validate \
+              --config /config/collector.yaml --config /config/$backend.yaml --config /config/audit-syslog.yaml
+          done

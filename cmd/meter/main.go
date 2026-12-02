@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ import (
 )
 
 func main() {
+	defer telemetry.Start("meter")()
 	if err := run(); err != nil {
 		slog.Error("meter stopped", "error", err)
 		os.Exit(1)

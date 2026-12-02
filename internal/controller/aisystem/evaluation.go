@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel"
 	"math"
 	"regexp"
 	"time"
@@ -54,6 +55,8 @@ func jobName(e *api.Evaluation) string {
 }
 
 func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, span := otel.Tracer("cozyai").Start(ctx, "aisystem.operation")
+	defer span.End()
 	var e api.Evaluation
 	if err := r.Get(ctx, req.NamespacedName, &e); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -313,7 +316,7 @@ func BuildJob(e *api.Evaluation, image, target, model string) (*batchv1.Job, err
 	if s.Bucket == "" || s.Key == "" || s.VersionID == "" || len(s.SHA256) != 64 {
 		return nil, fmt.Errorf("suite needs bucket, key, versionID and SHA256")
 	}
-	if s.Kind != "general" && s.Kind != "golden" && s.Kind != "rag" && s.Kind != "safety" {
+	if s.Kind != "general" && s.Kind != "golden" && s.Kind != "rag" && s.Kind != "safety" && s.Kind != "monitoring" {
 		return nil, fmt.Errorf("unknown suite kind")
 	}
 	config, _ := json.Marshal(map[string]any{"evaluation": e.Spec, "targetURL": target, "targetModel": model})
@@ -338,7 +341,7 @@ func ParseScores(message, kind string) (map[string]float64, error) {
 			return nil, fmt.Errorf("invalid metric")
 		}
 	}
-	required := map[string][]string{"golden": {"score"}, "rag": {"faithfulness", "context_recall"}, "safety": {"failure_rate"}}
+	required := map[string][]string{"golden": {"score"}, "rag": {"faithfulness", "context_recall"}, "safety": {"failure_rate"}, "monitoring": {"drift", "quality", "failure_rate"}}
 	for _, k := range required[kind] {
 		v, ok := result.Scores[k]
 		if !ok || v < 0 || v > 1 {

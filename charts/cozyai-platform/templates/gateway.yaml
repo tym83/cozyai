@@ -71,6 +71,9 @@ spec:
               valueFrom:
                 fieldRef: {fieldPath: metadata.name}
           envFrom:
+            {{- if .Values.telemetry.enabled }}
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+            {{- end }}
             - secretRef: {name: {{ .Values.gateway.credentialsSecret }}}
           lifecycle:
             preStop:

@@ -88,6 +88,7 @@ spec:
                     - golden
                     - rag
                     - safety
+                    - monitoring
                     type: string
                   sha256:
                     pattern: ^[a-f0-9]{64}$

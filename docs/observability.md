@@ -1,0 +1,95 @@
+# OpenTelemetry for bank monitoring
+
+All Go entrypoints initialize opt-in OTLP/HTTP metrics, logs and traces through
+`internal/telemetry`. Evaluation Jobs use the Python OTLP SDK. No vendor endpoint
+or credential is compiled into an image; telemetry remains off until
+`OTEL_EXPORTER_OTLP_ENDPOINT` is explicitly set. `OTEL_SDK_DISABLED=true` disables it.
+
+Go services emit runtime heap/goroutine gauges every 15 seconds and startup spans
+and logs. Gateway, serverless and meter HTTP handlers emit latency histograms and
+request spans, preserving streaming interfaces and W3C trace context. APIKey,
+AISystem/evaluation reconcilers and meter-agent deliveries emit operation spans.
+The sandbox placeholder is instrumented through the shared stub; its replacement
+must retain initialization and wrap its request handler with `telemetry.HTTP`.
+Evaluation emits duration, lifecycle log records and a run span without recording
+exceptions that might contain evaluated text. Business Prometheus metrics remain
+available; the optional Prometheus receiver forwards them through OTLP.
+
+HTTP instrumentation uses fixed operation names and response status only. It does
+not capture paths, query strings, headers, bodies, prompts, responses or user IDs.
+Applications must continue to log metadata only. General logs and traces are
+bounded, best-effort diagnostic telemetry, **not** the durable regulatory audit
+stream. Shutdown has a ten-second bounded flush. Collector persistent queues
+buffer backend outages; size disks and monitor dropped/refused telemetry.
+
+## Deployment
+
+Create a namespace-local Secret named `cozyai-telemetry` via the approved secret
+manager, containing standard OTEL variables (never commit actual tokens):
+
+```yaml
+stringData:
+  OTEL_EXPORTER_OTLP_ENDPOINT: https://otel.bank.example:4318
+  OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer <collector-token>
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=production
+```
+
+Enable `telemetry.enabled` in the platform and meter-agent charts. The controller
+must receive the same Secret environment; evaluation credentials Secrets in each
+workload cluster can include these variables because runners already consume
+those Secrets. Workload telemetry must use a reachable public HTTPS bank ingress
+with authentication; never a management pod address. Mount the corporate CA and
+set `OTEL_EXPORTER_OTLP_CERTIFICATE` where required. Prefer workload-local collectors
+when tenant isolation requires separate buffers. Collector ingress must enforce
+per-tenant authentication and size/rate limits; restrict network access to exporters.
+The supplied receiver uses TLS; it is intended behind that authenticated ingress,
+not as an unauthenticated public endpoint.
+
+`config/observability/collector.yaml` is the base for Collector Contrib **0.166.0**.
+It uses TLS, memory limits, batching and persistent exporter queues. Mount
+`/etc/otel/tls/{tls.crt,tls.key}` and a writable persistent `/var/lib/otel`.
+Load one vendor overlay using repeated `--config` flags:
+
+```sh
+otelcol-contrib --config collector.yaml --config splunk.yaml
+# or datadog.yaml / dynatrace.yaml
+```
+
+The base variables `BANK_OTLP_ENDPOINT` and `BANK_OTLP_AUTHORIZATION` must be set
+even with overlays because the unused base exporter is still validated. Use a
+local bank collector URL and empty authorization if that exporter is not active.
+Secrets referenced by vendor overlays:
+
+| Backend | Environment | Signals |
+|---|---|---|
+| Splunk | SPLUNK_REALM, SPLUNK_ACCESS_TOKEN, SPLUNK_HEC_ENDPOINT, SPLUNK_HEC_TOKEN, SPLUNK_INDEX | OTLP traces, SignalFx metrics, HEC logs/audit |
+| Datadog | DD_SITE, DD_API_KEY | OTLP metrics, logs, traces |
+| Dynatrace | DT_ENDPOINT, DT_API_TOKEN | OTLP metrics, logs, traces; endpoint ends `/api/v2/otlp` |
+
+Supply backend tokens with only ingestion scopes. Keep the bank's region and
+private routing requirements in the endpoint configuration. These configs target
+the vendors' documented endpoints; CI validates them against the actual Collector
+binary, without sending data to vendors. A real ingestion acceptance run requires
+bank credentials and is verified with the K10 receiver query evidence.
+
+Add `prometheus.yaml` to scrape annotated management pods. Set
+`prometheus.io/scrape: 'true'` and the actual metrics port; controller ports depend
+on the controller chart revision, meter and agent normally use 8082. Grant collector
+read-only pod discovery. Workload collectors must scrape local meter agents rather
+than relying on cross-cluster service discovery. Apply `alerts.yaml` in the bank's
+Prometheus installation and connect Alertmanager to the bank's incident system.
+
+## Audit into Splunk
+
+The durable `internal/audit` client delivers metadata to AEP `/cozyai`; AEP owns
+hash chaining and the WORM sink. Configure AEP's existing SIEM/syslog export to the
+bank's Splunk ingestion path. To bridge AEP's RFC5424 TCP stream through this
+Collector, add `audit-syslog.yaml` and route port 6514 only from AEP. TLS and mutual
+authentication are mandatory at the ingress boundary. Preserve the AEP event ID,
+sequence and hash fields inside the log body and deduplicate on event ID. HEC is a
+search copy; keep the WORM archive for >=5 years as described in [mrm.md](mrm.md).
+
+Sources: [Go SDK exporters](https://opentelemetry.io/docs/languages/go/exporters/),
+[Splunk OTLP](https://help.splunk.com/en/splunk-observability-cloud/manage-data/splunk-distribution-of-the-opentelemetry-collector/get-started-with-the-splunk-distribution-of-the-opentelemetry-collector/collector-components/exporters/otlphttp-exporter),
+[Datadog Collector](https://docs.datadoghq.com/opentelemetry/setup/collector_exporter/),
+[Dynatrace OTLP](https://docs.dynatrace.com/docs/ingest-from/opentelemetry-classic/otlp-api).

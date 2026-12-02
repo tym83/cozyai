@@ -1,0 +1,13 @@
+# Add after the vendor overlay; protect port 6514 with authenticated ingress.
+receivers:
+  syslog/audit:
+    tcp:
+      listen_address: 0.0.0.0:6514
+      tls:
+        cert_file: /etc/otel/tls/tls.crt
+        key_file: /etc/otel/tls/tls.key
+    protocol: rfc5424
+service:
+  pipelines:
+    logs:
+      receivers: [otlp, syslog/audit]

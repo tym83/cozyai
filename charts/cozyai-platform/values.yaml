@@ -23,6 +23,7 @@ images:
     tag: ""
     digest: ""
   controller:
+  evaluationImage: ""
     repository: ghcr.io/tym83/cozyai-controller
     tag: sha-90c408f741c21e869d6d6fab3235cf621a9d9504
     digest: sha256:6b95fe9483d638f10f1e4dafcf624f1858b1a2bd0c453c38d7ee44813e589a25
@@ -62,6 +63,7 @@ gpuClassShim:
 # skeleton only provisions identities and permissions.
 components:
   controller:
+  evaluationImage: ""
     enabled: true
   gateway:
     enabled: true
@@ -213,6 +215,7 @@ openbao:
   storageSize: 10Gi
 
 controller:
+  evaluationImage: ""
   # Upstream releases verified from registry manifests, without pulling layers.
   workloadIngressClass: nginx
   workloadIngressIssuer: letsencrypt-prod
@@ -359,3 +362,20 @@ guardrails:
   auditURL: ""
   # Explicit Kubernetes API, database, OpenBao and audit collector destinations.
   egress: []
+# Explicit opt-in; no vendor egress by default. Secret contains standard OTEL_*
+# variables including HTTPS endpoint, credentials and certificate path.
+telemetry:
+  enabled: false
+  secretName: cozyai-telemetry
+
+# The bank provisions this WORM policy on the audit-forwarder bucket.
+# Object Lock COMPLIANCE cannot be shortened for existing records.
+auditRetention:
+  years: 5
+
+modelRisk:
+  # Kubernetes >=1.30. Bind the risk group's AISystem write RBAC separately.
+  admissionEnabled: true
+  writerGroups: [cozyai-model-risk]
+  # Explicitly approved GitOps service accounts, if used by the risk function.
+  writerUsers: []

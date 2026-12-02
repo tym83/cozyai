@@ -68,6 +68,32 @@ spec:
                 - canary
                 - monitor
                 type: string
+              monitoring:
+                description: Monitoring enables ongoing production monitoring instead
+                  of canary rollback.
+                properties:
+                  maxAgeSeconds:
+                    format: int64
+                    minimum: 60
+                    type: integer
+                  maxDrift:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  maxFailureRate:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  minQuality:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                required:
+                - maxAgeSeconds
+                - maxDrift
+                - maxFailureRate
+                - minQuality
+                type: object
               organization:
                 type: string
               suspended:
@@ -125,6 +151,7 @@ spec:
                         - golden
                         - rag
                         - safety
+                        - monitoring
                         type: string
                       sha256:
                         pattern: ^[a-f0-9]{64}$
@@ -229,6 +256,8 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               lastEvaluation:
+                type: string
+              lastMonitoringEvaluation:
                 type: string
               lastScheduledAt:
                 format: date-time

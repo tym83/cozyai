@@ -43,6 +43,9 @@ spec:
             {{- end }}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           envFrom:
+            {{- if .Values.telemetry.enabled }}
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+            {{- end }}
             - secretRef:
                 name: {{ .Values.serverless.secretName }}
           ports:

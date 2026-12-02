@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"os"
 	"time"
@@ -23,6 +24,7 @@ type leaderRun struct{ run func(context.Context) error }
 func (l leaderRun) NeedLeaderElection() bool        { return true }
 func (l leaderRun) Start(ctx context.Context) error { return l.run(ctx) }
 func main() {
+	defer telemetry.Start("meter-agent")()
 	if err := run(); err != nil {
 		slog.Error("meter-agent stopped", "error", err)
 		os.Exit(1)

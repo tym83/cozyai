@@ -20,6 +20,18 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(calls[0], ("http://target/v1", "model"))
             self.assertEqual(calls[1], ("https://gateway/v1", "pinned-judge"))
 
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test"})
+    def test_monitoring(self):
+        suite = {"samples": [{"question": "q", "reference": "yes"}] * 4, "baselineDistribution": {"yes": 1.0}}
+        with patch.object(runner, "chat", side_effect=["yes", "yes", "no", OSError("unavailable")]):
+            result = runner.evaluate(self.config("monitoring"), suite)
+            self.assertAlmostEqual(result["drift"], 1 / 3)
+            self.assertEqual(result["quality"], .5)
+            self.assertEqual(result["failure_rate"], .25)
+        suite["baselineDistribution"] = {"yes": .9}
+        with self.assertRaises(ValueError):
+            runner.evaluate(self.config("monitoring"), suite)
+
     def test_invalid_judge_results(self):
         for result in [True, 1.1, -1, "0.5", float("nan")]:
             with patch.object(runner, "chat", return_value=json.dumps({"score": result})):
@@ -74,3 +86,9 @@ class ToolAdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TelemetryTests(unittest.TestCase):
+    @patch.dict("os.environ", {"OTEL_SDK_DISABLED": "true"})
+    def test_disabled(self):
+        import telemetry
+        self.assertEqual(telemetry.run(lambda: 42), 42)

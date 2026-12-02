@@ -6,8 +6,11 @@ const LabelAISystem = "ai.aenix.io/aisystem"
 
 // AISystemSpec records the human-owned regulatory inventory.
 type AISystemSpec struct {
-	Purpose string `json:"purpose"`
-	Owner   string `json:"owner"`
+	// ModelRisk is managed by the independent risk function; restrict AISystem writes with RBAC.
+	// +optional
+	ModelRisk *ModelRisk `json:"modelRisk,omitempty"`
+	Purpose   string     `json:"purpose"`
+	Owner     string     `json:"owner"`
 	// +kubebuilder:validation:Enum=provider;deployer
 	Role string `json:"role"`
 	// +optional
@@ -107,7 +110,7 @@ type EvaluationSuite struct {
 	// +kubebuilder:validation:Enum=garak;pyrit
 	Engine string `json:"engine,omitempty"`
 
-	// +kubebuilder:validation:Enum=general;golden;rag;safety
+	// +kubebuilder:validation:Enum=general;golden;rag;safety;monitoring
 	Kind      string `json:"kind"`
 	Bucket    string `json:"bucket"`
 	Key       string `json:"key"`
@@ -182,8 +185,11 @@ type EvaluationScheduleSpec struct {
 	// +kubebuilder:validation:Maximum=100
 	MaxFailurePercent *int32 `json:"maxFailurePercent,omitempty"`
 
-	Organization string         `json:"organization"`
-	Template     EvaluationSpec `json:"template"`
+	// Monitoring enables ongoing production monitoring instead of canary rollback.
+	// +optional
+	Monitoring   *MonitoringThresholds `json:"monitoring,omitempty"`
+	Organization string                `json:"organization"`
+	Template     EvaluationSpec        `json:"template"`
 	// Baseline names a completed production Evaluation with the same suite.
 	// +optional
 	Baseline string          `json:"baseline,omitempty"`
@@ -196,10 +202,11 @@ type EvaluationScheduleSpec struct {
 	Suspended            bool  `json:"suspended,omitempty"`
 }
 type EvaluationScheduleStatus struct {
-	ObservedGeneration int64        `json:"observedGeneration,omitempty"`
-	LastEvaluation     string       `json:"lastEvaluation,omitempty"`
-	LastScheduledAt    *metav1.Time `json:"lastScheduledAt,omitempty"`
-	RollbackRequest    string       `json:"rollbackRequest,omitempty"`
+	LastMonitoringEvaluation string       `json:"lastMonitoringEvaluation,omitempty"`
+	ObservedGeneration       int64        `json:"observedGeneration,omitempty"`
+	LastEvaluation           string       `json:"lastEvaluation,omitempty"`
+	LastScheduledAt          *metav1.Time `json:"lastScheduledAt,omitempty"`
+	RollbackRequest          string       `json:"rollbackRequest,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
@@ -223,4 +230,38 @@ type EvaluationScheduleList struct {
 
 func init() {
 	SchemeBuilder.Register(&AISystem{}, &AISystemList{}, &Evaluation{}, &EvaluationList{}, &EvaluationSchedule{}, &EvaluationScheduleList{})
+}
+
+// ModelRisk binds the independent assessment to an immutable model digest.
+// +kubebuilder:validation:XValidation:rule="self.developer != self.validator",message="validator must differ from developer"
+type ModelRisk struct {
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=3
+	Tier int32 `json:"tier"`
+	// +kubebuilder:validation:MinLength=1
+	Developer string `json:"developer"`
+	// +kubebuilder:validation:MinLength=1
+	Validator string `json:"validator"`
+	// +kubebuilder:validation:Enum=Pending;Approved;Rejected
+	ValidationStatus string `json:"validationStatus"`
+	// +kubebuilder:validation:Pattern=`^https://`
+	ReportReference string `json:"reportReference"`
+	// +kubebuilder:validation:Pattern=`^sha256:[0-9a-f]{64}$`
+	Digest     string      `json:"digest"`
+	ValidUntil metav1.Time `json:"validUntil"`
+}
+
+// MonitoringThresholds uses normalized scores in [0,1]. Equality is healthy.
+type MonitoringThresholds struct {
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	MaxDrift float64 `json:"maxDrift"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	MinQuality float64 `json:"minQuality"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	MaxFailureRate float64 `json:"maxFailureRate"`
+	// +kubebuilder:validation:Minimum=60
+	MaxAgeSeconds int64 `json:"maxAgeSeconds"`
 }

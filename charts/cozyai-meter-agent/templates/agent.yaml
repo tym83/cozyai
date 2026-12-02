@@ -103,6 +103,10 @@ spec:
       containers:
         - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           args:
             - --namespace={{ .Release.Namespace }}
             - --cluster={{ .Values.cluster }}

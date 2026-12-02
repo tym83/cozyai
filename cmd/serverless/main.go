@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -27,6 +28,7 @@ import (
 )
 
 func main() {
+	defer telemetry.Start("serverless")()
 	if e := run(); e != nil {
 		slog.Error("serverless stopped", "error", e)
 		os.Exit(1)
@@ -118,10 +120,12 @@ func run() error {
 		w.WriteHeader(200)
 	})
 	hm.Handle("GET /metrics", promhttp.Handler())
-	servers := []*http.Server{{Addr: listen, Handler: s.Public()}, {Addr: internal, Handler: s.Internal()}, {Addr: health, Handler: hm}}
+	publicHandler := telemetry.HTTP("serverless.public", s.Public())
+	servers := []*http.Server{{Addr: listen, Handler: publicHandler}, {Addr: internal, Handler: telemetry.HTTP("serverless.worker", s.Internal())}, {Addr: health, Handler: hm}}
 	if tlsConfig != nil {
-		servers = append(servers, &http.Server{Addr: ":8443", Handler: s.Public(), TLSConfig: tlsConfig})
+		servers = append(servers, &http.Server{Addr: ":8443", Handler: publicHandler, TLSConfig: tlsConfig})
 	}
+
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {
 		srv.ReadHeaderTimeout = 5 * time.Second

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go.opentelemetry.io/otel"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,8 @@ type HTTPSender struct {
 }
 
 func (s *HTTPSender) Send(ctx context.Context, b Batch) ([]string, error) {
+	ctx, span := otel.Tracer("cozyai").Start(ctx, "meteragent.operation")
+	defer span.End()
 	u, err := url.Parse(s.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil, fmt.Errorf("meter URL must use public HTTPS")

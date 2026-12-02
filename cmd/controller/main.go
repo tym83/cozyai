@@ -3,8 +3,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"github.com/go-logr/logr"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tym83/cozyai/internal/controller/aisystem"
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/telemetry"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -36,6 +43,8 @@ import (
 )
 
 func main() {
+	defer telemetry.Start("controller")()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -97,6 +106,7 @@ func run() error {
 	flag.IntVar(&opts.GPUPodTCPPort, "gpupod-tcp-port", 443, "Shared provider TLS TCP port")
 	certs := flag.String("gitops-webhook-cert-dir", "", "Enable GitOps webhook with TLS certificates in this directory")
 	trusted := flag.String("gitops-trusted-users", "", "Comma-separated exact reconciler identities allowed to write GitOps objects")
+	flag.StringVar(&opts.Images.Evaluation, "evaluation-image", "", "Digest-pinned evaluation runner image")
 	flag.Parse()
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)
@@ -105,6 +115,20 @@ func run() error {
 		fmt.Println(version.Version)
 		return nil
 	}
+	ctx := ctrl.SetupSignalHandler()
+	b, err := os.ReadFile(*databaseFile)
+	if err != nil {
+		return err
+	}
+	pool, err := pgxpool.New(ctx, strings.TrimSpace(string(b)))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if _, err = store.Migrate(ctx, pool, 0); err != nil && !errors.Is(err, store.ErrDatabaseAhead) {
+		return err
+	}
+	opts.InventoryPool = pool
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -157,6 +181,7 @@ func run() error {
 		gpupod.Setup,
 		aisystem.Setup,
 		bootstrap.Setup,
+		aisystem.Setup,
 	}
 	for _, setup := range setups {
 		if err := setup(mgr, opts); err != nil {
@@ -178,5 +203,5 @@ func run() error {
 	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
 		return err
 	}
-	return mgr.Start(ctrl.SetupSignalHandler())
+	return mgr.Start(ctx)
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"github.com/tym83/cozyai/internal/gateway/run"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 )
 
 func main() {
+	defer telemetry.Start("gateway")()
 	var o run.Options
 	flag.StringVar(&o.ConfigFile, "config", "/etc/gateway/config.json", "Mounted gateway ConfigMap JSON")
 	flag.StringVar(&o.PepperDir, "pepper-dir", "/etc/gateway/pepper", "Mounted HMAC Secret directory")
@@ -21,7 +23,7 @@ func main() {
 	flag.StringVar(&o.PublicAddress, "listen", ":8080", "Public address")
 	flag.StringVar(&o.HealthAddress, "health-listen", ":8081", "Probe and metrics address")
 	flag.Parse()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	if err := run.Run(ctx, o); err != nil {

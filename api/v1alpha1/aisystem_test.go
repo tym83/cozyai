@@ -56,3 +56,22 @@ func TestSafetyMonitorAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestMRMAdmission(t *testing.T) {
+	a := loadAdmission(t, "aisystems")
+	spec := M{"purpose": "credit", "owner": "risk", "role": "deployer", "riskClass": "high", "modelRisk": M{"tier": 1, "developer": "dev", "validator": "risk", "validationStatus": "Approved", "reportReference": "https://evidence/report", "digest": digest, "validUntil": "2027-01-01T00:00:00Z"}}
+	obj := object("AISystem", spec)
+	if errs := a.admit(t, obj, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	for _, tc := range []struct {
+		field string
+		value any
+	}{{"tier", 0}, {"tier", 4}, {"validator", "dev"}, {"validationStatus", "Unknown"}, {"reportReference", "http://insecure"}, {"digest", "latest"}} {
+		bad := jsonObject(t, obj)
+		bad["spec"].(map[string]any)["modelRisk"].(map[string]any)[tc.field] = tc.value
+		if errs := a.admit(t, bad, nil); len(errs) == 0 {
+			t.Fatalf("admitted %s=%v", tc.field, tc.value)
+		}
+	}
+}

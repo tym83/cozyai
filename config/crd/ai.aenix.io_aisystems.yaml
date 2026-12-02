@@ -49,6 +49,48 @@ spec:
                 type: string
               fria:
                 type: string
+              modelRisk:
+                description: ModelRisk is managed by the independent risk function;
+                  restrict AISystem writes with RBAC.
+                properties:
+                  developer:
+                    minLength: 1
+                    type: string
+                  digest:
+                    pattern: ^sha256:[0-9a-f]{64}$
+                    type: string
+                  reportReference:
+                    pattern: ^https://
+                    type: string
+                  tier:
+                    format: int32
+                    maximum: 3
+                    minimum: 1
+                    type: integer
+                  validUntil:
+                    format: date-time
+                    type: string
+                  validationStatus:
+                    enum:
+                    - Pending
+                    - Approved
+                    - Rejected
+                    type: string
+                  validator:
+                    minLength: 1
+                    type: string
+                required:
+                - developer
+                - digest
+                - reportReference
+                - tier
+                - validUntil
+                - validationStatus
+                - validator
+                type: object
+                x-kubernetes-validations:
+                - message: validator must differ from developer
+                  rule: self.developer != self.validator
               owner:
                 type: string
               purpose:
