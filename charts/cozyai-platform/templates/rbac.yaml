@@ -33,6 +33,12 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Remote Flux HelmReleases that install the workload-cluster service set.
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
@@ -195,4 +201,28 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: "cozyai:backend-token-grants"}
 subjects:
   - {kind: ServiceAccount, name: cozyai-controller, namespace: {{ .Release.Namespace }}}
+{{- end }}
+
+{{- if .Values.components.controller.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cozyai:bootstrap-state
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cozyai:bootstrap-state
+  namespace: {{ .Release.Namespace }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: "cozyai:bootstrap-state"}
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-controller
+    namespace: {{ .Release.Namespace }}
 {{- end }}

@@ -1,0 +1,48 @@
+{{- if .Values.components.controller.enabled }}
+{{- if .Values.controller.gitopsWebhook.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-controller
+spec:
+  selector: {app.kubernetes.io/name: cozyai-controller}
+  ports:
+    - {name: webhook, port: 443, targetPort: webhook}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: cozyai-gitops
+webhooks:
+  - name: gitops.ai.aenix.io
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        namespace: {{ .Release.Namespace }}
+        name: cozyai-controller
+        path: /validate-gitops
+      caBundle: {{ required "controller.gitopsWebhook.caBundle is required" .Values.controller.gitopsWebhook.caBundle | quote }}
+    rules:
+      - apiGroups: [ai.aenix.io]
+        apiVersions: ["*"]
+        resources: ["*", "*/status"]
+        operations: [UPDATE, DELETE]
+        scope: "*"
+{{- end }}
+{{- end }}
+{{- range $tenant, $config := .Values.bootstrap.tenants }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $tenant }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    ai.aenix.io/bootstrap: "true"
+data:
+  config.json: {{ mustToJson (merge (dict "tenant" $tenant) $config) | quote }}
+{{- end }}

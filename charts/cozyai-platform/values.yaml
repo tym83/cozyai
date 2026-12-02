@@ -193,6 +193,17 @@ controller:
       memory: 128Mi
     limits:
       memory: 512Mi
+  gitopsWebhook:
+    enabled: false
+    # TLS Secret valid for cozyai-controller.<namespace>.svc.
+    tlsSecret: cozyai-controller-webhook
+    caBundle: ""
+    # Exact usernames of trusted GitOps and platform reconcilers.
+    trustedUsers: []
+
+# Provider-owned workload enrollment; see docs/bootstrap.md.
+bootstrap:
+  tenants: {}
 
 # These settings refer to workload clusters, not the management cluster.
 gpupod:

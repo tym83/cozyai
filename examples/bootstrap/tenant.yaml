@@ -1,0 +1,77 @@
+# Provider-owned enrollment; adjust GPU class, node labels and meter image for your installation.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenant-aicust1
+  namespace: cozy-ai
+  labels:
+    ai.aenix.io/bootstrap: "true"
+data:
+  config.json: |
+    {
+      "tenant": "tenant-aicust1",
+      "meterURL": "https://ai.workshop.aenix.io/internal/meter/v1/intervals",
+      "meterCredentialsSecret": "cozyai-meter-credentials",
+      "budgets": [
+        {
+          "class": "h100",
+          "nominal": 1,
+          "hard": 1,
+          "nodeLabels": {
+            "nvidia.com/gpu.product": "NVIDIA-H100-80GB-HBM3"
+          }
+        }
+      ],
+      "charts": {
+        "kueue": {
+          "url": "https://github.com/kubernetes-sigs/kueue",
+          "revision": "c57878f971d7de7061118da03ca23fb468b5a4a6",
+          "path": "charts/kueue",
+          "version": "0.21.0",
+          "values": {
+            "controllerManager": {
+              "manager": {
+                "image": {
+                  "repository": "registry.k8s.io/kueue/kueue",
+                  "tag": "v0.21.0",
+                  "pullPolicy": "IfNotPresent"
+                }
+              }
+            }
+          }
+        },
+        "agent-sandbox": {
+          "url": "https://github.com/kubernetes-sigs/agent-sandbox",
+          "revision": "a678eb325c8f147e023e3857bdfc2b4b018898b0",
+          "path": "helm",
+          "version": "0.1.5",
+          "values": {
+            "image": {
+              "tag": "v1.0.12"
+            }
+          }
+        },
+        "meter-agent": {
+          "url": "https://github.com/tym83/cozyai",
+          "revision": "0a2a646956e5e0abd3e23318d7b8f9a7f4f5291a",
+          "path": "charts/cozyai-meter-agent",
+          "version": "0.1.0",
+          "values": {
+            "image": {
+              "tag": "REPLACE_WITH_PUBLISHED_METER_AGENT_TAG"
+            }
+          }
+        },
+        "spegel": {
+          "url": "https://github.com/spegel-org/spegel",
+          "revision": "2b9c450c78bbb51a89a4249572a3fa25de53adae",
+          "path": "charts/spegel",
+          "version": "0.0.1",
+          "values": {
+            "image": {
+              "tag": "v0.8.2"
+            }
+          }
+        }
+      }
+    }

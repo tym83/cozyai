@@ -273,3 +273,25 @@ Credentials travel only in a non-echoed WebSocket protocol header, not URLs. SSH
 and web exec select only container `workload`. Sessions have structured audit
 start/end events and periodic revocation checks. See [pod access](pod-access.md)
 for the complete wire protocol, deployment, RBAC and audit retention contract.
+## Workload bootstrap and GitOps helpers
+
+Provider-owned ConfigMaps in `cozy-ai`, named after the tenant and labelled
+`ai.aenix.io/bootstrap=true`, declare pinned workload charts and GPU budgets.
+The controller owns their `ai.aenix.io/bootstrap-state` annotation and bootstrap
+finalizer. See [bootstrap.md](bootstrap.md) for enrollment, readiness and cleanup.
+It projects budgets into remote Kueue v1beta2 ResourceFlavor/ClusterQueue/LocalQueue
+and ResourceQuota through `cozyai-controller` SSA. Namespace hard ceilings include
+on-demand and queued workloads; removed resource limits become zero. Independently
+budgeted classes must advertise distinct extended resources.
+
+Bootstrap registers per-cluster meter credentials as Secrets in `cozy-ai`, labelled
+`ai.aenix.io/meter-credential=true`, with `cluster`, `tenant`, and lowercase-hex
+`tokenHMAC` (HMAC-SHA256, meter `hmacKey`). Plaintext remains in workload Secret
+`cozy-ai-system/cozyai-meter-agent`, key `token`. Agent ingest uses the public
+HTTPS `/internal/meter/v1/intervals` route. This is the PR #4 authentication contract.
+
+`internal/gitops.CheckWrite` and `WriteConflict` implement the public 409 rule.
+An optional controller TLS admission webhook guards ai.aenix.io UPDATE/DELETE
+using the stored object and an exact allowlist of trusted reconciler identities.
+`cmd/cozyai export` exports Kubernetes-backed ai.aenix.io objects; gateway-owned
+API-only key rows continue to use the gateway manifest endpoint.
