@@ -119,7 +119,7 @@ def acquire():
         if not signing.get('identity') or not signing.get('issuer'):
             raise ValueError('signature identity and issuer are required')
         subprocess.run(['model_signing', 'verify', str(root), '--signature', str(root / 'model.sig'),
-                        '--identity', signing['identity'], '--identity-provider', signing['issuer']], check=True)
+                        '--identity', signing['identity'], '--identity_provider', signing['issuer']], check=True)
         signed_by = signing['identity']
     verify = ['--root', str(root), '--manifest', str(manifest_path), '--digest', digest,
               '--format', spec.get('format', 'safetensors')]
