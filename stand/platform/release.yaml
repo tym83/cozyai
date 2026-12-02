@@ -1,0 +1,56 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: cozyai
+  namespace: cozy-ai
+spec:
+  interval: 1m
+  url: https://github.com/tym83/cozyai
+  ref:
+    commit: "${COZYAI_REVISION}"
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cozyai
+  namespace: cozy-ai
+spec:
+  interval: 1m
+  timeout: 10m
+  releaseName: cozyai
+  chart:
+    spec:
+      chart: ./charts/cozyai-platform
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: cozyai
+  install:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  values:
+    components:
+      controller: {enabled: false}
+      gateway: {enabled: false}
+      meter: {enabled: false}
+      sandboxApi: {enabled: false}
+      serverless: {enabled: true}
+    images:
+      controller: {tag: "sha-${COZYAI_REVISION}"}
+      gateway: {tag: "sha-${COZYAI_REVISION}"}
+      serverless: {tag: "sha-${COZYAI_REVISION}"}
+      meter: {tag: "sha-${COZYAI_REVISION}"}
+      meterAgent: {tag: "sha-${COZYAI_REVISION}"}
+      sandboxApi: {tag: "sha-${COZYAI_REVISION}"}
+    serverless:
+      ingress:
+        enabled: true
+        host: ai.workshop.aenix.io
+        className: tenant-root
+        clusterIssuer: letsencrypt-prod
+        tlsSecretName: ai-workshop-tls

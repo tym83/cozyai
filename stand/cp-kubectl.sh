@@ -8,7 +8,7 @@ NS="tenant-$T"
 case "$T" in
   aicust1) PORT=16501 ;;
   aicust2) PORT=16502 ;;
-  *) PORT=$((16500 + $(printf '%s' "$T" | cksum | cut -d' ' -f1) % 400)) ;;
+  *) echo "Only aicust1 and aicust2 are allowed" >&2; exit 2 ;;
 esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 STATE="$DIR/.state"; KCFG="$STATE/$NS-computeplane.kubeconfig"
