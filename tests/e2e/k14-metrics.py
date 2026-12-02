@@ -11,7 +11,7 @@ p.add_argument("--tenant", required=True)
 p.add_argument("--expected-units", type=int, required=True)
 p.add_argument("--output", required=True)
 a = p.parse_args()
-query = 'sum(kube_pod_container_resource_limits{resource=~"nvidia_com_(gpu|gpu_shared|mig_.*)"} * on(namespace,pod) group_left() max by(namespace,pod) (kube_pod_labels{label_ai_aenix_io_tenant=' + json.dumps(a.tenant) + '}))'
+query = 'sum((kube_pod_container_resource_limits{resource=~"nvidia_com_(gpu|gpu_shared|mig_.*)",node!=""} * on(namespace,pod) group_left() max by(namespace,pod) (kube_pod_status_phase{phase=~"Running|Pending"} == 1)) * on(namespace,pod) group_left() max by(namespace,pod) (kube_pod_labels{label_ai_aenix_io_tenant=' + json.dumps(a.tenant) + '}))'
 url = a.prometheus.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode({"query": query})
 with urllib.request.urlopen(url, timeout=30) as response:
     body = json.load(response)
