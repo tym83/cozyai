@@ -87,13 +87,34 @@ ServiceMonitors require the monitoring CRD and an explicit monitoring namespace.
 The vLLM metrics endpoint shares its serving port, so that monitoring peer has
 access to the HTTP port; this is not path-level isolation.
 
-## Current integration gaps
+## Workload HTTPS routing
 
-Inference Setup is not registered while cross-cluster gateway transport remains
-unresolved. A Service DNS name inside a workload cluster is not a reachable
-management gateway route. Production deployment also requires runtime image pins,
-Triton gateway protocol integration, and the remaining pipeline policy
-and provenance work. These gaps must be closed before this PR is ready to merge.
+For tenant endpoints the controller creates one HTTPS Ingress per revision at
+`<revision-service>.<tenant-namespace>.<controller.domain>`. Configure workload
+DNS, an ingress controller and cert-manager ClusterIssuer before activation.
+The defaults select ingress-nginx and letsencrypt-prod; the ingress controller
+must have the standard ingress-nginx controller labels in the configured
+namespace. TLS certificates are per host. No workload pod-network route from
+management is required.
+
+The Ingress targets a small authenticated proxy in the serving pod on port 8084;
+the serving port is not open to the ingress controller. A random endpoint token
+is held in `cozyai-backend-<endpointUID>` Secrets in the platform and workload
+namespaces. The gateway reads only the management copy, requires HTTPS, and
+attaches the token to upstream requests. The proxy strips it before forwarding
+to the engine and reads the mounted token on every request to support rotation.
+Controller reconciliation propagates management token changes. Finalization
+removes both copies. Gateway permissions do not include workload kubeconfigs.
+
+`controller.runtimeImages.backendProxy` uses the controller image with
+`--backend-proxy`; it must be digest-pinned. Provider endpoints use the direct
+management-cluster Service protected by gateway pod/namespace selectors.
+
+## Remaining integration work
+
+Triton gateway protocol integration and final image publication are still pending.
+GPU loading and real workload ingress connectivity require deployment validation;
+unit tests exercise rendering and the authenticated streaming proxy.
 
 ## Validation
 
@@ -102,6 +123,7 @@ Run lightweight checks locally:
 ```sh
 GOFLAGS=-p=2 nice -n 10 go test ./internal/controller/... ./internal/modelartifact ./cmd/controller
 GOFLAGS=-p=2 nice -n 10 go vet ./internal/controller/... ./internal/modelartifact ./cmd/controller
+python3 -m pip install -r images/downloader/requirements-test.txt
 python3 -m unittest discover -s images/downloader -v
 helm lint --strict charts/cozyai-platform
 ```

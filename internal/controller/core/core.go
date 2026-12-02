@@ -37,6 +37,10 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	WorkloadIngressClass     string
+	WorkloadIngressIssuer    string
+	WorkloadIngressNamespace string
+
 	MonitoringNamespace string
 	ModelBucketCIDRs    []string
 	ModelBucketPort     int32
@@ -68,10 +72,11 @@ type Options struct {
 
 // Images are supplied by the platform chart, including disconnected mirrors.
 type Images struct {
-	Downloader string
-	VLLMGPU    string
-	VLLMCPU    string
-	Triton     string
+	BackendProxy string
+	Downloader   string
+	VLLMGPU      string
+	VLLMCPU      string
+	Triton       string
 }
 
 // WithDefaults fills empty fields.

@@ -396,6 +396,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if err := s.authorizeBackend(ctx, target, req); err != nil {
+		writeError(w, apierr.New(502, apierr.CodeUpstreamError, "backend authentication unavailable"))
+		return
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		writeError(w, apierr.New(502, apierr.CodeUpstreamError, "upstream request failed"))
@@ -418,6 +422,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer mcancel()
 			mr, e := upstreamRequest(mctx, t, r.URL.Path, contentType, body)
 			if e != nil {
+				return
+			}
+			if e := s.authorizeBackend(mctx, t, mr); e != nil {
 				return
 			}
 			res, e := client.Do(mr)

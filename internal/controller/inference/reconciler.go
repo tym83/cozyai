@@ -11,6 +11,7 @@ import (
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/inferenceproxy"
 	appsv1 "k8s.io/api/apps/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -86,6 +87,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 		if remaining > 0 {
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+		}
+		if cl.Name != "management" {
+			for _, location := range []struct {
+				c         client.Client
+				namespace string
+			}{{cl.Client, cl.TenantNamespace}, {r.Client, r.Options.ControllerNamespace}} {
+				token := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: inferenceproxy.SecretName(string(e.UID)), Namespace: location.namespace}}
+				if err := core.DeleteIgnoreNotFound(ctx, location.c, token); err != nil {
+					return ctrl.Result{}, err
+				}
+			}
 		}
 		controllerutil.RemoveFinalizer(&e, api.FinalizerWorkload)
 		return ctrl.Result{}, r.Patch(ctx, &e, client.MergeFrom(before))
@@ -221,11 +233,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 	}
 	policy := NetworkPolicy(&e, cl.TenantNamespace, r.Options)
+	if cl.Name != "management" {
+		AllowRemoteIngress(policy, r.Options)
+	}
 	if err := ConfigureEgress(policy, r.Options); err != nil {
 		return fail(api.ReasonModelLoad, err.Error())
 	}
 	if err := core.Apply(ctx, cl.Client, policy); err != nil {
 		return ctrl.Result{}, err
+	}
+	tokenSecret := ""
+	if cl.Name != "management" {
+		tokenSecret, err = r.backendToken(ctx, &e, cl.Client, cl.TenantNamespace)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	e.Status.Revisions = nil
 	e.Status.Replicas = 0
@@ -236,6 +258,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		d, svc, err := RenderRevision(&e, rev.Name, cl.TenantNamespace, artifacts[i], adapters, compute, desired, r.Options)
 		if err != nil {
 			return fail(api.ReasonModelLoad, err.Error())
+		}
+		url := fmt.Sprintf("http://%s.%s.svc:8000", svc.Name, svc.Namespace)
+		if cl.Name != "management" {
+			ingress, remoteURL, err := ConfigureRemote(&e, d, svc, tokenSecret, r.Options)
+			if err != nil {
+				return fail(api.ReasonModelLoad, err.Error())
+			}
+			if err := core.Apply(ctx, cl.Client, ingress); err != nil {
+				return ctrl.Result{}, err
+			}
+			url = remoteURL
 		}
 		if err := core.Apply(ctx, cl.Client, d); err != nil {
 			if apierrors.IsForbidden(err) {
@@ -255,7 +288,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(d), &current); err != nil {
 			return ctrl.Result{}, err
 		}
-		url := fmt.Sprintf("http://%s.%s.svc:8000", svc.Name, svc.Namespace)
 		e.Status.Revisions = append(e.Status.Revisions, api.RevisionStatus{Name: rev.Name, Digest: artifacts[i].Digest, Weight: rev.Weight, Mirror: rev.Mirror, Replicas: desired, ReadyReplicas: current.Status.ReadyReplicas, ServiceURL: url})
 		e.Status.Replicas += desired
 		e.Status.ReadyReplicas += current.Status.ReadyReplicas
@@ -305,7 +337,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 }
 
 func revisionLists(monitors bool) []client.ObjectList {
-	lists := []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}}
+	lists := []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}, &networkingv1.IngressList{}}
 	if monitors {
 		list := &unstructured.UnstructuredList{}
 		list.SetAPIVersion("monitoring.coreos.com/v1")

@@ -11,6 +11,7 @@ import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/approval"
 	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/controller/model"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/version"
@@ -32,11 +33,16 @@ func main() {
 
 func run() error {
 	opts := core.Options{}.WithDefaults()
-	var showVersion bool
+	var showVersion, backendProxy bool
+	flag.BoolVar(&backendProxy, "backend-proxy", false, "Run the authenticated workload backend proxy")
 	flag.BoolVar(&showVersion, "version", false, "Print build version")
 	flag.StringVar(&opts.ControllerNamespace, "namespace", opts.ControllerNamespace, "Platform namespace")
 	flag.StringVar(&opts.ProviderNamespace, "provider-namespace", opts.ProviderNamespace, "Provider workload namespace")
 	flag.StringVar(&opts.Domain, "domain", "", "Platform domain")
+	flag.StringVar(&opts.WorkloadIngressClass, "workload-ingress-class", "nginx", "Workload ingress class")
+	flag.StringVar(&opts.WorkloadIngressIssuer, "workload-ingress-issuer", "letsencrypt-prod", "Workload ClusterIssuer")
+	flag.StringVar(&opts.WorkloadIngressNamespace, "workload-ingress-namespace", "ingress-nginx", "Workload ingress controller namespace")
+	flag.StringVar(&opts.Images.BackendProxy, "backend-proxy-image", "", "Controller image used for authenticated backend proxy")
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
@@ -62,6 +68,9 @@ func run() error {
 		return nil
 	})
 	flag.Parse()
+	if backendProxy {
+		return runBackendProxy()
+	}
 	if showVersion {
 		fmt.Println(version.Version)
 		return nil
@@ -92,6 +101,7 @@ func run() error {
 		volume.Setup,
 		setupAPIKeys,
 		model.Setup,
+		inference.Setup,
 		approval.Setup,
 	}
 	for _, setup := range setups {

@@ -34,6 +34,10 @@ spec:
             - --vllm-gpu-image={{ .Values.controller.runtimeImages.vllmGPU }}
             - --vllm-cpu-image={{ .Values.controller.runtimeImages.vllmCPU }}
             - --triton-image={{ .Values.controller.runtimeImages.triton }}
+            - --workload-ingress-class={{ .Values.controller.workloadIngressClass }}
+            - --workload-ingress-issuer={{ .Values.controller.workloadIngressIssuer }}
+            - --workload-ingress-namespace={{ .Values.controller.workloadIngressNamespace }}
+            - --backend-proxy-image={{ .Values.controller.runtimeImages.backendProxy }}
             - --downloader-image={{ .Values.controller.runtimeImages.downloader }}
             - --model-bucket={{ .Values.controller.modelBucket }}
             - --model-bucket-endpoint={{ .Values.controller.modelBucketEndpoint }}

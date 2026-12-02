@@ -13,7 +13,7 @@ rules:
     resources: [services]
     verbs: [get, list, watch, create, patch, update, delete]
   - apiGroups: [networking.k8s.io]
-    resources: [networkpolicies]
+    resources: [networkpolicies, ingresses]
     verbs: [get, list, watch, create, patch, update, delete]
   {{- if .Values.controller.serviceMonitors }}
   - apiGroups: [monitoring.coreos.com]

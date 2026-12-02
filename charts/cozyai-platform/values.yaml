@@ -159,11 +159,15 @@ gateway:
         kubernetes.io/metadata.name: cozy-monitoring
 controller:
   # Upstream releases verified from registry manifests, without pulling layers.
+  workloadIngressClass: nginx
+  workloadIngressIssuer: letsencrypt-prod
+  workloadIngressNamespace: ingress-nginx
   runtimeImages:
     vllmGPU: docker.io/vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
     vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     triton: nvcr.io/nvidia/tritonserver:26.09-py3@sha256:350820308a0e62efbb22f9d4e5b29c970b7c7a54f7b275674e457e5fd8bab1a5
     downloader: ""
+    backendProxy: ""
   modelBucket: ""
   modelBucketEndpoint: ""
   modelBucketSecret: cozyai-model-bucket

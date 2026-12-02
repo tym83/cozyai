@@ -46,7 +46,7 @@ func TestActivationAndRevocation(t *testing.T) {
 	}}).Build()
 	resolver := workload.NewFake()
 	resolver.Add("tenant", workload.KindComputePlane, remote)
-	r := &Reconciler{Client: mgmt, Options: core.Options{ModelBucketCIDRs: []string{"192.0.2.1/32"}, ModelBucketPort: 443, Resolver: resolver, ControllerNamespace: "cozy-ai", ProviderNamespace: "provider", Admitter: core.AllowAll{}, Images: core.Images{Downloader: pin, VLLMCPU: pin}}}
+	r := &Reconciler{Client: mgmt, Options: core.Options{Domain: "example.test", WorkloadIngressClass: "nginx", WorkloadIngressIssuer: "issuer", WorkloadIngressNamespace: "ingress-nginx", ModelBucketCIDRs: []string{"192.0.2.1/32"}, ModelBucketPort: 443, Resolver: resolver, ControllerNamespace: "cozy-ai", ProviderNamespace: "provider", Admitter: core.AllowAll{}, Images: core.Images{BackendProxy: pin, Downloader: pin, VLLMCPU: pin}}}
 	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(e)}
 	run := func() {
 		t.Helper()
