@@ -25,6 +25,10 @@ jobs:
           python-version: '3.12'
       - run: pip install opentelemetry-sdk==1.45.3 opentelemetry-exporter-otlp-proto-http==1.45.3
       - run: tests/e2e/mrm-unit.sh
+      - name: Controller chart and executable contract
+        run: |
+          go build -o /tmp/mrm-controller ./cmd/controller
+          python3 tests/e2e/controller_flags.py /tmp/mrm-controller
       - run: go test -race ./internal/mrm ./internal/telemetry ./internal/enterprise ./internal/controller/aisystem
   collectors:
     runs-on: ubuntu-latest
