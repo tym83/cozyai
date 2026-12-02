@@ -1,0 +1,114 @@
+# Platform controller
+
+`cmd/controller` runs the management-cluster controller-runtime manager with
+leader election (`cozyai-controller`), health probes on 8081 and metrics on 8082.
+Reconciler packages expose `Setup(manager, core.Options)` and register in the
+single `setups` slice. APIKey reconciliation from the gateway component is
+preserved and uses its database and pepper Secrets. Only the elected manager
+reconciles objects. The database contains runtime state, never model or endpoint
+configuration.
+
+## Placement and ownership
+
+Tenant Models and endpoints resolve their workload cluster through
+`internal/workload`. A missing kubeconfig is an error, never permission to run
+customer code in management. ClusterModels acquire files in the configured
+provider namespace. Provider endpoints accept only approved safetensors
+ClusterModels without remote code.
+
+Generated workloads use server-side apply with field manager
+`cozyai-controller`. The controller owns replicas, including explicit zero.
+Flux owns the source object's spec. This controller writes status/finalizers;
+it does not expose a user configuration write API. APIKey writes retain the
+gateway's GitOps 409 guard. Export and the shared admission guard belong to the
+bootstrap component.
+
+## Acquisition and approval
+
+The downloader image contains `model-artifact`, ORAS, ModelScan, OpenSSF
+model-signing, huggingface-hub and boto3. CI builds the image without fetching
+model weights. Configure `--downloader-image` with an immutable digest.
+
+Sources are a pinned Hugging Face commit, an S3 prefix or an OCI digest.
+`--hf-endpoint` redirects HF requests to a mirror. Source credentials are read
+only in the owning tenant and only the required keys are projected into its
+workload namespace. OCI authentication uses a mounted Docker config. Destination
+credentials use the separately provisioned `--model-bucket-secret`, containing
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+
+The pipeline builds a canonical sorted manifest of relative paths, sizes and
+SHA-256 hashes. It rejects symlinks, special files and traversal. The manifest's
+SHA-256 is the Model digest. ModelScan and the format allow-list precede upload;
+required signing checks bind the expected signer identity and issuer. Successful
+artifacts are stored under `models/sha256/<digest>/` in `--model-bucket`, with
+`weights/`, `manifest.json` and CycloneDX 1.6 `bom.json`.
+
+Python files require a current ModelApproval with the exact discovered digest
+and `trustRemoteCode: true`. The first Job reports a policy-checked pending
+digest without uploading the artifact. The controller publishes that digest and
+recreates the Job only after a matching approval. The second Job downloads again
+and independently compares the complete manifest digest before permitting code.
+Acquisition never imports downloaded Python. Changed bytes require new approval.
+ClusterModels never enter this exception path.
+
+The controller accepts successful results only from a Pod owned by the expected
+Job, validates the strict result schema and bucket paths, and writes Downloaded,
+Scanned, Verified, Approved and Ready conditions. An optional
+`--auto-approve-models` policy creates ModelApproval objects only for scanned,
+tenant-owned artifacts without executable code. Approval expiry/deletion is
+rechecked at serving time; stale Model status cannot grant permission.
+
+## Serving and activation
+
+The inference package renders one Deployment and Service per revision. CPU and
+GPU vLLM images are selected independently; Triton has its own image. Every
+runtime image must be digest-pinned. LoRA artifacts have separate verified init
+containers. Weight sync anchors the fetched manifest to the approved digest,
+checks all file bytes and rejects extra files before the engine starts. Downloads
+are staged and renamed only after verification, allowing init-container retries.
+Runtime containers do not receive bucket credentials or service-account tokens.
+
+The controller watches activation Leases in the platform namespace, verifies the
+activation label and endpoint annotation, and admits the workload through meter
+before scaling from zero. It consumes shared Valkey `last`, `inflight` and
+`draining` keys from `docs/contracts.md`. Idle shutdown requires two observations
+separated by a drain interval, uses Valkey time and cancels when activity returns.
+Missing counters or Valkey errors do not authorize idle shutdown. Explicit or
+billing suspension remains effective during a Valkey outage.
+
+Approval revocation scales revisions to zero and removes their advertised URLs.
+Image pull, model-load, scheduling and quota failures have distinct status
+reasons. Removed revisions and their Services/ServiceMonitors are pruned.
+
+NetworkPolicy starts with deny-all egress and permits the gateway's pod and
+namespace selector on the serving port. Set explicit bucket CIDRs/port and DNS
+namespace for init downloads. All-internet CIDRs are refused. Optional
+ServiceMonitors require the monitoring CRD and an explicit monitoring namespace.
+The vLLM metrics endpoint shares its serving port, so that monitoring peer has
+access to the HTTP port; this is not path-level isolation.
+
+## Current integration gaps
+
+Inference Setup is not registered while cross-cluster gateway transport remains
+unresolved. A Service DNS name inside a workload cluster is not a reachable
+management gateway route. Production deployment also requires runtime image pins,
+complete GGUF/Triton repository preparation, and the remaining pipeline policy
+and provenance work. These gaps must be closed before this PR is ready to merge.
+
+## Validation
+
+Run lightweight checks locally:
+
+```sh
+GOFLAGS=-p=2 nice -n 10 go test ./internal/controller/... ./internal/modelartifact ./cmd/controller
+GOFLAGS=-p=2 nice -n 10 go vet ./internal/controller/... ./internal/modelartifact ./cmd/controller
+python3 -m unittest discover -s images/downloader -v
+helm lint --strict charts/cozyai-platform
+```
+
+Fake-client tests cover placement, approval isolation, rendering, activation,
+revocation and suspension. The fake client's NetworkPolicy SSA limitation is
+isolated to its persistence interceptor; Deployment and Service use fake SSA.
+Miniredis tests execute the actual drain Lua script. These tests do not substitute
+for GPU model loading or real cross-cluster networking tests. Docker image builds
+and repository-wide checks run in GitHub Actions.

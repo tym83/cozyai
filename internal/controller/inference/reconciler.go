@@ -16,6 +16,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -72,7 +73,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	selector := map[string]string{api.LabelEndpoint: e.Name, api.LabelTenant: e.Namespace, api.LabelManaged: "true"}
 	if e.DeletionTimestamp != nil {
 		remaining := 0
-		for _, list := range []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}, &networkingv1.NetworkPolicyList{}} {
+		lists := revisionLists(r.Options.ServiceMonitors)
+		lists = append(lists, &networkingv1.NetworkPolicyList{})
+		for _, list := range lists {
 			count, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, nil)
 			if err != nil {
 				return ctrl.Result{}, err
@@ -111,6 +114,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			if err := cl.Client.Patch(ctx, d, client.MergeFrom(old), client.FieldOwner(api.FieldManagerController)); err != nil {
 				return ctrl.Result{}, err
 			}
+		}
+		e.Status.Replicas = 0
+		e.Status.ReadyReplicas = 0
+		e.Status.ServiceURL = ""
+		for i := range e.Status.Revisions {
+			e.Status.Revisions[i].Replicas = 0
+			e.Status.Revisions[i].ReadyReplicas = 0
+			e.Status.Revisions[i].ServiceURL = ""
 		}
 		e.Status.State = api.EndpointFailed
 		e.Status.Reason = reason
@@ -152,7 +163,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil && !apierrors.IsNotFound(err) {
 		return ctrl.Result{}, err
 	}
-	active := err == nil && lease.Spec.RenewTime != nil && lease.Spec.LeaseDurationSeconds != nil && time.Now().Before(lease.Spec.RenewTime.Add(time.Duration(*lease.Spec.LeaseDurationSeconds)*time.Second))
+	active := err == nil && lease.Labels[api.LabelActivation] == "true" && lease.Annotations[api.AnnotationEndpoint] == e.Namespace+"/"+e.Name && lease.Spec.RenewTime != nil && lease.Spec.LeaseDurationSeconds != nil && time.Now().Before(lease.Spec.RenewTime.Add(time.Duration(*lease.Spec.LeaseDurationSeconds)*time.Second))
 	desired := e.Spec.Scaling.MinReplicas
 	if before.Status.State != api.EndpointIdle && before.Status.Replicas > 0 {
 		desired = max(desired, 1)
@@ -160,7 +171,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if active {
 		desired = max(desired, 1)
 	}
-	if r.Idle != nil && e.Spec.Scaling.MinReplicas == 0 && desired > 0 {
+	suspended, reason := core.Suspension(&e, e.Spec.Suspended)
+	if r.Idle != nil && !suspended && e.Spec.Scaling.MinReplicas == 0 && desired > 0 {
 		idle := e.Spec.Scaling.IdleTimeout.Duration
 		if idle <= 0 {
 			idle = 10 * time.Minute
@@ -173,7 +185,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			desired = 0
 		}
 	}
-	suspended, reason := core.Suspension(&e, e.Spec.Suspended)
 	core.SetSuspended(&e.Status.Conditions, e.Generation, suspended, reason)
 	if suspended {
 		desired = 0
@@ -234,7 +245,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	for _, rev := range e.Spec.Revisions {
 		keep[RevisionName(&e, rev.Name)] = true
 	}
-	for _, list := range []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}} {
+	for _, list := range revisionLists(r.Options.ServiceMonitors) {
 		if _, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, keep); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -263,12 +274,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		e.Status.LastActivationTime = &now
 	}
 	if e.Status.State == api.EndpointReady && lease.Name != "" {
-		if err := core.DeleteIgnoreNotFound(ctx, r.Client, &lease); err != nil {
+		if err := r.Delete(ctx, &lease, client.Preconditions{UID: &lease.UID, ResourceVersion: &lease.ResourceVersion}); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
+	e.Status.PublishedName = ""
 	if e.Spec.Publish != nil {
 		e.Status.PublishedName = e.Spec.Publish.Name
 	}
 	return finish()
+}
+
+func revisionLists(monitors bool) []client.ObjectList {
+	lists := []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}}
+	if monitors {
+		list := &unstructured.UnstructuredList{}
+		list.SetAPIVersion("monitoring.coreos.com/v1")
+		list.SetKind("ServiceMonitorList")
+		lists = append(lists, list)
+	}
+	return lists
 }

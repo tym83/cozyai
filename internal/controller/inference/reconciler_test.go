@@ -2,6 +2,7 @@ package inference
 
 import (
 	"context"
+	"fmt"
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/workload"
@@ -60,7 +61,7 @@ func TestActivationAndRevocation(t *testing.T) {
 	if e.Status.State != api.EndpointIdle {
 		t.Fatalf("want Idle: %+v", e.Status)
 	}
-	lease := &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Name: LeaseName("tenant", "e"), Namespace: "cozy-ai"}, Spec: coordinationv1.LeaseSpec{RenewTime: &metav1.MicroTime{Time: time.Now()}, LeaseDurationSeconds: core.Ptr[int32](30)}}
+	lease := &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Name: LeaseName("tenant", "e"), Namespace: "cozy-ai", Labels: map[string]string{api.LabelActivation: "true"}, Annotations: map[string]string{api.AnnotationEndpoint: "tenant/e"}}, Spec: coordinationv1.LeaseSpec{RenewTime: &metav1.MicroTime{Time: time.Now()}, LeaseDurationSeconds: core.Ptr[int32](30)}}
 	if err := mgmt.Create(ctx, lease); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +80,27 @@ func TestActivationAndRevocation(t *testing.T) {
 	if *d.Spec.Replicas != 1 {
 		t.Fatal("not activated")
 	}
+	e.Spec.Suspended = true
+	if err := mgmt.Update(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	r.Idle = unavailableIdle{}
+	run()
+	if err := remote.Get(ctx, key, &d); err != nil {
+		t.Fatal(err)
+	}
+	if *d.Spec.Replicas != 0 {
+		t.Fatal("Valkey failure prevented suspension")
+	}
+	r.Idle = nil
+	if err := mgmt.Get(ctx, req.NamespacedName, e); err != nil {
+		t.Fatal(err)
+	}
+	e.Spec.Suspended = false
+	if err := mgmt.Update(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	run()
 	if err := mgmt.Delete(ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -95,4 +117,10 @@ func TestActivationAndRevocation(t *testing.T) {
 	if e.Status.Reason != api.ReasonUnapproved {
 		t.Fatalf("wrong failure: %+v", e.Status)
 	}
+}
+
+type unavailableIdle struct{}
+
+func (unavailableIdle) ShouldStop(context.Context, string, time.Duration, time.Duration, bool) (bool, error) {
+	return false, fmt.Errorf("Valkey unavailable")
 }
