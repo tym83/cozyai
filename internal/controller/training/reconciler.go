@@ -46,7 +46,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, err
 	}
 	if j.Status.Workload.Cluster != "" && (j.Status.Workload.Cluster != cl.Name || j.Status.Workload.Namespace != cl.TenantNamespace) {
-		return finish("Failed", "PlacementChanged", "Restore original workload cluster before moving or deleting this job")
+		return finish("Pending", "PlacementChanged", "Restore original workload cluster before moving or deleting this job")
 	}
 	tj := core.Object(trainGVK, cl.TenantNamespace, Name(&j))
 	err = cl.Client.Get(ctx, client.ObjectKeyFromObject(tj), tj)
@@ -86,6 +86,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, r.Patch(ctx, &j, client.MergeFrom(before))
 		}
 		core.SetSuspended(&j.Status.Conditions, j.Generation, true, reason)
+		if before.Status.Phase == "Complete" || before.Status.Phase == "Failed" {
+			return finish(before.Status.Phase, reason, "Terminal job stopped; committed checkpoints retained")
+		}
 		return finish("Suspended", reason, "Training stopped; committed checkpoints retained")
 	}
 	if !controllerutil.ContainsFinalizer(&j, api.FinalizerWorkload) {

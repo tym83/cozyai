@@ -240,3 +240,36 @@ func TestNetworkPolicyFailClosed(t *testing.T) {
 		t.Fatal("unexpected network permissions")
 	}
 }
+
+func TestCompletedJobCannotRestartThroughSuspendToggle(t *testing.T) {
+	r, remote, _, j := setup(t)
+	reconcile(t, r, j)
+	if err := r.Get(t.Context(), client.ObjectKeyFromObject(j), j); err != nil {
+		t.Fatal(err)
+	}
+	j.Status.Phase = "Complete"
+	if err := r.Status().Update(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	j.Spec.Suspended = true
+	if err := r.Update(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r, j)
+	reconcile(t, r, j)
+	if err := r.Get(t.Context(), client.ObjectKeyFromObject(j), j); err != nil {
+		t.Fatal(err)
+	}
+	if j.Status.Phase != "Complete" {
+		t.Fatalf("lost terminal state: %s", j.Status.Phase)
+	}
+	j.Spec.Suspended = false
+	if err := r.Update(t.Context(), j); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r, j)
+	tj := core.Object(trainGVK, j.Namespace, Name(j))
+	if err := remote.Get(t.Context(), client.ObjectKeyFromObject(tj), tj); !apierrors.IsNotFound(err) {
+		t.Fatal("completed job was recreated", err)
+	}
+}
