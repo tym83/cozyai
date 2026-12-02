@@ -63,7 +63,7 @@ func TestBatchUploadQueueAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = q.Complete(context.Background(), v.QueueID, job.ID, "worker", store.JobCompleted, []byte(`{"output":"result\n"}`), "", ""); err != nil {
+	if err = q.Complete(context.Background(), v.QueueID, job.ID, "worker", store.JobCompleted, []byte(`{"output":"{\"custom_id\":\"one\",\"response\":{\"status_code\":200,\"body\":{}}}\n"}`), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err = b.Sync(context.Background()); err != nil {

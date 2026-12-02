@@ -213,6 +213,10 @@ func (b *BatchAPI) batches(w http.ResponseWriter, r *http.Request, k store.APIKe
 			writeError(w, err)
 			return
 		}
+		if f.Ref == "" && len(data) > store.InlineLimit/2 {
+			writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "large batch inputs require S3 storage"))
+			return
+		}
 		scan := bufio.NewScanner(bytes.NewReader(data))
 		scan.Buffer(make([]byte, 4096), 8<<20)
 		ids := map[string]bool{}
@@ -304,8 +308,21 @@ func (b *BatchAPI) dispatch(ctx context.Context, v store.Batch) error {
 	if err := b.Jobs.EnsureEndpoint(ctx, v.QueueID); err != nil {
 		return err
 	}
-	input, _ := json.Marshal(map[string]any{"kind": "cozyai.batch/v1", "batch_id": v.ID, "tenant": v.Tenant, "input_file_id": v.InputFileID, "endpoint": v.Endpoint, "attribution": v.Attribution})
-	err := b.Jobs.Enqueue(ctx, store.Job{EndpointID: v.QueueID, ID: batchJobID(v.ID), Tenant: v.Tenant, Input: input, MaxAttempts: 3, ExecutionTimeout: 24 * time.Hour, TTL: 24 * time.Hour, ExpiresAt: &v.ExpiresAt}, b.OpenLimit)
+	f, err := b.Files.GetFile(ctx, v.Tenant, v.InputFileID)
+	if err != nil {
+		return err
+	}
+	var payload any
+	if f.Ref != "" {
+		payload = map[string]any{"ref": f.Ref, "sha256": f.SHA256}
+	} else {
+		if len(f.Content) > store.InlineLimit/2 {
+			return fmt.Errorf("batch input exceeds inline queue limit; configure S3")
+		}
+		payload = map[string]any{"jsonl": string(f.Content), "sha256": f.SHA256}
+	}
+	input, _ := json.Marshal(map[string]any{"kind": "cozyai.batch/v1", "batch_id": v.ID, "tenant": v.Tenant, "input_file_id": v.InputFileID, "input": payload, "endpoint": v.Endpoint, "attribution": v.Attribution})
+	err = b.Jobs.Enqueue(ctx, store.Job{EndpointID: v.QueueID, ID: batchJobID(v.ID), Tenant: v.Tenant, Input: input, MaxAttempts: 3, ExecutionTimeout: 24 * time.Hour, TTL: 24 * time.Hour, ExpiresAt: &v.ExpiresAt}, b.OpenLimit)
 	if errors.Is(err, store.ErrConflict) {
 		return nil
 	}
@@ -362,6 +379,9 @@ func (b *BatchAPI) Sync(ctx context.Context) error {
 		if json.Unmarshal(j.Output, &result) != nil {
 			return fmt.Errorf("invalid batch worker result")
 		}
+		if e = b.recordResults(ctx, v, result.Output, result.Errors); e != nil {
+			return e
+		}
 		k := store.APIKey{Tenant: v.Tenant, ID: v.KeyID}
 		output, errorID := "", ""
 		if result.Output != "" {
@@ -381,6 +401,74 @@ func (b *BatchAPI) Sync(ctx context.Context) error {
 		if e = b.Batches.Finish(ctx, v.ID, store.BatchCompleted, output, errorID, time.Now()); e != nil {
 			return e
 		}
+	}
+	return nil
+}
+
+func (b *BatchAPI) recordResults(ctx context.Context, v store.Batch, output, failures string) error {
+	f, err := b.Files.GetFile(ctx, v.Tenant, v.InputFileID)
+	if err != nil {
+		return err
+	}
+	data, err := b.content(ctx, f)
+	if err != nil {
+		return err
+	}
+	positions := map[string]int{}
+	scan := bufio.NewScanner(bytes.NewReader(data))
+	scan.Buffer(make([]byte, 4096), 8<<20)
+	for scan.Scan() {
+		var x struct {
+			ID string `json:"custom_id"`
+		}
+		if err = json.Unmarshal(scan.Bytes(), &x); err != nil {
+			return err
+		}
+		positions[x.ID] = len(positions)
+	}
+	if err = scan.Err(); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, content := range []string{output, failures} {
+		scan = bufio.NewScanner(strings.NewReader(content))
+		scan.Buffer(make([]byte, 4096), 8<<20)
+		for scan.Scan() {
+			var result struct {
+				ID       string `json:"custom_id"`
+				Response *struct {
+					Status int             `json:"status_code"`
+					ID     string          `json:"request_id"`
+					Body   json.RawMessage `json:"body"`
+				} `json:"response"`
+				Error json.RawMessage `json:"error"`
+			}
+			if err = json.Unmarshal(scan.Bytes(), &result); err != nil {
+				return err
+			}
+			line, ok := positions[result.ID]
+			if !ok || seen[result.ID] {
+				return fmt.Errorf("invalid batch result custom_id")
+			}
+			seen[result.ID] = true
+			r := store.BatchResult{BatchID: v.ID, Line: line, CustomID: result.ID, StatusCode: 500, Error: result.Error, RequestID: uuid.NewSHA1(uuid.NameSpaceOID, []byte(v.ID+"/"+result.ID)).String()}
+			if result.Response != nil {
+				r.StatusCode = result.Response.Status
+				r.Body = result.Response.Body
+				if result.Response.ID != "" {
+					r.RequestID = result.Response.ID
+				}
+			}
+			if _, err = b.Batches.RecordResult(ctx, r); err != nil {
+				return err
+			}
+		}
+		if err = scan.Err(); err != nil {
+			return err
+		}
+	}
+	if len(seen) != v.Total {
+		return fmt.Errorf("batch worker returned %d results, expected %d", len(seen), v.Total)
 	}
 	return nil
 }

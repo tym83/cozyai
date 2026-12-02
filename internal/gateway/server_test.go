@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/prometheus/client_golang/prometheus"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -241,5 +242,60 @@ func TestAuditNoContent(t *testing.T) {
 	a.Record("id2", "inference", "alice", "tenant-a", "model", 200)
 	if strings.Contains(b.String(), "prompt") {
 		t.Fatal("content logged")
+	}
+}
+
+func TestDrainKeepsActiveStream(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	s, key, _ := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		close(started)
+		<-release
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"model","stream":true}`))
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	<-started
+	s.Drain()
+	if w := request(s, key, "/v1/chat/completions", `{"model":"model"}`); w.Code != 503 {
+		t.Fatal(w.Code)
+	}
+	close(release)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || !bytes.Contains(data, []byte("[DONE]")) {
+		t.Fatal(string(data), err)
+	}
+}
+
+func TestMetricsIncludeRefusals(t *testing.T) {
+	s, _, _ := setup(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	reg := prometheus.NewRegistry()
+	s.Metrics = NewMetrics(reg)
+	if w := request(s, "bad", "/v1/chat/completions", `{}`); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	metrics, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range metrics {
+		if m.GetName() == "cozyai_gateway_errors_total" && m.Metric[0].Counter.GetValue() == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("authentication errors are not counted")
 	}
 }

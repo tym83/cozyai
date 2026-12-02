@@ -11,7 +11,7 @@ data:
   config.json: |
     {{- $cfg := deepCopy .Values.gateway.config }}
     {{- $_ := set $cfg "namespace" .Release.Namespace }}
-    {{- $_ := set $cfg "replicas" .Values.gateway.replicas }}
+    {{- $_ := set $cfg "replicas" (add (int .Values.gateway.replicas) 1) }}
     {{- $_ := set $cfg "streamSeconds" .Values.gateway.streamSeconds }}
     {{- $_ := set $cfg "shutdownSeconds" (sub (int .Values.gateway.terminationGracePeriodSeconds) 10) }}
     {{ $cfg | toJson }}

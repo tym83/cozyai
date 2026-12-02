@@ -171,3 +171,39 @@ func TestBatchesPostgres(t *testing.T) {
 		t.Fatalf("deleted file listed")
 	}
 }
+
+func TestBatchQueuePostgres(t *testing.T) {
+	keys := migrated(t)
+	q := &PGBatchQueue{Pool: keys.pool}
+	ctx := t.Context()
+	ep := "gateway-batch-test"
+	if err := q.EnsureEndpoint(ctx, ep); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.EnsureEndpoint(ctx, ep); err != nil {
+		t.Fatal(err)
+	}
+	j := Job{EndpointID: ep, ID: "6f1c1a52-6f5e-4b8a-9a43-1d6f2f1d0a05", Tenant: "tenant-a", Input: []byte(`{"kind":"batch"}`), MaxAttempts: 3, ExecutionTimeout: 24 * time.Hour, TTL: 24 * time.Hour}
+	if err := q.Enqueue(ctx, j, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(ctx, j, 1); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate: %v", err)
+	}
+	another := j
+	another.ID = "6f1c1a52-6f5e-4b8a-9a43-1d6f2f1d0a06"
+	if err := q.Enqueue(ctx, another, 1); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("queue bound: %v", err)
+	}
+	got, err := q.Get(ctx, ep, j.ID)
+	if err != nil || got.State != JobInQueue {
+		t.Fatal(got, err)
+	}
+	if err = q.Cancel(ctx, ep, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = q.Get(ctx, ep, j.ID)
+	if err != nil || got.State != JobCancelled || got.CompletedAt == nil {
+		t.Fatal(got, err)
+	}
+}

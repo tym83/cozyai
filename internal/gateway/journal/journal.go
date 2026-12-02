@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -223,4 +224,53 @@ func (j *Journal) Close() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.file.Close()
+}
+
+// Replay discovers journals left by replaced pods on a shared persistent volume.
+// Active journals are skipped because Open takes an exclusive process lock.
+func Replay(ctx context.Context, root string, st store.UsageEvents) error {
+	dirs, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		p := filepath.Join(root, d.Name(), "usage.jsonl")
+		if _, err = os.Stat(p); os.IsNotExist(err) {
+			continue
+		}
+		j, e := Open(p, 0, st)
+		if e != nil {
+			if errors.Is(e, syscall.EWOULDBLOCK) {
+				continue
+			}
+			return e
+		}
+		for {
+			j.mu.Lock()
+			info, e := j.file.Stat()
+			done := e == nil && info.Size() == j.offset
+			j.mu.Unlock()
+			if e != nil {
+				j.Close()
+				return e
+			}
+			if done {
+				break
+			}
+			if e = j.Flush(ctx); e != nil {
+				j.Close()
+				return e
+			}
+		}
+		if e = j.Close(); e != nil {
+			return e
+		}
+	}
+	return nil
 }

@@ -106,6 +106,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	if material == "" {
 		if !generated {
+			if obj.Status.KeyID != "" {
+				if err := r.Store.Revoke(ctx, obj.Status.KeyID, time.Now().UTC()); err != nil {
+					return ctrl.Result{}, err
+				}
+			}
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, fmt.Errorf("external key material unavailable")
 		}
 		if obj.Status.KeyID != "" {

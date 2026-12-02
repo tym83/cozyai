@@ -122,3 +122,26 @@ func (s *PGUsageEvents) SumByKey(ctx context.Context, keyID string, since time.T
 	}
 	return out, rows.Err()
 }
+
+// UsageHistory supplies the original timestamps and token counts needed to
+// seed budgets with the immutable historical RateCard, rather than today's price.
+type UsageHistory interface {
+	ListByKey(context.Context, string, time.Time) ([]usage.TokenUsage, error)
+}
+
+func (s *PGUsageEvents) ListByKey(ctx context.Context, key string, since time.Time) ([]usage.TokenUsage, error) {
+	rows, err := s.pool.Query(ctx, `SELECT model,input_tokens,output_tokens,cached_input_tokens,batch,started_at,finished_at FROM usage_events WHERE key_id=$1 AND finished_at >= $2 ORDER BY finished_at,request_id`, key, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []usage.TokenUsage{}
+	for rows.Next() {
+		var e usage.TokenUsage
+		if err = rows.Scan(&e.Model, &e.InputTokens, &e.OutputTokens, &e.CachedInputTokens, &e.Batch, &e.StartedAt, &e.FinishedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

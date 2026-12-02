@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"fmt"
+	"math/big"
 	"time"
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
@@ -15,7 +17,8 @@ import (
 
 type Policy struct {
 	Client                                     client.Reader
-	Sums                                       store.UsageSums
+	History                                    store.UsageHistory
+	TenantRPM, TenantTPM                       int64
 	DefaultRPM, DefaultTPM, DefaultConcurrency int64
 }
 type Price struct{ Input, Output, Cached string }
@@ -30,7 +33,13 @@ func (p Price) Cost(input, output, cached int64) (int64, error) {
 		return 0, e
 	}
 	c, e := limits.Cost(p.Cached, cached)
-	return a + b + c, e
+	if e != nil {
+		return 0, e
+	}
+	if a > 1<<52 || b > 1<<52-a || c > 1<<52-a-b {
+		return 0, fmt.Errorf("token cost exceeds exact counter range")
+	}
+	return a + b + c, nil
 }
 func validBudget(b *ai.Budget) bool {
 	n, e := limits.Money(string(b.Amount))
@@ -83,36 +92,48 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 	if k.Budget != nil {
 		var err error
 		l.Budget, err = limits.Money(string(*k.Budget))
+		if err == nil && l.Budget <= 0 {
+			return nil, price, apierr.New(402, apierr.CodeBudgetExceeded, "key budget exhausted")
+		}
 		if err != nil {
 			return nil, price, err
 		}
 		if _, ok := prices[model]; !ok {
 			return nil, price, apierr.New(503, apierr.CodeUnavailable, "no token price for budget reservation")
 		}
-		if p.Sums == nil {
-			return nil, price, apierr.New(503, apierr.CodeUnavailable, "budget state unavailable")
+		if p.History == nil {
+			return nil, price, apierr.New(503, apierr.CodeUnavailable, "budget history unavailable")
 		}
-		totals, err := p.Sums.SumByKey(ctx, k.ID, period(k.BudgetPeriod))
+		events, err := p.History.ListByKey(ctx, k.ID, period(k.BudgetPeriod))
 		if err != nil {
 			return nil, price, err
 		}
-		for _, s := range totals {
-			pr, ok := prices[s.Model]
-			if !ok {
-				return nil, price, apierr.New(503, apierr.CodeUnavailable, "historical token price unavailable")
+		for _, event := range events {
+			pr, discount, err := historicalPrice(cards.Items, event.Model, event.StartedAt)
+			if err != nil {
+				return nil, price, err
 			}
-			v := Price{string(pr.InputPerMillion), string(pr.OutputPerMillion), string(pr.InputPerMillion)}
-			if pr.CachedInputPerMillion != nil {
-				v.Cached = string(*pr.CachedInputPerMillion)
+			n, err := pr.Cost(event.InputTokens, event.OutputTokens, event.CachedInputTokens)
+			if err != nil {
+				return nil, price, err
 			}
-			n, e := v.Cost(s.InputTokens, s.OutputTokens, s.CachedInputTokens)
-			if e != nil {
-				return nil, price, e
+			if event.Batch {
+				v := new(big.Int).Mul(big.NewInt(n), big.NewInt(int64(100-discount)))
+				v.Add(v, big.NewInt(99))
+				v.Quo(v, big.NewInt(100))
+				if !v.IsInt64() {
+					return nil, price, fmt.Errorf("budget cost overflow")
+				}
+				n = v.Int64()
+			}
+			if n > 1<<52-l.Spent {
+				return nil, price, apierr.New(503, apierr.CodeUnavailable, "budget history exceeds exact counter range")
 			}
 			l.Spent += n
 		}
+
 	}
-	out := []limits.Limit{l}
+	out := []limits.Limit{l, {Entity: "t:" + k.Tenant, RPM: p.TenantRPM, TPM: p.TenantTPM, Period: period("month").Format(time.RFC3339)}}
 	var u ai.UsagePolicy
 	err := p.Client.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &u)
 	if apierrors.IsNotFound(err) {
@@ -126,6 +147,9 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 	}
 	if u.Spec.Budget != nil {
 		n, e := limits.Money(string(u.Spec.Budget.Amount))
+		if e == nil && n <= 0 {
+			return nil, price, apierr.New(402, apierr.CodeBudgetExceeded, "tenant budget exhausted")
+		}
 		if e != nil {
 			return nil, price, e
 		}
@@ -139,7 +163,29 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 		if _, ok := prices[model]; !ok {
 			return nil, price, apierr.New(503, apierr.CodeUnavailable, "no token price for budget reservation")
 		}
-		out = append(out, limits.Limit{Entity: "t:" + k.Tenant, Budget: n, Spent: spent, Period: period(string(u.Spec.Budget.Period)).Format(time.RFC3339)})
+		out[1].Budget = n
+		out[1].Spent = spent
+		out[1].Period = period(string(u.Spec.Budget.Period)).Format(time.RFC3339)
 	}
 	return out, price, nil
+}
+
+func historicalPrice(cards []ai.RateCard, model string, at time.Time) (Price, int32, error) {
+	var card *ai.RateCard
+	for i := range cards {
+		c := &cards[i]
+		if (c.Spec.Series == "" || c.Spec.Series == "default") && !c.Spec.EffectiveFrom.After(at) && (card == nil || c.Spec.EffectiveFrom.After(card.Spec.EffectiveFrom.Time)) {
+			card = c
+		}
+	}
+	if card != nil {
+		if p, ok := card.Spec.Tokens[model]; ok {
+			v := Price{string(p.InputPerMillion), string(p.OutputPerMillion), string(p.InputPerMillion)}
+			if p.CachedInputPerMillion != nil {
+				v.Cached = string(*p.CachedInputPerMillion)
+			}
+			return v, card.Spec.BatchDiscountPercent, nil
+		}
+	}
+	return Price{}, 0, apierr.New(503, apierr.CodeUnavailable, "historical token price unavailable")
 }

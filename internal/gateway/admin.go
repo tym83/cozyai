@@ -22,6 +22,7 @@ type Admin struct {
 	Auth       identity.Authenticator
 	Authorizer identity.Authorizer
 	MaxTTL     time.Duration
+	Audit      *Audit
 }
 type keyView struct {
 	ID        string        `json:"id"`
@@ -59,6 +60,13 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, apierr.ErrInvalidAPIKey)
 		return
 	}
+	observed := &responseStatus{ResponseWriter: w, status: 200}
+	w = observed
+	defer func() {
+		if a.Audit != nil {
+			a.Audit.Record(uuid.NewString(), "keys."+strings.ToLower(r.Method), u.Subject, r.Header.Get("X-Tenant"), "apikeys", observed.status)
+		}
+	}()
 	tenant := r.Header.Get("X-Tenant")
 	if tenant == "" {
 		tenant, err = u.TenantFor("")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -53,7 +54,7 @@ func (q *PGBatchQueue) Enqueue(ctx context.Context, j Job, limit int) error {
 				return ErrQueueFull
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO serverless_jobs(endpoint_id,id,tenant,input,input_ref,max_attempts,execution_timeout,ttl,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7::interval,$8::interval,$9)`, j.EndpointID, j.ID, j.Tenant, nullJSON(j.Input), nullString(j.InputRef), max(1, j.MaxAttempts), j.ExecutionTimeout.String(), j.TTL.String(), j.ExpiresAt)
+		_, err := tx.Exec(ctx, `INSERT INTO serverless_jobs(endpoint_id,id,tenant,input,input_ref,max_attempts,execution_timeout,ttl,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7::interval,$8::interval,$9)`, j.EndpointID, j.ID, j.Tenant, nullJSON(j.Input), nullString(j.InputRef), max(1, j.MaxAttempts), strconv.FormatInt(j.ExecutionTimeout.Microseconds(), 10)+" microseconds", strconv.FormatInt(j.TTL.Microseconds(), 10)+" microseconds", j.ExpiresAt)
 		return err
 	})
 }

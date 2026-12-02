@@ -115,6 +115,8 @@ gateway:
     RPM: 600
     TPM: 1000000
     Concurrency: 100
+    TenantRPM: 6000
+    TenantTPM: 10000000
     external: []
     regions: []
     oidcIssuer: ""

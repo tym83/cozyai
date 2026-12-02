@@ -42,6 +42,7 @@ type Config struct {
 	ProviderTenant        string `json:"providerTenant"`
 	Replicas              int    `json:"replicas"`
 	RPM, TPM, Concurrency int64
+	TenantRPM, TenantTPM  int64
 	External              []routing.External `json:"external"`
 	Regions               []string           `json:"regions"`
 	OIDCIssuer            string             `json:"oidcIssuer"`
@@ -116,6 +117,11 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
+	for _, obj := range []client.Object{&ai.InferenceEndpoint{}, &ai.UsagePolicy{}, &ai.RateCard{}} {
+		if _, err = cached.GetInformer(ctx, obj); err != nil {
+			return err
+		}
+	}
 	runCtx, stop := context.WithCancel(context.Background())
 	defer stop()
 	errs := make(chan error, 4)
@@ -178,8 +184,23 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer j.Close()
 	go j.Run(runCtx, func(e error) { slog.Error("usage flush failed", "error", e) })
-	s := &gateway.Server{Keys: kc, Identity: oidcAuth, Router: router, Activator: act, Limits: lm, Policy: &gateway.Policy{Client: cl, Sums: usageStore, DefaultRPM: cfg.RPM, DefaultTPM: cfg.TPM, DefaultConcurrency: cfg.Concurrency}, Journal: j, Replica: replica, Metrics: metrics, BodyLimits: cfg.BodyLimits, MaxDuration: time.Duration(cfg.StreamSeconds) * time.Second, Audit: &gateway.Audit{Writer: os.Stdout, Stream: replica + "/" + uuid.NewString()}}
-	s.Admin = &gateway.Admin{Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
+	go func() {
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
+		for {
+			if err := journal.Replay(runCtx, o.SpoolDir, usageStore); err != nil {
+				slog.Error("orphan journal replay failed", "error", err)
+			}
+			select {
+			case <-runCtx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+
+	s := &gateway.Server{Keys: kc, Identity: oidcAuth, Router: router, Activator: act, Limits: lm, Policy: &gateway.Policy{Client: cl, History: usageStore, DefaultRPM: cfg.RPM, DefaultTPM: cfg.TPM, DefaultConcurrency: cfg.Concurrency, TenantRPM: cfg.TenantRPM, TenantTPM: cfg.TenantTPM}, Journal: j, Replica: replica, Metrics: metrics, BodyLimits: cfg.BodyLimits, MaxDuration: time.Duration(cfg.StreamSeconds) * time.Second, Audit: &gateway.Audit{Writer: os.Stdout, Stream: replica + "/" + uuid.NewString()}}
+	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, FailOpen: cfg.GuardrailsFailOpen}
 	}

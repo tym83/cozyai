@@ -86,7 +86,7 @@ local cc=0
 for _,v in ipairs(redis.call('HVALS',KEYS[3])) do cc=cc+tonumber(v) end
 local reserved=0
 for _,v in ipairs(redis.call('HVALS',KEYS[5])) do reserved=reserved+tonumber(v) end
-local spent=tonumber(redis.call('GET',KEYS[4]) or ARGV[8])
+local spent=math.max(tonumber(redis.call('GET',KEYS[4]) or '0'),tonumber(ARGV[8]))
 if tonumber(ARGV[1])>0 and rpm+1>tonumber(ARGV[1]) then return 1 end
 if tonumber(ARGV[2])>0 and tpm+tonumber(ARGV[4])>tonumber(ARGV[2]) then return 1 end
 if tonumber(ARGV[3])>0 and cc+1>tonumber(ARGV[3]) then return 1 end
@@ -94,7 +94,7 @@ if tonumber(ARGV[6])>0 and spent+reserved+tonumber(ARGV[5])>tonumber(ARGV[6]) th
 redis.call('INCR',KEYS[1]);redis.call('EXPIRE',KEYS[1],120)
 redis.call('INCRBY',KEYS[2],ARGV[4]);redis.call('EXPIRE',KEYS[2],120)
 redis.call('HINCRBY',KEYS[3],ARGV[7],1)
-redis.call('SETNX',KEYS[4],ARGV[8]);redis.call('EXPIRE',KEYS[4],2764800)
+redis.call('SET',KEYS[4],string.format('%.0f',spent));redis.call('EXPIRE',KEYS[4],2764800)
 redis.call('HINCRBY',KEYS[5],ARGV[7],ARGV[5])
 redis.call('SET',KEYS[6],'1','EX',86400)
 return 0`)

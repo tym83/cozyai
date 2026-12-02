@@ -113,6 +113,43 @@ func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	return store.APIKey{ID: id, Tenant: tenant, Owner: u.Subject, OwnerKind: "user"}, nil
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	deadline := s.MaxDuration
+	if deadline <= 0 {
+		deadline = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), deadline)
+	defer cancel()
+	r = r.WithContext(ctx)
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(min(deadline, 30*time.Second)))
+	_ = rc.SetWriteDeadline(time.Now().Add(deadline))
+
+	observed := &responseStatus{ResponseWriter: w, status: 200}
+	w = observed
+	routeLabel := routes[r.URL.Path]
+	if routeLabel == "" {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/admin/v1/keys"):
+			routeLabel = "keys"
+		case strings.HasPrefix(r.URL.Path, "/v1/files"):
+			routeLabel = "files"
+		case strings.HasPrefix(r.URL.Path, "/v1/batches"):
+			routeLabel = "batches"
+		case r.URL.Path == "/v1/models":
+			routeLabel = "models"
+		default:
+			routeLabel = "unknown"
+		}
+	}
+	if s.Metrics != nil {
+		s.Metrics.Requests.WithLabelValues(routeLabel).Inc()
+		defer func() {
+			if observed.status >= 400 {
+				s.Metrics.Errors.WithLabelValues(fmt.Sprint(observed.status)).Inc()
+			}
+		}()
+	}
+
 	if !s.Ready() {
 		apierr.Write(w, apierr.New(503, apierr.CodeUnavailable, "gateway is draining or accounting is unavailable").WithRetryAfter(time.Second))
 		return
@@ -156,9 +193,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if s.Metrics != nil {
-		s.Metrics.Requests.WithLabelValues(route).Inc()
-	}
+
 	limit := int64(8 << 20)
 	if route == "audio.transcriptions" {
 		limit = 32 << 20
@@ -249,9 +284,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if duration <= 0 {
 		duration = 10 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), duration)
+	ctx, cancel = context.WithTimeout(r.Context(), duration)
 	defer cancel()
 	if !isMultipart {
+		contentType = "application/json"
 		obj["model"], _ = json.Marshal(target.Model)
 		body, _ = json.Marshal(obj)
 		body, err = s.filter(ctx, "pre", k.Tenant, model, body)
@@ -262,6 +298,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else if s.Guard != nil {
 		writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "guardrails requires JSON transcription input"))
 		return
+	}
+	if isMultipart && target.Model != model {
+		body, contentType, err = rewriteMultipart(body, contentType, target.Model)
+		if err != nil {
+			writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "invalid multipart body"))
+			return
+		}
 	}
 	prompt := int64((len(body) + 3) / 4)
 	reservedInput := int64(len(body))
@@ -319,9 +362,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.Audit != nil {
 			s.Audit.Record(id, "inference", k.Owner, k.Tenant, target.ID(), status)
 		}
-		if status >= 400 && s.Metrics != nil {
-			s.Metrics.Errors.WithLabelValues(fmt.Sprint(status)).Inc()
-		}
+
 	}()
 	target, err = s.Activator.Ready(ctx, target)
 	if err != nil {
@@ -449,4 +490,62 @@ func upstreamRequest(ctx context.Context, t routing.Target, path, contentType st
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(b)))
 	}
 	return req, nil
+}
+
+// Unwrap preserves ResponseController streaming and flush support.
+type responseStatus struct {
+	http.ResponseWriter
+	status  int
+	written bool
+}
+
+func (w *responseStatus) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *responseStatus) WriteHeader(status int) {
+	if !w.written {
+		w.status = status
+		w.written = true
+		w.ResponseWriter.WriteHeader(status)
+	}
+}
+func (w *responseStatus) Write(b []byte) (int, error) {
+	if !w.written {
+		w.WriteHeader(200)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func rewriteMultipart(body []byte, contentType, model string) ([]byte, string, error) {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return nil, "", err
+	}
+	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	var out bytes.Buffer
+	writer := multipart.NewWriter(&out)
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		dst, err := writer.CreatePart(part.Header)
+		if err != nil {
+			return nil, "", err
+		}
+		if part.FormName() == "model" {
+			_, err = io.WriteString(dst, model)
+		} else {
+			_, err = io.Copy(dst, part)
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		part.Close()
+	}
+	if err = writer.Close(); err != nil {
+		return nil, "", err
+	}
+	return out.Bytes(), writer.FormDataContentType(), nil
 }

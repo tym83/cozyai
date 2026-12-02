@@ -111,10 +111,9 @@ state seeds from usage totals and UsagePolicy status. Unflushed journals and a
 loss of Valkey state enlarge the uncertainty; do not claim a hard monetary
 overspend bound across that failure. Budgeted requests are refused if their
 price or durable seed cannot be read. The default RateCard series is used;
-historical totals are seeded with its current token prices, conservatively
-without batch discounts. Historical repricing requires the meter's canonical
-ledger projection before this can serve as a strict financial authorization
-boundary.
+key budget history is priced with the immutable card effective at each request
+start, including cached input and batch discounts. Missing historical prices
+fail closed. Tenant budget state comes from the meter-owned UsagePolicy status.
 
 ## Usage, audit and guardrails
 
@@ -136,8 +135,9 @@ append fails; monitor disk capacity and preserve the journal.
 
 `emptyDir` survives container restarts, not pod deletion. Set
 `gateway.spool.existingClaim` to an RWX PVC for persistent per-pod directories.
-Retain old pod directories and replay them before removal; do not mount the same
-journal file into two processes. Postgres outages retain events locally. This
+Old pod directories are discovered and replayed at startup and every 30 seconds;
+exclusive file locks skip journals still owned by live replicas. Do not mount the
+same journal file into two processes. Postgres outages retain events locally. This
 implementation does not mirror each event simultaneously to emptyDir and a
 second PVC.
 
@@ -163,7 +163,8 @@ The configured serverless worker executes customer input in its workload
 cluster. No worker runs in the gateway pod.
 
 The envelope includes `kind`, `batch_id`, `tenant`, `input_file_id`, `endpoint`
-and key attribution. A compatible worker must resolve that persisted input,
+and key attribution. `input` contains either `jsonl` (at most 512 KiB) or an
+object-store `ref`, and its `sha256`. A compatible worker must read that input,
 revalidate authorization/policy at execution time, account discounted token
 usage, and return `{output: "<JSONL>", errors: "<JSONL>"}`. Gateway publishes
 result files and terminal status, and forwards cancellation to the queue.
