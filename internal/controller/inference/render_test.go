@@ -1,0 +1,90 @@
+package inference
+
+import (
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"strings"
+	"testing"
+)
+
+func TestRevisionRendering(t *testing.T) {
+	pin := "@sha256:" + strings.Repeat("a", 64)
+	opts := core.Options{Images: core.Images{Downloader: "download" + pin, VLLMGPU: "gpu" + pin, VLLMCPU: "cpu" + pin, Triton: "triton" + pin}, ModelBucketSecret: "bucket", ControllerNamespace: "cozy-ai"}
+	for _, tc := range []struct {
+		name    string
+		backend api.InferenceBackend
+		gpu     bool
+		image   string
+	}{{"cpu", api.BackendVLLM, false, "cpu"}, {"gpu", api.BackendVLLM, true, "gpu"}, {"triton", api.BackendTriton, false, "triton"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "endpoint", Namespace: "tenant-a", UID: types.UID("abc")}, Spec: api.InferenceEndpointSpec{Backend: tc.backend}}
+			if tc.gpu {
+				e.Spec.GPU = &api.GPURequest{Class: "gpu", Count: 1}
+			}
+			a := Artifact{Digest: "sha256:" + strings.Repeat("b", 64), Format: "safetensors"}
+			d, svc, err := RenderRevision(e, "blue", "tenant-a", a, nil, core.Compute{}, 0, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if *d.Spec.Replicas != 0 || d.Spec.Template.Spec.Containers[0].Image != tc.image+pin {
+				t.Fatal("wrong runtime or replica count")
+			}
+			if *d.Spec.Template.Spec.AutomountServiceAccountToken {
+				t.Fatal("API token mounted")
+			}
+			if len(d.Spec.Template.Spec.InitContainers) != 1 || d.Spec.Template.Spec.InitContainers[0].Args[0] != "sync" {
+				t.Fatal("verification init missing")
+			}
+			if len(d.Spec.Template.Spec.Containers[0].EnvFrom) != 0 {
+				t.Fatal("bucket credentials leaked into engine")
+			}
+			if svc.Spec.Selector["ai.aenix.io/revision-id"] != d.Name {
+				t.Fatal("selector mismatch")
+			}
+			other, _, err := RenderRevision(e, "green", "tenant-a", a, nil, core.Compute{}, 1, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Name == other.Name {
+				t.Fatal("revisions collide")
+			}
+			policy := NetworkPolicy(e, "tenant-a", opts)
+			if len(policy.Spec.Egress) != 0 || len(policy.Spec.PolicyTypes) != 2 {
+				t.Fatal("policy is not deny by default")
+			}
+			peer := policy.Spec.Ingress[0].From[0]
+			if peer.NamespaceSelector == nil || peer.PodSelector == nil {
+				t.Fatal("gateway peer is not constrained")
+			}
+		})
+	}
+}
+
+func TestLoRAAndRemoteCode(t *testing.T) {
+	pin := "image@sha256:" + strings.Repeat("a", 64)
+	opts := core.Options{Images: core.Images{Downloader: pin, VLLMCPU: pin}}
+	e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{UID: "abc"}}
+	a := Artifact{Digest: "sha256:" + strings.Repeat("b", 64), Format: "safetensors"}
+	d, _, err := RenderRevision(e, "r", "tenant", a, []Adapter{{Name: "adapter", Artifact: a}}, core.Compute{}, 1, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(d.Spec.Template.Spec.Containers[0].Args, " ")
+	if !strings.Contains(args, "adapter=/models/adapter-0") || strings.Contains(args, "--trust-remote-code") {
+		t.Fatal(args)
+	}
+	a.TrustRemoteCode = true
+	d, _, err = RenderRevision(e, "r", "tenant", a, nil, core.Compute{}, 1, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(d.Spec.Template.Spec.Containers[0].Args, " "), "--trust-remote-code") {
+		t.Fatal("approved remote code missing")
+	}
+	e.Spec.Backend = api.BackendKServe
+	if _, _, err = RenderRevision(e, "r", "tenant", a, nil, core.Compute{}, 1, opts); err == nil {
+		t.Fatal("uninstalled backend accepted")
+	}
+}
