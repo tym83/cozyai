@@ -64,37 +64,44 @@ data:
     {{ $realm | toJson }}
 ---
 apiVersion: batch/v1
-kind: Job
+kind: CronJob
 metadata:
-  name: cozyai-keycloak-config-{{ .Values.identity.keycloak | toJson | sha256sum | trunc 10 }}
+  name: cozyai-keycloak-config
 spec:
-  backoffLimit: 3
-  activeDeadlineSeconds: 300
-  template:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
     spec:
-      restartPolicy: Never
-      automountServiceAccountToken: false
-      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
-      containers:
-        - name: configure
-          image: {{ $kc.configImage | quote }}
-          env:
-            - {name: KEYCLOAK_URL, value: {{ $kc.url | quote }}}
-            - {name: KEYCLOAK_LOGINREALM, value: master}
-            - {name: KEYCLOAK_GRANTTYPE, value: client_credentials}
-            - {name: IMPORT_FILES_LOCATIONS, value: /config/realm.json}
-            - {name: IMPORT_VARSUBSTITUTION_ENABLED, value: "true"}
-            - {name: IMPORT_MANAGED_USER, value: "no-delete"}
-            - {name: IMPORT_MANAGED_GROUP, value: "no-delete"}
-          envFrom:
-            - secretRef: {name: {{ $kc.credentialsSecret }}}
-          resources:
-            requests: {cpu: 100m, memory: 256Mi}
-            limits: {cpu: "1", memory: 1Gi}
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-          volumeMounts:
-            - {name: config, mountPath: /config, readOnly: true}
-      volumes:
-        - name: config
-          configMap: {name: cozyai-keycloak-realm}
+        backoffLimit: 3
+        activeDeadlineSeconds: 300
+        template:
+          spec:
+            restartPolicy: Never
+            automountServiceAccountToken: false
+            securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+            containers:
+              - name: configure
+                image: {{ $kc.configImage | quote }}
+                env:
+                  - {name: KEYCLOAK_URL, value: {{ $kc.url | quote }}}
+                  - {name: KEYCLOAK_LOGINREALM, value: master}
+                  - {name: KEYCLOAK_GRANTTYPE, value: client_credentials}
+                  - {name: IMPORT_FILES_LOCATIONS, value: /config/realm.json}
+                  - {name: IMPORT_VARSUBSTITUTION_ENABLED, value: "true"}
+                  - {name: IMPORT_CACHE_ENABLED, value: "false"}
+                  - {name: IMPORT_MANAGED_USER, value: "no-delete"}
+                  - {name: IMPORT_MANAGED_GROUP, value: "no-delete"}
+                envFrom:
+                  - secretRef: {name: {{ $kc.credentialsSecret }}}
+                resources:
+                  requests: {cpu: 100m, memory: 256Mi}
+                  limits: {cpu: "1", memory: 1Gi}
+                securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+                volumeMounts:
+                  - {name: config, mountPath: /config, readOnly: true}
+            volumes:
+              - name: config
+                configMap: {name: cozyai-keycloak-realm}
 {{- end }}

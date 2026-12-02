@@ -48,7 +48,8 @@ HTTP ingress отключается, а L4 passthrough направляет TLS 
 
 Secret конфигуратора содержит `KEYCLOAK_CLIENTID`, `KEYCLOAK_CLIENTSECRET`,
 `SCIM_CLIENT_SECRET` и секреты провайдеров. Пароли не помещаются в Helm values.
-Конфигуратор сохраняет provisioned пользователей и группы. Realm и политика
+Конфигуратор сохраняет provisioned пользователей и группы; CronJob запускается
+каждые пять минут и применяет изменения credentials и политики. Realm и политика
 декларируются объектами Kubernetes; каталог пользователей хранится в Keycloak,
 а не в runtime-БД платформы.
 

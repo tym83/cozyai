@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -94,12 +95,15 @@ func (h *Handler) hook(ctx context.Context, e event) (ack, error) {
 }
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	deny := func(code int) { http.Error(w, http.StatusText(code), code) }
+	deny := func(code int) {
+		slog.Warn("breakglass denied", "status", code)
+		http.Error(w, http.StatusText(code), code)
+	}
 	if r.Method != http.MethodPost {
 		deny(405)
 		return
 	}
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
 		deny(401)
 		return
 	}

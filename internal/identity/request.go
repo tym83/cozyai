@@ -18,9 +18,9 @@ import (
 	"github.com/tym83/cozyai/internal/store"
 )
 
-// Config is projected from a Kubernetes ConfigMap. Credentials are mounted Secrets.
 var tenantName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// Config is projected from a Kubernetes ConfigMap. Credentials are mounted Secrets.
 type Config struct {
 	Issuers      []OIDCConfig            `json:"issuers"`
 	SPIFFE       map[string][]Membership `json:"spiffe"`
@@ -142,7 +142,7 @@ func (a *Requests) Authenticate(r *http.Request) (User, error) {
 		}
 		return a.Tokens.Authenticate(r.Context(), token)
 	}
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
 		return User{}, ErrNotRecognised
 	}
 	leaf := r.TLS.VerifiedChains[0][0]

@@ -4,7 +4,7 @@ The opt-in `identity` Helm values configure shared authentication for gateway an
 serverless. Keycloak 26.8.1 supplies supported SCIM 2.0 (Apache-2.0); the pinned
 keycloak-config-cli 6.6.0 reconciles the realm. This avoids a proprietary SCIM
 extension. Keycloak itself, its highly available database, HTTPS hostname and
-backup are prerequisites operated by the bank. The configuration Job uses a
+backup are prerequisites operated by the bank. The configuration CronJob uses a
 confidential administrative service account; do not put its secret in values.
 
 ## Corporate tokens and workload certificates
@@ -128,8 +128,9 @@ administration realm and PAM administration.
 SCIM endpoint: `https://<keycloak>/realms/<realm>/scim/v2`. Use the confidential
 `cozyai-scim` client with client-credentials OAuth; its audience is this exact URL.
 The client has `manage-users`, not realm administration; do not grant additional
-admin roles. Keycloak protects administrative resources. The configuration Job
-preserves provisioned users/groups across reconciliation. Bootstrap configuration
+admin roles. Keycloak protects administrative resources. The configuration CronJob
+preserves provisioned users/groups across reconciliation. It runs every five minutes,
+so credential rotation and configuration drift are reconciled without a Helm upgrade. Bootstrap configuration
 and membership policy are Kubernetes objects; provisioned directory identities
 remain in Keycloak's directory, never in the platform runtime database.
 
