@@ -56,6 +56,7 @@ func Releases(c Config, source workload.Source, cluster string) []*unstructured.
 			}
 			controller["managedJobsNamespaceSelector"] = map[string]any{"matchLabels": map[string]any{api.LabelManaged: "true"}}
 			controller["manageJobsWithoutQueueName"] = false
+			controller["fairSharing"] = map[string]any{"preemptionStrategies": []any{"LessThanOrEqualToFinalShare", "LessThanInitialShare"}}
 			data, _ := yaml.Marshal(controller)
 			cfg["controllerManagerConfigYaml"] = string(data)
 		}

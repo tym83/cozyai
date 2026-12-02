@@ -11,7 +11,7 @@ data:
     {
       "tenant": "tenant-aicust1",
       "meterURL": "https://ai.workshop.aenix.io/internal/meter/v1/intervals",
-      "meterCredentialsSecret": "cozyai-meter-credentials",
+      "meterCredentialsSecret": "cozyai-meter",
       "budgets": [
         {
           "class": "h100",
@@ -53,12 +53,12 @@ data:
         },
         "meter-agent": {
           "url": "https://github.com/tym83/cozyai",
-          "revision": "0a2a646956e5e0abd3e23318d7b8f9a7f4f5291a",
+          "revision": "fed66d0eaf3f6b2c19ec54b2e2d963655c3d641d",
           "path": "charts/cozyai-meter-agent",
           "version": "0.1.0",
           "values": {
             "image": {
-              "tag": "REPLACE_WITH_PUBLISHED_METER_AGENT_TAG"
+              "tag": "sha-fed66d0eaf3f6b2c19ec54b2e2d963655c3d641d"
             }
           }
         },

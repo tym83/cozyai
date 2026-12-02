@@ -125,7 +125,8 @@ trusted identities are configured. The CLI is read-only and needs no exemption.
 
 Fake-client tests cover remote placement, repeated reconciliation, credential
 persistence/HMAC, budget removal and revocation; rendering tests cover Kueue scope,
-quota consistency, borrowing and source references. HTTP tests exercise export
+quota consistency, borrowing and source references. Rendered Kueue objects also
+pass the pinned upstream OpenAPI/CEL schemas without unknown-field pruning. HTTP tests exercise export
 through client-go discovery and both GitOps guard interfaces. Real Flux installs,
 Kueue scheduling/preemption, Spegel/containerd integration and sandbox execution
 require cluster CI; no cluster workload is launched by these unit tests.
