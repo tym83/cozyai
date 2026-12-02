@@ -18,6 +18,7 @@ PY
 "${K[@]}" apply --validate=false -f "$DIR/platform/health.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/billing.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/fixtures.yaml"
+"${K[@]}" apply --validate=false -f "$DIR/platform/customer-workload.yaml"
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
 "${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
