@@ -13,3 +13,9 @@ if helm template agents "$chart" -n cozy-ai -f "$values" --set-json 'gateway.age
   echo 'empty Secret allowlist would grant all Secret names' >&2
   exit 1
 fi
+
+# The shared controller must receive the mirrored, digest-pinned runner.
+rendered=$(helm template agents "$chart" -n cozy-ai -f "$values" \
+  --set images.redteam.repository=registry.bank/cozyai-redteam \
+  --set images.redteam.digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+[[ "$rendered" == *'--redteam-image=registry.bank/cozyai-redteam@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* ]]

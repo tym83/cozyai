@@ -134,6 +134,9 @@ absolute ceiling. Its `Healthy` condition reports the last result, and failures
 do not stop future runs. Monitor mode does not create rollback requests.
 The organization tenant may be its base namespace, nonprod or prod. the leader-elected
 AISystem reconciler runs Jobs through the workload resolver, never on management.
+Set `images.redteam.digest` in Helm to the published runner digest; the chart
+passes the resolved (including mirror) image through `--redteam-image`.
+
 Safety suites with `suite.engine: garak | pyrit` select `--redteam-image`, which
 must be pinned by digest. Other suites keep `--evaluation-image`. The chart's
 `cozyai-images` ConfigMap includes `redteam` for disconnected mirrors.
