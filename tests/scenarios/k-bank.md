@@ -349,3 +349,11 @@ exported within 60 seconds. The `mrm-collector-evidence` artifact contains actua
 Collector output and measured delivery time. This synthetic transport probe is
 separate from per-component and bank vendor acceptance above; it does not claim
 that a Splunk, Datadog or Dynatrace account received data.
+
+`TestBankControlsAPI` in `tests/e2e` joins real Kubernetes persistence with the
+inventory and monitoring reconcilers and the promotion consumer. It verifies
+pending/stale/expired/wrong-digest rejection, approval, the three exact threshold
+boundaries and breaches, 301-second expiry, discovered relationships, four RMF
+functions and a resolved RBAC grant. Scores are explicit fixtures; this does not
+claim a model inference run. CI provides envtest binaries; missing binaries skip
+this integration test locally and do not replace the live installation driver.

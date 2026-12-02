@@ -151,3 +151,10 @@ notification and SOX approval enforcement remain identity/AEP responsibilities.
 
 See [observability.md](observability.md) for K10 and [K scenarios](../tests/scenarios/k-bank.md)
 for thresholds, CPU tests and the read-only live acceptance driver.
+
+`TestBankControlsAPI` (`go test ./tests/e2e` with `KUBEBUILDER_ASSETS`) checks the
+persisted validation condition and promotion consumer, monitoring boundaries and
+expiry, discovered model relationships, RMF mapping and access grants against a
+real Kubernetes API. It uses fixture evaluation scores and runs in MRM CI; local
+runs without API binaries explicitly skip it. Actual inference and bank account
+acceptance remain the responsibility of the installation scenario above.
