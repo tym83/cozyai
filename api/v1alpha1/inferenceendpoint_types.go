@@ -171,7 +171,11 @@ const (
 
 // RevisionStatus is the resolved state of one revision.
 type RevisionStatus struct {
-	Name string `json:"name"`
+	// ServiceURL is the address of this revision reachable by the gateway.
+	// Required for endpoints with multiple revisions, including mirrors.
+	// +optional
+	ServiceURL string `json:"serviceURL,omitempty"`
+	Name       string `json:"name"`
 	// +optional
 	Digest string `json:"digest,omitempty"`
 	// +optional

@@ -1,4 +1,4 @@
-package gwtest
+package storetest
 
 import (
 	"context"

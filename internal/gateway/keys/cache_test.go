@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tym83/cozyai/internal/gateway/gwtest"
 	"github.com/tym83/cozyai/internal/store"
+	gwtest "github.com/tym83/cozyai/internal/store/storetest"
 )
 
 func testRing(t *testing.T) *Keyring {

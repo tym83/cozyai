@@ -415,6 +415,11 @@ spec:
                     replicas:
                       format: int32
                       type: integer
+                    serviceURL:
+                      description: |-
+                        ServiceURL is the address of this revision reachable by the gateway.
+                        Required for endpoints with multiple revisions, including mirrors.
+                      type: string
                     weight:
                       format: int32
                       type: integer

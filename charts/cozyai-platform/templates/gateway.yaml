@@ -1,0 +1,191 @@
+{{- if .Values.components.gateway.enabled }}
+{{- if lt (int .Values.gateway.replicas) 2 }}{{ fail "gateway.replicas must be at least 2" }}{{ end }}
+{{- if lt (int .Values.gateway.terminationGracePeriodSeconds) (add (int .Values.gateway.streamSeconds) 15) }}{{ fail "gateway termination grace must exceed stream duration by at least 15 seconds" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-gateway
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 4 }}
+data:
+  config.json: |
+    {{- $cfg := deepCopy .Values.gateway.config }}
+    {{- $_ := set $cfg "namespace" .Release.Namespace }}
+    {{- $_ := set $cfg "replicas" .Values.gateway.replicas }}
+    {{- $_ := set $cfg "streamSeconds" .Values.gateway.streamSeconds }}
+    {{- $_ := set $cfg "shutdownSeconds" (sub (int .Values.gateway.terminationGracePeriodSeconds) 10) }}
+    {{ $cfg | toJson }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-gateway
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ .Values.gateway.config | toJson | sha256sum }}
+      labels:
+        {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 8 }}
+    spec:
+      serviceAccountName: cozyai-gateway
+      terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+      containers:
+        - name: gateway
+          image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.gateway) | quote }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: health, containerPort: 8081}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: {fieldPath: metadata.name}
+          envFrom:
+            - secretRef: {name: {{ .Values.gateway.credentialsSecret }}}
+          lifecycle:
+            preStop:
+              httpGet: {path: /drain, port: health}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+          startupProbe:
+            httpGet: {path: /healthz, port: health}
+            failureThreshold: 60
+            periodSeconds: 5
+          resources: {{ .Values.gateway.resources | toJson }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/gateway/config, readOnly: true}
+            - {name: credentials, mountPath: /etc/gateway/credentials, readOnly: true}
+            - {name: pepper, mountPath: /etc/gateway/pepper, readOnly: true}
+            - {name: spool, mountPath: /var/lib/gateway}
+            - {name: tmp, mountPath: /tmp}
+          args: ["--config=/etc/gateway/config/config.json"]
+      volumes:
+        - name: config
+          configMap: {name: cozyai-gateway}
+        - name: credentials
+          secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
+        - name: pepper
+          secret: {secretName: {{ .Values.gateway.pepperSecret }}, defaultMode: 288}
+        - name: spool
+          {{- if .Values.gateway.spool.existingClaim }}
+          persistentVolumeClaim: {claimName: {{ .Values.gateway.spool.existingClaim }}}
+          {{- else }}
+          emptyDir: {sizeLimit: {{ .Values.gateway.spool.sizeLimit }}}
+          {{- end }}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-gateway
+  labels: {app.kubernetes.io/name: cozyai-gateway}
+spec:
+  selector: {app.kubernetes.io/name: cozyai-gateway}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: health, port: 8081, targetPort: health}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cozyai-gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cozyai-gateway
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {{ .Values.gateway.networkPolicy.ingressNamespaceSelector | toJson }}
+      ports: [{protocol: TCP, port: 8080}]
+    - from:
+        - namespaceSelector: {{ .Values.gateway.networkPolicy.monitoringNamespaceSelector | toJson }}
+      ports: [{protocol: TCP, port: 8081}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    {{- with .Values.gateway.networkPolicy.egress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- if .Values.gateway.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-gateway
+  annotations: {{ .Values.gateway.ingress.annotations | toJson }}
+spec:
+  ingressClassName: {{ .Values.gateway.ingress.className }}
+  tls:
+    - hosts: [{{ printf "ai.%s" .Values.gateway.ingress.domain | quote }}]
+      secretName: {{ .Values.gateway.ingress.tlsSecret }}
+  rules:
+    - host: {{ printf "ai.%s" .Values.gateway.ingress.domain | quote }}
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service: {name: cozyai-gateway, port: {number: 8080}}
+          - path: /admin/v1/keys
+            pathType: Prefix
+            backend:
+              service: {name: cozyai-gateway, port: {number: 8080}}
+          - path: /v2
+            pathType: Prefix
+            backend:
+              service: {name: {{ .Values.gateway.ingress.serverlessService }}, port: {number: 8080}}
+          - path: /internal/meter/v1/intervals
+            pathType: Exact
+            backend:
+              service: {name: {{ .Values.gateway.ingress.meterService }}, port: {number: 8090}}
+{{- end }}
+{{- if .Values.gateway.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: cozyai-gateway
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+  endpoints:
+    - port: health
+      path: /metrics
+{{- end }}
+{{- end }}

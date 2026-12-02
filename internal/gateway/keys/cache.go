@@ -194,14 +194,13 @@ func (c *Cache) Run(ctx context.Context) {
 				c.o.Logger.Warn("key resync failed", "err", err)
 			}
 		case <-poll.C:
-			c.mu.RLock()
-			l := c.listening
-			c.mu.RUnlock()
-			if !l {
-				if err := c.poll(ctx); err != nil {
-					c.o.Logger.Debug("key poll failed", "err", err)
-				}
+			// Poll even while LISTEN appears connected: a half-open socket must
+			// not suppress the revocation fallback.
+			pctx, cancel := context.WithTimeout(ctx, c.o.Poll)
+			if err := c.poll(pctx); err != nil {
+				c.o.Logger.Debug("key poll failed", "err", err)
 			}
+			cancel()
 		}
 	}
 }

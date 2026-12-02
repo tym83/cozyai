@@ -140,6 +140,9 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDC, error) {
 	if re.SubexpIndex("tenant") < 0 || re.SubexpIndex("role") < 0 {
 		return nil, errors.New("group pattern needs named groups tenant and role")
 	}
+	if cfg.ClientID == "" {
+		return nil, errors.New("OIDC audience is required")
+	}
 	v := cfg.Verifier
 	if v == nil {
 		p, err := oidc.NewProvider(ctx, cfg.IssuerURL)
@@ -166,6 +169,9 @@ func (o *OIDC) Authenticate(ctx context.Context, raw string) (User, error) {
 	var claims map[string]any
 	if err := tok.Claims(&claims); err != nil {
 		return User{}, err
+	}
+	if tok.Subject == "" {
+		return User{}, errors.New("OIDC subject is required")
 	}
 	u := User{Subject: tok.Subject}
 	name, _ := claims["preferred_username"].(string)

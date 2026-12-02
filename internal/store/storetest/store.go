@@ -1,6 +1,6 @@
 // Package gwtest provides in-memory fakes of the store repositories the
 // gateway uses, for tests and for running the gateway without Postgres.
-package gwtest
+package storetest
 
 import (
 	"bytes"
@@ -96,7 +96,7 @@ func (s *APIKeys) UpsertGitOps(_ context.Context, k store.APIKey) error {
 			if len(k.HMAC) == 0 {
 				k.HMAC, k.HMACKeyID, k.Prefix = o.HMAC, o.HMACKeyID, o.Prefix
 			}
-			k.RevokedAt = o.RevokedAt
+			k.RevokedAt = nil
 			k.UpdatedAt = now
 			k.Source = store.KeySourceGitOps
 			s.keys[id] = k

@@ -96,3 +96,59 @@ meter:
     # cert-manager Issuer in the release namespace, or ClusterIssuer.
     issuerName: cozyai-ca
     issuerKind: Issuer
+# Gateway settings are rendered into a ConfigMap; credentials remain Secret refs.
+gateway:
+  replicas: 2
+  terminationGracePeriodSeconds: 630
+  streamSeconds: 600
+  credentialsSecret: cozyai-gateway-credentials
+  pepperSecret: cozyai-key-pepper
+  spool:
+    sizeLimit: 8Gi
+    # Optional RWX PVC; each pod writes its own directory.
+    existingClaim: ""
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  config:
+    providerTenant: tenant-aiprov
+    RPM: 600
+    TPM: 1000000
+    Concurrency: 100
+    external: []
+    regions: []
+    oidcIssuer: ""
+    oidcAudience: ""
+    usernamePrefix: ""
+    groupsPrefix: ""
+    guardrailsURL: ""
+    guardrailsFailOpen: false
+    s3Endpoint: ""
+    s3Bucket: ""
+    batchQueue: ""
+    maxKeyHours: 2160
+    bodyLimits: {}
+  ingress:
+    enabled: true
+    domain: workshop.aenix.io
+    className: tenant-root
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/proxy-buffering: "off"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "630"
+      nginx.ingress.kubernetes.io/proxy-body-size: 64m
+    tlsSecret: cozyai-gateway-tls
+    meterService: cozyai-meter
+    serverlessService: cozyai-serverless
+  serviceMonitor:
+    enabled: false
+  networkPolicy:
+    # Explicit CIDRs for the Kubernetes API, database, Valkey, workload ingress,
+    # S3, JWKS and allowed external providers. Empty means deny outbound TCP.
+    egress: []
+    ingressNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: tenant-root
+    monitoringNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: cozy-monitoring
