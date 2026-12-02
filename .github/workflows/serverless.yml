@@ -1,0 +1,49 @@
+name: serverless-sdk
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runpod: [latest, '2.3.0', '2.2.1']
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -U postgres'
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install real SDK
+        env:
+          RUNPOD_VERSION: ${{ matrix.runpod }}
+        run: |
+          if [ "$RUNPOD_VERSION" = latest ]; then pip install runpod; else pip install "runpod==$RUNPOD_VERSION"; fi
+          pip install 'psycopg[binary]'
+          pip show runpod
+      - run: go test -race -count=1 ./internal/store ./internal/serverless ./internal/controller/serverless
+      - run: go build -o bin/serverless ./cmd/serverless
+      - run: python tests/serverless/check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: serverless-${{ matrix.runpod }}
+          path: '*.log'

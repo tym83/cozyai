@@ -59,3 +59,18 @@ components:
     enabled: true
   sandboxApi:
     enabled: true
+
+# Management API replicas, not customer worker replicas. The controller alone
+# creates/deletes individual customer worker pods in resolved workload clusters.
+serverless:
+  replicas: 2
+  secretName: cozyai-serverless
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: '1', memory: 512Mi}
+  ingress:
+    enabled: false
+    host: ai.workshop.aenix.io
+    className: tenant-root
+    clusterIssuer: letsencrypt-prod
+    tlsSecretName: ai-serverless-tls

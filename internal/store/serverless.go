@@ -33,6 +33,7 @@ func (s JobState) Terminal() bool {
 type Job struct {
 	EndpointID       string
 	ID               string // UUID
+	LeaseToken       string // Opaque per-attempt SDK job id; fences late results.
 	Tenant           string
 	State            JobState
 	Input            []byte // inline JSON, up to InlineLimit
@@ -90,6 +91,7 @@ type ServerlessEndpoint struct {
 
 // JobResult is what a worker reports for a job it holds.
 type JobResult struct {
+	LeaseToken string
 	// State is JobCompleted or JobFailed.
 	State     JobState
 	Output    []byte
@@ -181,11 +183,12 @@ type Jobs interface {
 	Complete(ctx context.Context, endpointID, jobID, workerID string, r JobResult) error
 	// AppendStream stores a partial output of a leased job and extends the
 	// lease; ErrLeaseLost if the worker no longer holds it.
-	AppendStream(ctx context.Context, endpointID, jobID, workerID string, data []byte, leaseFor time.Duration) (seq int, err error)
+	AppendStream(ctx context.Context, endpointID, jobID, workerID string, data []byte, leaseFor time.Duration, leaseToken string) (seq int, err error)
 	// ReadStream returns up to limit chunks that no earlier ReadStream
 	// returned, and the job state read before them.
 	ReadStream(ctx context.Context, endpointID, jobID string, limit int) ([]StreamChunk, Job, error)
 	Get(ctx context.Context, endpointID, jobID string) (Job, error)
+	GetByLease(ctx context.Context, endpointID, workerID, leaseToken string) (Job, error)
 	// Cancel ends a queued or running job as CANCELLED and returns it; a job
 	// already in a terminal state is returned unchanged.
 	Cancel(ctx context.Context, endpointID, jobID string) (Job, error)

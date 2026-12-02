@@ -1,0 +1,127 @@
+{{- if .Values.components.serverless.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-serverless
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "serverless") | nindent 4 }}
+spec:
+  replicas: {{ .Values.serverless.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cozyai-serverless
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cozyai-serverless
+    spec:
+      serviceAccountName: cozyai-serverless
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: serverless
+          image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.serverless) | quote }}
+          args: ["--namespace={{ .Release.Namespace }}"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.serverless.secretName }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: internal, containerPort: 8090}
+            - {name: health, containerPort: 8081}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+          resources:
+            {{- toYaml .Values.serverless.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-serverless
+spec:
+  selector:
+    app.kubernetes.io/name: cozyai-serverless
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: internal, port: 8090, targetPort: internal}
+    - {name: health, port: 8081, targetPort: health}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:serverless-tokenreview
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cozyai:serverless-tokenreview
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cozyai:serverless-tokenreview
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-serverless
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cozyai-serverless
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cozyai-serverless
+  policyTypes: [Ingress]
+  ingress:
+    # Public API and workers authenticate every call. Only this port is exposed
+    # through ingress; TokenReview protects the separate controller port.
+    - ports: [{port: 8080}]
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cozyai-controller
+      ports: [{port: 8090}]
+    - from:
+        - podSelector: {}
+      ports: [{port: 8081}]
+{{- if .Values.serverless.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-serverless
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.serverless.ingress.clusterIssuer | quote }}
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+spec:
+  ingressClassName: {{ .Values.serverless.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.serverless.ingress.host | quote }}]
+      secretName: {{ .Values.serverless.ingress.tlsSecretName }}
+  rules:
+    - host: {{ .Values.serverless.ingress.host | quote }}
+      http:
+        paths:
+          - path: /v2/
+            pathType: Prefix
+            backend:
+              service:
+                name: cozyai-serverless
+                port: {name: http}
+{{- end }}
+{{- end }}

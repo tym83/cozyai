@@ -36,7 +36,7 @@ const jobColumns = `endpoint_id, id::text, tenant, state, input, coalesce(input_
 	(extract(epoch from execution_timeout) * 1000000)::bigint,
 	(extract(epoch from ttl) * 1000000)::bigint,
 	queue_deadline, low_priority, coalesce(webhook_url, ''),
-	created_at, started_at, completed_at, expires_at`
+	created_at, started_at, completed_at, expires_at, coalesce(lease_token::text, '')`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
@@ -46,7 +46,7 @@ func scanJob(row pgx.Row) (Job, error) {
 		&j.Output, &j.OutputRef, &j.Error, &j.Attempts, &j.MaxAttempts, &j.Retries,
 		&j.WorkerID, &j.LeaseUntil, &j.CancelRequested, &execUS, &ttlUS,
 		&j.QueueDeadline, &j.LowPriority, &j.WebhookURL,
-		&j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.ExpiresAt)
+		&j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.ExpiresAt, &j.LeaseToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
@@ -195,6 +195,13 @@ func (s *PGJobs) Enqueue(ctx context.Context, j Job, tenantOpenLimit int) error 
 		return fmt.Errorf("job id %q is not a UUID", j.ID)
 	}
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var suspended string
+		if err := tx.QueryRow(ctx, `SELECT suspended FROM serverless_endpoints WHERE endpoint_id=$1 AND tenant=$2 FOR SHARE`, j.EndpointID, j.Tenant).Scan(&suspended); err != nil {
+			return err
+		}
+		if suspended != "" {
+			return ErrConflict
+		}
 		if tenantOpenLimit > 0 {
 			// Serialise the count and the insert per tenant, so concurrent
 			// /run calls cannot overshoot the limit.
@@ -267,7 +274,7 @@ func (s *PGJobs) Lease(ctx context.Context, endpointID, workerID string, n int, 
 		}
 		rows, err := tx.Query(ctx, `
 UPDATE serverless_jobs j SET state = 'IN_PROGRESS', worker_id = $2, attempts = j.attempts + 1,
-	lease_until = now() + $4 `+usInterval+`, started_at = now(), cancel_requested = false
+	lease_token = gen_random_uuid(), lease_until = now() + $4 `+usInterval+`, started_at = now(), cancel_requested = false
 FROM (SELECT id FROM serverless_jobs
 	WHERE endpoint_id = $1 AND state = 'IN_QUEUE' AND (queue_deadline IS NULL OR queue_deadline > now())
 	ORDER BY low_priority, created_at LIMIT $3 FOR UPDATE SKIP LOCKED) q
@@ -298,7 +305,7 @@ func prefixed(p, cols string) string {
 		"(worker_id", "("+p+"worker_id", "lease_until", p+"lease_until", "cancel_requested", p+"cancel_requested",
 		"(execution_timeout", "("+p+"execution_timeout", "(ttl", "("+p+"ttl",
 		"queue_deadline", p+"queue_deadline", "low_priority", p+"low_priority", "(webhook_url", "("+p+"webhook_url",
-		"created_at", p+"created_at", "started_at", p+"started_at", "completed_at", p+"completed_at", "expires_at", p+"expires_at",
+		"created_at", p+"created_at", "started_at", p+"started_at", "completed_at", p+"completed_at", "expires_at", p+"expires_at", "lease_token", p+"lease_token",
 	)
 	return r.Replace(cols)
 }
@@ -327,8 +334,8 @@ ON CONFLICT (endpoint_id, worker_id) DO UPDATE SET last_seen = now(),
 		}
 		rows, err := tx.Query(ctx, `
 UPDATE serverless_jobs SET lease_until = greatest(lease_until, now() + $4 `+usInterval+`)
-WHERE endpoint_id = $1 AND id = ANY($3::uuid[]) AND state = 'IN_PROGRESS' AND worker_id = $2 AND lease_until > now() AND started_at + execution_timeout > now()
-RETURNING id::text`, endpointID, workerID, valid, us(leaseFor))
+WHERE endpoint_id = $1 AND lease_token = ANY($3::uuid[]) AND state = 'IN_PROGRESS' AND worker_id = $2 AND lease_until > now() AND started_at + execution_timeout > now() AND (queue_deadline IS NULL OR queue_deadline>now())
+RETURNING lease_token::text`, endpointID, workerID, valid, us(leaseFor))
 		if err != nil {
 			return err
 		}
@@ -351,7 +358,7 @@ func (s *PGJobs) StopSignals(ctx context.Context, endpointID, workerID string) (
 	rows, err := s.pool.Query(ctx, `
 UPDATE serverless_jobs SET stop_sent_at = now()
 WHERE endpoint_id = $1 AND worker_id = $2 AND stop_sent_at IS NULL AND state IN ('CANCELLED', 'TIMED_OUT')
-RETURNING id::text`, endpointID, workerID)
+RETURNING lease_token::text`, endpointID, workerID)
 	if err != nil {
 		return nil, err
 	}
@@ -389,29 +396,29 @@ UPDATE serverless_jobs SET state = $4, `+terminalSet+`,
 			 WHERE endpoint_id = $1 AND job_id = $2::uuid)
 		ELSE $5::jsonb END,
 	output_ref = nullif($6, ''), error = nullif($8, '')
-WHERE endpoint_id = $1 AND id = $2::uuid AND state = 'IN_PROGRESS' AND worker_id = $3 AND lease_until > now() AND started_at + execution_timeout > now()`,
-			endpointID, jobID, workerID, string(r.State), output, r.OutputRef, r.AggregateStream, r.Error)
+WHERE endpoint_id = $1 AND id = $2::uuid AND state = 'IN_PROGRESS' AND worker_id = $3 AND lease_until > now() AND started_at + execution_timeout > now() AND (queue_deadline IS NULL OR queue_deadline>now()) AND ($9 = '' OR lease_token::text = $9)`,
+			endpointID, jobID, workerID, string(r.State), output, r.OutputRef, r.AggregateStream, r.Error, r.LeaseToken)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			// A repeated completion by the same worker is a no-op.
-			var state, worker string
-			err := tx.QueryRow(ctx, `SELECT state, coalesce(worker_id, '') FROM serverless_jobs
-WHERE endpoint_id = $1 AND id = $2::uuid`, endpointID, jobID).Scan(&state, &worker)
+			var state, worker, token string
+			err := tx.QueryRow(ctx, `SELECT state, coalesce(worker_id, ''), coalesce(lease_token::text, '') FROM serverless_jobs
+WHERE endpoint_id = $1 AND id = $2::uuid`, endpointID, jobID).Scan(&state, &worker, &token)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			if err != nil {
 				return err
 			}
-			if state == string(r.State) && worker == workerID {
+			if state == string(r.State) && worker == workerID && (r.LeaseToken == "" || token == r.LeaseToken) {
 				return nil
 			}
 			return ErrLeaseLost
 		}
 		if _, err := tx.Exec(ctx, `UPDATE serverless_workers SET last_busy = now(),
-	reported_jobs = array_remove(reported_jobs, $3)
+	reported_jobs = array_remove(reported_jobs, (SELECT lease_token::text FROM serverless_jobs WHERE endpoint_id=$1 AND id=$3::uuid))
 WHERE endpoint_id = $1 AND worker_id = $2`, endpointID, workerID, jobID); err != nil {
 			return err
 		}
@@ -420,7 +427,7 @@ WHERE endpoint_id = $1 AND worker_id = $2`, endpointID, workerID, jobID); err !=
 }
 
 // AppendStream implements Jobs.
-func (s *PGJobs) AppendStream(ctx context.Context, endpointID, jobID, workerID string, data []byte, leaseFor time.Duration) (int, error) {
+func (s *PGJobs) AppendStream(ctx context.Context, endpointID, jobID, workerID string, data []byte, leaseFor time.Duration, leaseToken string) (int, error) {
 	if !validJobID(jobID) {
 		return 0, ErrNotFound
 	}
@@ -429,8 +436,9 @@ func (s *PGJobs) AppendStream(ctx context.Context, endpointID, jobID, workerID s
 		err := tx.QueryRow(ctx, `
 UPDATE serverless_jobs SET stream_seq = stream_seq + 1,
 	lease_until = greatest(lease_until, now() + $4 `+usInterval+`)
-WHERE endpoint_id = $1 AND id = $2::uuid AND state = 'IN_PROGRESS' AND worker_id = $3 AND lease_until > now() AND started_at + execution_timeout > now()
-RETURNING stream_seq`, endpointID, jobID, workerID, us(leaseFor)).Scan(&seq)
+WHERE endpoint_id = $1 AND id = $2::uuid AND state = 'IN_PROGRESS' AND worker_id = $3 AND lease_until > now() AND started_at + execution_timeout > now() AND (queue_deadline IS NULL OR queue_deadline>now())
+AND ($5 = '' OR lease_token::text = $5)
+RETURNING stream_seq`, endpointID, jobID, workerID, us(leaseFor), leaseToken).Scan(&seq)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLeaseLost
 		}
@@ -489,7 +497,7 @@ func (s *PGJobs) Get(ctx context.Context, endpointID, jobID string) (Job, error)
 		return Job{}, ErrNotFound
 	}
 	return scanJob(s.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM serverless_jobs
-WHERE endpoint_id = $1 AND id = $2::uuid`, endpointID, jobID))
+WHERE endpoint_id = $1 AND id = $2::uuid AND (expires_at IS NULL OR expires_at>now()) AND (queue_deadline IS NULL OR queue_deadline>now())`, endpointID, jobID))
 }
 
 // Cancel implements Jobs.
@@ -531,6 +539,21 @@ func (s *PGJobs) Retry(ctx context.Context, endpointID, jobID string) (Job, erro
 	var job Job
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
+		var tenant string
+		var limit int
+		if err = tx.QueryRow(ctx, `SELECT tenant, CASE WHEN queue_limit=0 THEN 10000 ELSE queue_limit END FROM serverless_endpoints WHERE endpoint_id=$1 AND suspended='' FOR SHARE`, endpointID).Scan(&tenant, &limit); err != nil {
+			return ErrConflict
+		}
+		if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('cozyai-sls:' || $1, 0))", tenant); err != nil {
+			return err
+		}
+		var open int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM serverless_jobs WHERE tenant=$1 AND state IN ('IN_QUEUE','IN_PROGRESS')`, tenant).Scan(&open); err != nil {
+			return err
+		}
+		if open >= limit {
+			return ErrQueueFull
+		}
 		job, err = scanJob(tx.QueryRow(ctx, `
 UPDATE serverless_jobs SET state = 'IN_QUEUE', retries = retries + 1, attempts = 0,
 	output = NULL, output_ref = NULL, error = NULL, worker_id = NULL, lease_until = NULL,
@@ -538,7 +561,7 @@ UPDATE serverless_jobs SET state = 'IN_QUEUE', retries = retries + 1, attempts =
 	stream_seq = 0, stream_read = 0, stop_sent_at = NULL,
 	webhook_state = CASE WHEN webhook_url IS NOT NULL THEN 'pending' END,
 	webhook_attempts = 0, webhook_next_at = NULL
-WHERE endpoint_id = $1 AND id = $2::uuid AND state IN ('FAILED', 'TIMED_OUT')
+WHERE endpoint_id = $1 AND id = $2::uuid AND state IN ('FAILED', 'TIMED_OUT') AND (queue_deadline IS NULL OR queue_deadline>now()) AND (expires_at IS NULL OR expires_at>now())
 RETURNING `+jobColumns, endpointID, jobID))
 		if errors.Is(err, ErrNotFound) {
 			if _, gerr := scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+` FROM serverless_jobs
@@ -600,7 +623,7 @@ func (s *PGJobs) ExpireLeases(ctx context.Context) (ExpireCounts, error) {
 		steps := []step{
 			{`UPDATE serverless_jobs SET state = 'TIMED_OUT', ` + terminalSet + `,
 	error = 'execution timeout exceeded'
-WHERE state = 'IN_PROGRESS' AND started_at + execution_timeout < now()
+WHERE state = 'IN_PROGRESS' AND (started_at + execution_timeout < now() OR queue_deadline < now())
 RETURNING endpoint_id, id::text, coalesce(worker_id, '')`, &c.TimedOut, NotifyDone},
 			{`UPDATE serverless_jobs SET state = 'FAILED', ` + terminalSet + `,
 	error = format('worker lost the job %s times (lease expired)', attempts)
@@ -660,7 +683,7 @@ RETURNING endpoint_id, id::text, ''`, &c.QueueExpiry, NotifyDone},
 func (s *PGJobs) DeleteExpired(ctx context.Context, limit int, workerTTL time.Duration) (int, []string, error) {
 	rows, err := s.pool.Query(ctx, `
 DELETE FROM serverless_jobs j USING (
-	SELECT endpoint_id, id FROM serverless_jobs WHERE expires_at < now() ORDER BY expires_at LIMIT $1
+	SELECT endpoint_id, id FROM serverless_jobs WHERE expires_at < now() OR queue_deadline < now()-interval '60 seconds' ORDER BY expires_at LIMIT $1
 	FOR UPDATE SKIP LOCKED) x
 WHERE j.endpoint_id = x.endpoint_id AND j.id = x.id
 RETURNING coalesce(j.input_ref, ''), coalesce(j.output_ref, '')`, limit)
@@ -717,7 +740,7 @@ SELECT w.worker_id, w.first_seen, w.last_seen, coalesce(w.last_busy, w.first_see
 	cardinality(w.reported_jobs) > 0,
 	w.draining, w.refresh_requested,
 	EXISTS (SELECT 1 FROM serverless_jobs j WHERE j.endpoint_id = w.endpoint_id
-		AND j.worker_id = w.worker_id AND j.id::text = ANY (w.reported_jobs)
+		AND j.worker_id = w.worker_id AND j.lease_token::text = ANY (w.reported_jobs)
 		AND j.state IN ('CANCELLED', 'TIMED_OUT')
 		AND coalesce(j.stop_sent_at, j.completed_at) < now() - $3 `+usInterval+`) AS stuck,
 	w.sdk_version
@@ -751,7 +774,7 @@ ON CONFLICT (endpoint_id, worker_id) DO UPDATE SET worker_id = EXCLUDED.worker_i
 		}
 		var busy bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM serverless_jobs
-WHERE endpoint_id = $1 AND worker_id = $2 AND state = 'IN_PROGRESS')`, endpointID, workerID).Scan(&busy); err != nil {
+WHERE endpoint_id = $1 AND worker_id = $2 AND state = 'IN_PROGRESS') OR EXISTS (SELECT 1 FROM serverless_workers WHERE endpoint_id=$1 AND worker_id=$2 AND cardinality(reported_jobs)>0)`, endpointID, workerID).Scan(&busy); err != nil {
 			return err
 		}
 		if busy {
@@ -787,7 +810,7 @@ RETURNING `+prefixed("j.", jobColumns)+`, j.webhook_attempts`, limit, us(claimFo
 			&j.Output, &j.OutputRef, &j.Error, &j.Attempts, &j.MaxAttempts, &j.Retries,
 			&j.WorkerID, &j.LeaseUntil, &j.CancelRequested, &execUS, &ttlUS,
 			&j.QueueDeadline, &j.LowPriority, &j.WebhookURL,
-			&j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.ExpiresAt, &d.Attempts)
+			&j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.ExpiresAt, &j.LeaseToken, &d.Attempts)
 		j.State = JobState(state)
 		j.ExecutionTimeout = time.Duration(execUS) * time.Microsecond
 		j.TTL = time.Duration(ttlUS) * time.Microsecond
@@ -836,4 +859,12 @@ func (s *PGJobs) Listen(ctx context.Context, fn func(payload string)) error {
 		}
 		fn(n.Payload)
 	}
+}
+
+// GetByLease maps the opaque SDK attempt id to the stable client job id.
+func (s *PGJobs) GetByLease(ctx context.Context, endpointID, workerID, token string) (Job, error) {
+	if !validJobID(token) {
+		return Job{}, ErrNotFound
+	}
+	return scanJob(s.pool.QueryRow(ctx, `SELECT `+jobColumns+` FROM serverless_jobs WHERE endpoint_id=$1 AND worker_id=$2 AND lease_token=$3::uuid`, endpointID, workerID, token))
 }

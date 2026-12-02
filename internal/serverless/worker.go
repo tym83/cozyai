@@ -54,7 +54,7 @@ func (s *Server) worker(w http.ResponseWriter, r *http.Request) {
 						storeError(w, err)
 						return
 					}
-					out = append(out, map[string]any{"id": j.ID, "input": input})
+					out = append(out, map[string]any{"id": j.LeaseToken, "input": input})
 				}
 				if op == "job-take" {
 					write(w, out[0])
@@ -106,6 +106,13 @@ func (s *Server) worker(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "job-done", "job-stream":
+		job, err := s.Jobs.GetByLease(ctx, ep, worker, id)
+		if err != nil {
+			storeError(w, err)
+			return
+		}
+		token := id
+		id = job.ID
 		var req struct {
 			Output  json.RawMessage `json:"output"`
 			Error   json.RawMessage `json:"error"`
@@ -121,12 +128,12 @@ func (s *Server) worker(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			data, _ := json.Marshal(map[string]any{"output": req.Output})
-			if _, err := s.Jobs.AppendStream(ctx, ep, id, worker, data, s.Lease); err != nil {
+			if _, err := s.Jobs.AppendStream(ctx, ep, id, worker, data, s.Lease, token); err != nil {
 				storeError(w, err)
 				return
 			}
 		} else {
-			result := store.JobResult{State: store.JobCompleted, StopPod: req.StopPod}
+			result := store.JobResult{LeaseToken: token, State: store.JobCompleted, StopPod: req.StopPod}
 			if len(req.Error) > 0 && string(req.Error) != "null" && string(req.Error) != `""` {
 				result.State = store.JobFailed
 				if json.Unmarshal(req.Error, &result.Error) != nil {

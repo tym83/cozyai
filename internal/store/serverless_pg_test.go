@@ -98,7 +98,7 @@ func TestServerlessPostgres(t *testing.T) {
 		if _, err = q.Cancel(ctx, ep.ID, j.ID); err != nil {
 			t.Fatal(err)
 		}
-		stop, err := q.Heartbeat(ctx, ep.ID, "replacement", []string{j.ID}, "test", time.Minute)
+		stop, err := q.Heartbeat(ctx, ep.ID, "replacement", []string{jobs[0].LeaseToken}, "test", time.Minute)
 		if err != nil || len(stop) != 1 {
 			t.Fatalf("stop: %v %v", stop, err)
 		}
@@ -156,7 +156,7 @@ func TestServerlessPostgres(t *testing.T) {
 		if _, err := q.Lease(ctx, ep.ID, "streamer", 1, time.Minute); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := q.AppendStream(ctx, ep.ID, j.ID, "streamer", []byte(`{"output":1}`), time.Minute); err != nil {
+		if _, err := q.AppendStream(ctx, ep.ID, j.ID, "streamer", []byte(`{"output":1}`), time.Minute, ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := q.Complete(ctx, ep.ID, j.ID, "streamer", JobResult{State: JobCompleted, Output: []byte(`[]`), AggregateStream: true}); err != nil {

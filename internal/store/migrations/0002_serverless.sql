@@ -45,6 +45,7 @@ CREATE INDEX serverless_workers_seen ON serverless_workers (last_seen);
 
 ALTER TABLE serverless_jobs
     -- Times /retry re-enqueued the job.
+    ADD COLUMN lease_token uuid,
     ADD COLUMN retries integer NOT NULL DEFAULT 0 CHECK (retries >= 0),
     -- policy.ttl of the request: a job still queued at this time ends
     -- TIMED_OUT.
@@ -72,3 +73,5 @@ END $$;
 CREATE INDEX serverless_jobs_dequeue ON serverless_jobs (endpoint_id, low_priority, created_at) WHERE state = 'IN_QUEUE';
 -- Jobs that ended while a worker held them, for the stop channel.
 CREATE INDEX serverless_jobs_stop ON serverless_jobs (endpoint_id, worker_id) WHERE stop_sent_at IS NULL AND state IN ('CANCELLED', 'TIMED_OUT');
+
+CREATE UNIQUE INDEX serverless_jobs_lease_token ON serverless_jobs(endpoint_id, lease_token);
