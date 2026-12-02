@@ -181,11 +181,12 @@ func componentState(component string) string {
 			Status   struct {
 				ObservedGeneration int64
 				AvailableReplicas  int
+				UpdatedReplicas    int
 			}
 		}
 		if json.Unmarshal(b, &d) != nil {
 			state = "invalid deployment response"
-		} else if d.Spec.Replicas > 0 && d.Status.AvailableReplicas >= d.Spec.Replicas && d.Status.ObservedGeneration >= d.Metadata.Generation {
+		} else if d.Spec.Replicas > 0 && d.Status.AvailableReplicas >= d.Spec.Replicas && d.Status.UpdatedReplicas == d.Spec.Replicas && d.Status.ObservedGeneration >= d.Metadata.Generation {
 			state = "ready"
 		} else {
 			state = "deployment not ready"

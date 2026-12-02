@@ -56,6 +56,11 @@ spec:
       autoApproveModels: false
       runtimeImages:
         vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
+    gpupod:
+      proxyDomain: workshop.aenix.io
+      hostTemplate: "{{.Name}}.{{.Tenant}}.{{.Domain}}"
+      ingressClass: nginx
+      clusterIssuer: letsencrypt-prod
     serverless:
       ingress:
         enabled: false
