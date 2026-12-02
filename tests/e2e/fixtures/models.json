@@ -1,0 +1,144 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "ai.aenix.io/v1alpha1",
+      "kind": "Model",
+      "metadata": {
+        "name": "e2e-qwen",
+        "namespace": "tenant-aiprov",
+        "annotations": {
+          "ai.aenix.io/managed-by": "gitops"
+        },
+        "labels": {
+          "ai.aenix.io/e2e": "models"
+        }
+      },
+      "spec": {
+        "source": {
+          "huggingFace": {
+            "repo": "Qwen/Qwen2.5-0.5B-Instruct",
+            "revision": "7ae557604adf67be50417f59c2c2f167def9a775"
+          }
+        },
+        "format": "safetensors",
+        "task": "text-generation",
+        "license": "Apache-2.0",
+        "trustRemoteCode": false
+      }
+    },
+    {
+      "apiVersion": "ai.aenix.io/v1alpha1",
+      "kind": "InferenceEndpoint",
+      "metadata": {
+        "name": "e2e-qwen",
+        "namespace": "tenant-aiprov",
+        "annotations": {
+          "ai.aenix.io/managed-by": "gitops"
+        },
+        "labels": {
+          "ai.aenix.io/e2e": "models"
+        }
+      },
+      "spec": {
+        "backend": "vllm",
+        "cpu": {
+          "cpu": "1",
+          "memory": "4Gi"
+        },
+        "engine": {
+          "maxModelLen": 512
+        },
+        "revisions": [
+          {
+            "name": "base",
+            "model": {
+              "kind": "Model",
+              "name": "e2e-qwen"
+            },
+            "weight": 100
+          }
+        ],
+        "scaling": {
+          "minReplicas": 0,
+          "maxReplicas": 1,
+          "idleTimeout": "30s"
+        },
+        "publish": {
+          "name": "e2e-qwen",
+          "visibility": "public"
+        }
+      }
+    },
+    {
+      "apiVersion": "ai.aenix.io/v1alpha1",
+      "kind": "Model",
+      "metadata": {
+        "name": "e2e-embedding",
+        "namespace": "tenant-aiprov",
+        "annotations": {
+          "ai.aenix.io/managed-by": "gitops"
+        },
+        "labels": {
+          "ai.aenix.io/e2e": "models"
+        }
+      },
+      "spec": {
+        "source": {
+          "huggingFace": {
+            "repo": "intfloat/e5-small-v2",
+            "revision": "ffb93f3bd4047442299a41ebb6fa998a38507c52"
+          }
+        },
+        "format": "safetensors",
+        "task": "embedding",
+        "license": "Apache-2.0",
+        "trustRemoteCode": false
+      }
+    },
+    {
+      "apiVersion": "ai.aenix.io/v1alpha1",
+      "kind": "InferenceEndpoint",
+      "metadata": {
+        "name": "e2e-embedding",
+        "namespace": "tenant-aiprov",
+        "annotations": {
+          "ai.aenix.io/managed-by": "gitops"
+        },
+        "labels": {
+          "ai.aenix.io/e2e": "models"
+        }
+      },
+      "spec": {
+        "backend": "vllm",
+        "cpu": {
+          "cpu": "1",
+          "memory": "4Gi"
+        },
+        "engine": {
+          "maxModelLen": 512
+        },
+        "revisions": [
+          {
+            "name": "base",
+            "model": {
+              "kind": "Model",
+              "name": "e2e-embedding"
+            },
+            "weight": 100
+          }
+        ],
+        "scaling": {
+          "minReplicas": 0,
+          "maxReplicas": 1,
+          "idleTimeout": "30s"
+        },
+        "publish": {
+          "name": "e2e-embedding",
+          "visibility": "public"
+        }
+      }
+    }
+  ]
+}
