@@ -19,3 +19,5 @@ jobs:
         run: make e2e-local
       - name: Shell syntax
         run: bash -n stand/deploy.sh stand/platform/secrets.sh
+      - name: Smoke identity regression tests
+        run: python3 -m unittest discover -s stand/platform -p '*_test.py'
