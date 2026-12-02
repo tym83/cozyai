@@ -31,12 +31,12 @@ def main():
     parser.add_argument('--components', nargs='+', default=['serverless', 'meter', 'gateway'])
     parser.add_argument('--output')
     args = parser.parse_args()
-    controllers = json.loads(kube('tenant-root', 'get', 'pods', '-l', 'cozystack.io/service=ingress', '-o', 'json'))['items']
+    controllers = json.loads(kube('tenant-root', 'get', '--raw', '/api/v1/namespaces/tenant-root/pods?labelSelector=cozystack.io%2Fservice%3Dingress'))['items']
     if not controllers:
         raise RuntimeError('No root ingress controllers found')
     observations = []
     for component in args.components:
-        pods = json.loads(kube('cozy-ai', 'get', 'pods', '-l', 'app.kubernetes.io/name=cozyai-' + component, '-o', 'json'))['items']
+        pods = json.loads(kube('cozy-ai', 'get', '--raw', '/api/v1/namespaces/cozy-ai/pods?labelSelector=app.kubernetes.io%2Fname%3Dcozyai-' + component))['items']
         if not pods:
             raise RuntimeError('No pods for ' + component)
         for controller in controllers:
