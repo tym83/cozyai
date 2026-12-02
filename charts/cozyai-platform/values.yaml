@@ -157,3 +157,15 @@ gateway:
     monitoringNamespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: cozy-monitoring
+controller:
+  replicas: 2
+  providerNamespace: tenant-aiprov
+  domain: ""
+  meterURL: http://cozyai-meter:8090
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi

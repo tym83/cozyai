@@ -1,0 +1,56 @@
+{{- if .Values.components.controller.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-controller
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "controller") | nindent 4 }}
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cozyai-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cozyai-controller
+        app.kubernetes.io/component: controller
+    spec:
+      serviceAccountName: cozyai-controller
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.controller) | quote }}
+          args:
+            - --namespace={{ .Release.Namespace }}
+            - --provider-namespace={{ .Values.controller.providerNamespace }}
+            - --domain={{ .Values.controller.domain }}
+            - --meter-url={{ .Values.controller.meterURL }}
+            {{- range .Values.controller.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          ports:
+            - name: health
+              containerPort: 8081
+            - name: metrics
+              containerPort: 8082
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+{{- end }}
