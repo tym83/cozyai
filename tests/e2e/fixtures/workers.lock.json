@@ -1,0 +1,6 @@
+{
+  "2.2.1": "ghcr.io/tym83/cozyai-serverless@sha256:75b8a95c03f0aef61728aa65f2d65a2dae726eb8865f52b0dd3d083cd146a858",
+  "2.3.0": "ghcr.io/tym83/cozyai-serverless@sha256:938a9855c74662d8595249ffdfbf56b775c4619a3963279cfc2f8cd250f41fc4",
+  "2.4.1": "ghcr.io/tym83/cozyai-serverless@sha256:12328a6d5ff0cbeccdaf208284cc7f391e4444e92b82d42a821e10957dfd40d2",
+  "sandbox": "ghcr.io/tym83/cozyai-serverless@sha256:3b02fd6eb3d4d4d61bed982748d8f1066b19c753a9a33bff371691f01ae29730"
+}
