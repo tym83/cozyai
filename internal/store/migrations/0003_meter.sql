@@ -1,4 +1,4 @@
--- 0002_meter: runtime state of metering, limits and prepaid (DESIGN §9).
+-- 0003_meter: runtime state of metering, limits and prepaid (DESIGN §9).
 -- Expand-only: new nullable or defaulted columns and new tables.
 
 -- How far an interval has been charged to the ledger. Charges are
