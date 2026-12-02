@@ -1,0 +1,7 @@
+FROM python:3.12-slim
+ARG RUNPOD_VERSION=2.4.1
+RUN pip install --no-cache-dir runpod==${RUNPOD_VERSION}
+COPY tests/e2e/worker/handler.py /worker/handler.py
+ENV PYTHONUNBUFFERED=1
+USER 65532:65532
+ENTRYPOINT ["python", "/worker/handler.py"]
