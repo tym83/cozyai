@@ -41,12 +41,12 @@ spec:
       sandboxApi: {enabled: false}
       serverless: {enabled: true}
     images:
-      controller: {tag: "sha-${COZYAI_REVISION}", digest: ""}
-      gateway: {tag: "sha-${COZYAI_REVISION}"}
-      serverless: {tag: "sha-${COZYAI_REVISION}"}
-      meter: {tag: "sha-${COZYAI_REVISION}"}
-      meterAgent: {tag: "sha-${COZYAI_REVISION}"}
-      sandboxApi: {tag: "sha-${COZYAI_REVISION}"}
+      controller: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      gateway: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+      serverless: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+      meter: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+      meterAgent: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+      sandboxApi: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
     controller:
       domain: workshop.aenix.io
       workloadIngressNamespace: cozy-ingress-nginx
