@@ -79,7 +79,7 @@ func run() error {
 	flag.StringVar(&opts.ModelBucketSecret, "model-bucket-secret", "cozyai-model-bucket", "Credential Secret in workload namespace")
 	flag.StringVar(&opts.HFEndpoint, "hf-endpoint", "", "Hugging Face mirror endpoint")
 	flag.BoolVar(&opts.AutoApproveModels, "auto-approve-tenant-models", false, "Approve scanned tenant models without remote code")
-	flag.StringVar(&opts.ValkeyURL, "valkey-url", os.Getenv("VALKEY_URL"), "Valkey connection URL; prefer VALKEY_URL Secret environment")
+	flag.StringVar(&opts.ValkeyURL, "valkey-url", "", "Valkey connection URL; prefer VALKEY_URL Secret environment")
 	flag.Func("model-bucket-cidrs", "Comma-separated fixed destination CIDRs", func(value string) error { opts.ModelBucketCIDRs = strings.Split(value, ","); return nil })
 	flag.StringVar(&opts.DNSNamespace, "dns-namespace", opts.DNSNamespace, "Workload cluster DNS namespace")
 	flag.StringVar(&opts.MonitoringNamespace, "monitoring-namespace", "monitoring", "Workload Prometheus namespace")
@@ -111,6 +111,9 @@ func run() error {
 		return nil
 	})
 	flag.Parse()
+	if opts.ValkeyURL == "" {
+		opts.ValkeyURL = os.Getenv("VALKEY_URL")
+	}
 	component := "controller"
 	if backendProxy {
 		component = "backend-proxy"
