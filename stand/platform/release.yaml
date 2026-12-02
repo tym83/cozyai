@@ -37,7 +37,7 @@ spec:
     components:
       controller: {enabled: false}
       gateway: {enabled: false}
-      meter: {enabled: false}
+      meter: {enabled: true}
       sandboxApi: {enabled: false}
       serverless: {enabled: true}
     images:
@@ -54,3 +54,10 @@ spec:
         className: tenant-root
         clusterIssuer: letsencrypt-prod
         tlsSecretName: ai-workshop-tls
+    meter:
+      ingress:
+        enabled: true
+        host: ai.workshop.aenix.io
+        className: tenant-root
+        issuer: letsencrypt-prod
+        tlsSecret: ai-workshop-tls
