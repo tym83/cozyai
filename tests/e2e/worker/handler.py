@@ -17,8 +17,16 @@ def echo(job):
         if not marker.exists():
             marker.write_text('attempted')
             raise ValueError('first attempt failure')
-    time.sleep(min(float(data.get('sleep', 0)), 600))
-    return data
+    identity = hashlib.sha256(data.get('applicationID', job['id']).encode()).hexdigest()
+    heartbeat = pathlib.Path('/tmp/running-' + identity)
+    deadline = time.monotonic() + min(float(data.get('sleep', 0)), 600)
+    try:
+        while time.monotonic() < deadline:
+            heartbeat.touch()
+            time.sleep(0.2)
+        return data
+    finally:
+        heartbeat.unlink(missing_ok=True)
 
 
 async def streaming(job):
