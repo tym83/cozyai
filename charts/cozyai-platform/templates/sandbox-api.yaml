@@ -89,6 +89,11 @@ kind: Ingress
 metadata:
   name: cozyai-sandbox-api
   namespace: {{ .Release.Namespace }}
+  annotations:
+    # Admission URLs carry workload webhook credentials.
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
 spec:
   ingressClassName: {{ .Values.sandboxApi.ingress.className }}
   tls:
