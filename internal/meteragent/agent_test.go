@@ -220,3 +220,15 @@ func TestSpoolFailurePreventsRelease(t *testing.T) {
 		t.Fatalf("failed spool did not fail closed: %v %v", remove, err)
 	}
 }
+
+func TestVMILauncherIsNotDoubleBilled(t *testing.T) {
+	a, _ := newAgent(t)
+	p := pod(time.Now())
+	p.OwnerReferences = []metav1.OwnerReference{{APIVersion: "kubevirt.io/v1", Kind: "VirtualMachineInstance", Name: "vm", UID: "vm"}}
+	if _, err := a.ObservePod(p, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Spool.State.Records) != 0 {
+		t.Fatal("VMI launcher duplicated GPU usage")
+	}
+}

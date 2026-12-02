@@ -137,7 +137,7 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 		return false, fmt.Errorf("unexpected tenant on pod %s", p.Name)
 	}
 	// Node billing and per-pod GPU billing are mutually exclusive.
-	if p.Labels[LabelBillingMode] == "node" {
+	if excludedPod(p) {
 		return true, nil
 	}
 	var start, finish, restartedAt time.Time
@@ -282,4 +282,18 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 		return false, err
 	}
 	return removable, nil
+}
+
+// The VMI owns GPU billing for its launcher pod. Charging both representations
+// would duplicate the same allocated devices even if both are labelled billable.
+func excludedPod(p *core.Pod) bool {
+	if p.Labels[LabelBillingMode] == "node" {
+		return true
+	}
+	for _, owner := range p.OwnerReferences {
+		if owner.Kind == "VirtualMachineInstance" && strings.HasPrefix(owner.APIVersion, "kubevirt.io/") {
+			return true
+		}
+	}
+	return p.Labels["kubevirt.io"] == "virt-launcher"
 }

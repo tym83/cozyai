@@ -134,7 +134,7 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 				v.Labels[LabelBillingMode] = "node"
 			}
 			finalizers := slices.Clone(v.Finalizers)
-			if !slices.Contains(finalizers, api.FinalizerMeter) && v.DeletionTimestamp == nil && v.Labels[LabelBillingMode] != "node" {
+			if !slices.Contains(finalizers, api.FinalizerMeter) && v.DeletionTimestamp == nil && !excludedPod(v) {
 				finalizers = append(finalizers, api.FinalizerMeter)
 				patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": v.ResourceVersion, "finalizers": finalizers}})
 				if _, err := k.CoreV1().Pods(v.Namespace).Patch(ctx, v.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
