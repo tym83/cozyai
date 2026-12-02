@@ -1,0 +1,12 @@
+{{- if and .Values.components.controller.enabled .Values.gpupod.catalogEnabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-gpupod-templates
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "controller") | nindent 4 }}
+data:
+  templates.yaml: |
+    {{- .Files.Get "files/gpupod-templates.yaml" | nindent 4 }}
+{{- end }}

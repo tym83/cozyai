@@ -1,0 +1,40 @@
+name: gpupod
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  envtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Validate remote resources and repeated server-side apply
+        env:
+          COZYAI_GPUPOD_ENVTEST: "1"
+        run: go test -count=1 -run TestEnvtestApply -v ./internal/controller/gpupod
+  access-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: pod-access
+      - name: Install GPUPod schema
+        run: kubectl apply -f config/crd/ai.aenix.io_gpupods.yaml
+      - name: Real main-container SSH, browser terminal and shared TCP
+        env:
+          COZYAI_POD_ACCESS_E2E: "1"
+        run: |
+          export KUBECONFIG="$HOME/.kube/config"
+          go test -timeout 4m -count=1 -run TestKubernetesAccessE2E -v ./internal/podaccess
+      - name: Check access protocol concurrency
+        run: go test -race ./internal/podaccess

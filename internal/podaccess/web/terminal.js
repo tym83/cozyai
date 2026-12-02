@@ -1,0 +1,25 @@
+'use strict';
+const term = new Terminal({cols: 100, rows: 30, cursorBlink: true, convertEol: false});
+term.open(document.getElementById('terminal'));
+let socket;
+const status = document.getElementById('status');
+term.onData(data => { if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: 'input', data})); });
+term.onResize(size => { if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: 'resize', Width: size.cols, Height: size.rows})); });
+document.getElementById('disconnect').onclick = () => { if (socket) socket.close(); };
+document.getElementById('connect').onsubmit = event => {
+  event.preventDefault();
+  if (socket) socket.close();
+  const tenant = document.getElementById('tenant').value.trim();
+  const pod = document.getElementById('pod').value.trim();
+  const field = document.getElementById('token');
+  const credential = btoa(field.value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  field.value = '';
+  const ws = new WebSocket(`wss://${location.host}/v1/gpupods/${encodeURIComponent(tenant)}/${encodeURIComponent(pod)}/terminal`, ['cozyai-terminal.v1', `bearer.${credential}`]);
+  socket = ws;
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { term.clear(); status.textContent = `Connected to ${tenant}/${pod} (main container)`; term.focus(); ws.send(JSON.stringify({type:'resize', Width:term.cols, Height:term.rows})); };
+  ws.onmessage = event => term.write(new Uint8Array(event.data));
+  ws.onclose = () => { if (socket === ws) status.textContent = 'Disconnected. Reconnect with your identity token.'; };
+  ws.onerror = () => { if (socket === ws) status.textContent = 'Connection denied or unavailable. Check identity, tenant permissions and pod state.'; };
+};
+window.addEventListener('resize', () => term.resize(Math.max(20, Math.floor((window.innerWidth - 32) / 9)), Math.max(10, Math.floor((window.innerHeight - 200) / 18))));

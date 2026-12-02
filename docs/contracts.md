@@ -19,6 +19,7 @@ This document fixes the boundaries between the components of cozyai: which binar
 | `cmd/serverless` | `internal/serverless/...` | management cluster, several replicas | RunPod-compatible client API (`/v2/<id>/run`, `/runsync`, `/status`, `/stream`, `/cancel`, `/retry`, `/health`, `/purge-queue`) and worker protocol (job take, output, stream, ping); owns `serverless_jobs`; lease expiry and timeouts; webhooks; queue depth for the scaler. |
 | `cmd/meter` | `internal/meter/...` | management cluster, leader-elected for evaluation, several replicas for ingest | Interval ingest from agents; pricing by `RateCard`; balances and the ledger; `UsagePolicy` evaluation and suspension; admission checks; export (CloudEvents, REST) with watermarks; daily reconciliation. |
 | `cmd/meter-agent` | `internal/meteragent/...` | every workload cluster, installed by the controller | Puts finalizer `ai.aenix.io/meter` on billable pods, captures interval start, checkpoints and end, pushes them to the meter; removes the finalizer only after the end is acknowledged, or after 10 minutes of meter unavailability with an alert. |
+| `cmd/pod-access` | `internal/podaccess` | management cluster, several replicas | Shared TLS/SNI TCP and SSH routing plus tenant-authenticated browser terminals; exec targets only workload container `workload`, audited by session. |
 | `cmd/sandbox-api` | `internal/sandboxapi/...` | management cluster, several replicas | Sandbox API (create, exec, write and read files, delete) authenticated by API key, per-sandbox tokens, claims against agent-sandbox warm pools in the workload cluster. |
 
 Shared packages; any binary may import them, they import no `cmd`/component package:
@@ -54,6 +55,16 @@ Flux (or Argo CD) owns every `ai.aenix.io` object and its `spec`, either rendere
 Labels set by the controller on every workload object: `ai.aenix.io/managed=true`, `ai.aenix.io/tenant=<tenant namespace>`, `ai.aenix.io/product=<usage product>`, and where applicable `ai.aenix.io/endpoint`, `ai.aenix.io/revision`, `ai.aenix.io/template-id`, `ai.aenix.io/template-version`. The meter agent copies them into intervals.
 
 Endpoint states follow §4.3 exactly: `Pending → Loading → Ready ↔ Scaling → Idle → Activating → Ready`, `Failed` with reason `NoCapacity | QuotaExceeded | ImagePull | ModelLoad | Unapproved`. Suspension does not add a state: a suspended endpoint is `Idle` with condition `Suspended=True`.
+
+### 3.1 GPUPod template catalog
+
+The provider catalog is ConfigMap `cozyai-gpupod-templates` in the controller
+namespace, with `templates.yaml` holding a list of `GPUPodTemplateSpec` entries.
+Existing cluster-scoped `GPUPodTemplate` CRs override matching id/version entries;
+no additional catalog CRD is required. Images are pinned by digest. Versions are
+immutable catalog identities: retain old entries for restart and publish a new
+version for changes. The controller records a selected version in GPUPod status
+before creating its Pod. Workload resources carry template id/version labels.
 
 ## 4. Database ownership
 
@@ -246,3 +257,19 @@ to `/v2/models/<published-name>/infer`, removing its `model` selector. The Trito
 repository model name must match the published name. Tensor responses are
 returned unchanged; token counts are zero and compute is billed by meter-agent
 intervals. RPM/concurrency/admission and model visibility checks still apply.
+
+## 13. GPUPod access
+
+The provider runs one shared access gateway (`cmd/pod-access`); individual GPUPods
+receive no public LoadBalancer or SSH sidecar. TCP status URLs use
+`tls://<GPUPod UID>-<port>.<tcpDomain>:<sharedPort>` and SNI routing. SSH usernames
+are `<tenant namespace>/<GPUPod name>` and authenticate against `spec.sshPublicKeys`.
+Both TCP and exec use the resolved workload Kubernetes API, never direct Pod IPs.
+
+Browser terminals connect to `/v1/gpupods/{tenant}/{name}/terminal` over WebSocket.
+TokenReview authenticates management identity; SubjectAccessReview checks `create`
+on `ai.aenix.io/gpupods/exec` for the exact tenant/name. Origin checking is mandatory.
+Credentials travel only in a non-echoed WebSocket protocol header, not URLs. SSH
+and web exec select only container `workload`. Sessions have structured audit
+start/end events and periodic revocation checks. See [pod access](pod-access.md)
+for the complete wire protocol, deployment, RBAC and audit retention contract.

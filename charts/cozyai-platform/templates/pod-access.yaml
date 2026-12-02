@@ -1,0 +1,161 @@
+{{- if .Values.podAccess.enabled }}
+{{- $p := .Values.podAccess }}
+{{- $host := required "podAccess.host is required" $p.host }}
+{{- $tcpDomain := required "podAccess.tcpDomain is required" $p.tcpDomain }}
+{{- $sshKey := required "podAccess.sshHostKeySecret is required" $p.sshHostKeySecret }}
+{{- $tls := required "podAccess.tcpTLSSecret is required" $p.tcpTLSSecret }}
+{{- if lt (int $p.replicas) 2 }}{{ fail "podAccess.replicas must be at least 2" }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cozyai-pod-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:pod-access
+rules:
+  - apiGroups: [ai.aenix.io]
+    resources: [gpupods]
+    verbs: [get, list]
+  # Tenant workload-cluster kubeconfigs are never exposed to users or workloads.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cozyai:pod-access
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "cozyai:pod-access"}
+subjects:
+  - {kind: ServiceAccount, name: cozyai-pod-access, namespace: {{ .Release.Namespace }}}
+---
+# This role grants no access until bound in an individual tenant namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:gpupod-terminal
+rules:
+  - apiGroups: [ai.aenix.io]
+    resources: [gpupods/exec]
+    verbs: [create]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-pod-access
+spec:
+  replicas: {{ $p.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-pod-access}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cozyai-pod-access
+        app.kubernetes.io/component: pod-access
+    spec:
+      serviceAccountName: cozyai-pod-access
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: access
+          image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.podAccess) | quote }}
+          args:
+            - {{ printf "--public-origin=https://%s" $host | quote }}
+            - {{ printf "--tcp-domain=%s" $tcpDomain | quote }}
+            - {{ printf "--max-sessions=%v" $p.maxSessions | quote }}
+            - {{ printf "--max-duration=%s" $p.maxDuration | quote }}
+            - {{ printf "--token-audience=%s" $p.tokenAudience | quote }}
+          ports:
+            - {name: web, containerPort: 8080}
+            - {name: health, containerPort: 8081}
+            - {name: ssh, containerPort: 2222}
+            - {name: tcp-tls, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+          resources: {{ $p.resources | toJson }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: ssh, mountPath: /etc/pod-access/ssh, readOnly: true}
+            - {name: tls, mountPath: /etc/pod-access/tls, readOnly: true}
+      volumes:
+        - name: ssh
+          secret: {secretName: {{ $sshKey }}, defaultMode: 288}
+        - name: tls
+          secret: {secretName: {{ $tls }}, defaultMode: 288}
+---
+# A single address for all tenant SSH and TLS-wrapped TCP connections.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-pod-access-public
+spec:
+  type: {{ $p.service.type }}
+  selector: {app.kubernetes.io/name: cozyai-pod-access}
+  ports:
+    - {name: ssh, port: {{ $p.service.sshPort }}, targetPort: ssh}
+    - {name: tcp-tls, port: {{ $p.service.tcpPort }}, targetPort: tcp-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-pod-access-web
+spec:
+  selector: {app.kubernetes.io/name: cozyai-pod-access}
+  ports:
+    - {name: web, port: 8080, targetPort: web}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-pod-access
+  {{- with $p.ingress.clusterIssuer }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ . | quote }}
+  {{- end }}
+spec:
+  {{- with $p.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ $p.ingress.tlsSecret }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /terminal/
+            pathType: Prefix
+            backend:
+              service: {name: cozyai-pod-access-web, port: {number: 8080}}
+          - path: /v1/gpupods/
+            pathType: Prefix
+            backend:
+              service: {name: cozyai-pod-access-web, port: {number: 8080}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cozyai-pod-access
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-pod-access}
+{{- end }}

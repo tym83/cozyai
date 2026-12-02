@@ -1,6 +1,6 @@
 CONTROLLER_GEN_VERSION := v0.21.0
 CHART := charts/cozyai-platform
-BINARIES := controller gateway serverless meter meter-agent sandbox-api
+BINARIES := controller gateway serverless meter meter-agent sandbox-api pod-access
 
 .PHONY: build test lint generate generate-check charts-lint binaries-start
 build:
@@ -28,6 +28,7 @@ generate-check: generate
 charts-lint:
 	@set -e; for c in charts/*/; do [ -f "$$c/Chart.yaml" ] || continue; helm lint --strict "$$c"; helm template t "$$c" --namespace cozy-ai --include-crds >/dev/null; done
 	helm template t $(CHART) --namespace cozy-ai --set gpuClassShim.enabled=false >/dev/null
+	helm template t $(CHART) --namespace cozy-ai --set podAccess.enabled=true --set podAccess.host=pods.example.test --set podAccess.sshHost=ssh.example.test --set podAccess.tcpDomain=tcp.example.test --set podAccess.sshHostKeySecret=ssh-host --set podAccess.tcpTLSSecret=tcp-tls >/dev/null
 
 # Flag registration happens at start-up: catch duplicate flags and init
 # panics in every shipped binary.

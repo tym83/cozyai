@@ -1,0 +1,131 @@
+// Command pod-access runs the provider's shared TCP, SSH and browser terminals.
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/podaccess"
+	"github.com/tym83/cozyai/internal/workload"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/sync/errgroup"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/kubernetes"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+func run() error {
+	var origin, domain, hostFile, certFile, keyFile, audience string
+	var max int
+	var duration time.Duration
+	flag.StringVar(&origin, "public-origin", "", "Exact HTTPS browser origin, e.g. https://pods.example.org")
+	flag.StringVar(&domain, "tcp-domain", "", "Wildcard TLS/SNI domain, e.g. tcp.example.org")
+	flag.StringVar(&hostFile, "ssh-host-key", "/etc/pod-access/ssh/key", "Persistent SSH host private key")
+	flag.StringVar(&certFile, "tls-cert", "/etc/pod-access/tls/tls.crt", "Wildcard TCP TLS certificate")
+	flag.StringVar(&keyFile, "tls-key", "/etc/pod-access/tls/tls.key", "Wildcard TCP TLS private key")
+	flag.StringVar(&audience, "token-audience", "", "TokenReview audience (empty uses management API default)")
+	flag.IntVar(&max, "max-sessions", 128, "Concurrent sessions per replica")
+	flag.DurationVar(&duration, "max-duration", time.Hour, "Maximum session lifetime")
+	flag.Parse()
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("public-origin must be an HTTPS origin without path or credentials")
+	}
+	if len(validation.IsDNS1123Subdomain(domain)) != 0 || max < 1 || duration <= 0 {
+		return errors.New("valid tcp-domain, max-sessions and max-duration are required")
+	}
+	raw, err := os.ReadFile(hostFile)
+	if err != nil {
+		return err
+	}
+	host, err := ssh.ParsePrivateKey(raw)
+	if err != nil {
+		return err
+	}
+	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+		return err
+	}
+	scheme := runtime.NewScheme()
+	if err := api.AddToScheme(scheme); err != nil {
+		return err
+	}
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		return err
+	}
+	cfg, err := ctrl.GetConfig()
+	if err != nil {
+		return err
+	}
+	mgmt, err := client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	kube, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	identity := &podaccess.KubernetesIdentity{Client: kube}
+	if audience != "" {
+		identity.Audiences = strings.Split(audience, ",")
+	}
+	s := &podaccess.Server{Targets: &podaccess.KubernetesTargets{Management: mgmt, Resolver: &workload.SecretResolver{Management: mgmt, Scheme: scheme}}, Identity: identity, Executor: podaccess.KubernetesStreams{}, Forwarder: podaccess.KubernetesStreams{}, Audit: &podaccess.JSONAudit{Writer: os.Stdout}, PublicOrigin: origin, TCPDomain: domain, Slots: make(chan struct{}, max), MaxDuration: duration}
+	ctx := ctrl.SetupSignalHandler()
+	group, ctx := errgroup.WithContext(ctx)
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		return &cert, err
+	}}
+	sshListener, err := net.Listen("tcp", ":2222")
+	if err != nil {
+		return err
+	}
+	defer sshListener.Close()
+	tcpListener, err := net.Listen("tcp", ":8443")
+	if err != nil {
+		return err
+	}
+	defer tcpListener.Close()
+	group.Go(func() error { return s.ServeSSH(ctx, sshListener, host) })
+	group.Go(func() error { return s.ServeTCP(ctx, tcpListener, tlsCfg) })
+	health := http.NewServeMux()
+	health.Handle("/metrics", promhttp.Handler())
+	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	health.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	for addr, handler := range map[string]http.Handler{":8080": s.Handler(), ":8081": health} {
+		srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
+		group.Go(func() error {
+			stop := context.AfterFunc(ctx, func() {
+				shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = srv.Shutdown(shutdown)
+			})
+			defer stop()
+			err := srv.ListenAndServe()
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return err
+		})
+	}
+	return group.Wait()
+}

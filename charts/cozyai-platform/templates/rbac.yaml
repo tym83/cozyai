@@ -22,6 +22,10 @@ rules:
   - apiGroups: ["ai.aenix.io"]
     resources: ["modelapprovals"]
     verbs: ["create", "delete"]
+  # Read the provider's immutable-version pod template catalog.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
   # Workload cluster kubeconfigs and APIKey target Secrets in tenant namespaces.
   - apiGroups: [""]
     resources: ["secrets"]
