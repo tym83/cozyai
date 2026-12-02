@@ -5,7 +5,9 @@ import hashlib
 import hmac
 import json
 import os
-import re
+import ssl
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import struct
 import time
 import urllib.parse
@@ -47,6 +49,19 @@ if __name__ == "__main__":
     req = urllib.request.Request(location, method="PUT", data=json.dumps({"requiredActions": []}).encode(), headers={"Authorization": "Bearer " + admin, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=10) as response:
         assert response.status == 204
+    class Callback(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"callback")
+        def log_message(self, *_):
+            pass  # Do not log authorization codes in callback query strings.
+    callback_server = ThreadingHTTPServer(("127.0.0.1", 9443), Callback)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain("/tmp/identity-ci/tls.crt", "/tmp/identity-ci/tls.key")
+    callback_server.socket = tls.wrap_socket(callback_server.socket, server_side=True)
+    threading.Thread(target=callback_server.serve_forever, daemon=True).start()
     try:
         verifier = base64.urlsafe_b64encode(os.urandom(48)).decode().rstrip("=")
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -54,7 +69,6 @@ if __name__ == "__main__":
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(ignore_https_errors=True)
-            page.route(re.compile("^" + re.escape(REDIRECT) + r"(?:\?.*)?$"), lambda route: route.fulfill(status=200, body="callback"))
             page.goto(REALM + "/protocol/openid-connect/auth?" + query)
             page.locator("#username").fill(name)
             page.locator("#password").fill("ci-only-operator-password")
@@ -81,6 +95,8 @@ if __name__ == "__main__":
             browser.close()
         print(json.dumps({"scenario": "K6-browser-MFA", "passwordOnlyDenied": True, "badOTPDenied": True, "pkce": True, "result": "pass"}))
     finally:
+        callback_server.shutdown()
+        callback_server.server_close()
         req = urllib.request.Request(location, method="DELETE", headers={"Authorization": "Bearer " + admin})
         with urllib.request.urlopen(req, timeout=10) as response:
             assert response.status == 204
