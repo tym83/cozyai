@@ -37,15 +37,35 @@ func createCR(t *testing.T, tenant, resource, kind string, spec map[string]any) 
 	if _, err := f.api.Create(ctx, obj, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
-		defer c()
-		if err := f.api.Delete(ctx, f.name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			t.Error("CR fixture cleanup failed", err)
-		}
-	})
+	t.Cleanup(func() { f.remove() })
 	return f
 }
+func (f *crFixture) remove() {
+	f.t.Helper()
+	ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer c()
+	if err := f.api.Delete(ctx, f.name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		f.t.Error("CR cleanup failed", err)
+		return
+	}
+	for {
+		_, err := f.api.Get(ctx, f.name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return
+		}
+		if err != nil {
+			f.t.Error("CR deletion not confirmed", err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			f.t.Error("CR finalizer cleanup timed out")
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 func (f *crFixture) get() *unstructured.Unstructured {
 	f.t.Helper()
 	ctx, c := context.WithTimeout(context.Background(), 20*time.Second)

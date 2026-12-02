@@ -42,7 +42,7 @@ time.clock_settime(time.CLOCK_REALTIME,wall+2)
 skew=time.time()-(wall+time.monotonic()-mono)
 try:
     time.sleep(15)
-    payload=json.dumps({'data':{'skewSeconds':str(skew),'restored':'true','shutdownRequested':'true'}}).encode()
+    payload=json.dumps({'data':{'skewSeconds':str(skew),'restored':'true','shutdownRequested':'true','shutdownAt':str(wall+time.monotonic()-mono)}}).encode()
     request=urllib.request.Request('https://kubernetes.default.svc/api/v1/namespaces/'+os.environ['NAMESPACE']+'/configmaps/clock-evidence',data=payload,method='PATCH',headers={'Authorization':'Bearer '+token,'Content-Type':'application/merge-patch+json'})
     # Restore the guest clock before shutting down its disposable VM.
     time.clock_settime(time.CLOCK_REALTIME,wall+time.monotonic()-mono)
@@ -81,6 +81,9 @@ try:
         time.sleep(1)
     evidence = api('workload', 'GET', '/api/v1/namespaces/' + namespace + '/configmaps/clock-evidence')['data']
     result['clockSkewSeconds'] = float(evidence['skewSeconds'])
+    result['shutdownUnixSeconds'] = float(evidence['shutdownAt'])
+    result['nodeUID'] = cfg['nodeUID']
+    result['nodeName'] = cfg['node']
     if abs(result['clockSkewSeconds'] - 2) > 0.05 or evidence['restored'] != 'true':
         raise RuntimeError('guest clock perturbation was not measured/restored')
     node = api('workload', 'GET', '/api/v1/nodes/' + cfg['node'])

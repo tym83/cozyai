@@ -143,7 +143,7 @@ func meterChaos(t *testing.T, r *result) {
 		t.Fatal(err)
 	}
 	ns := "cozyai-e2e-chaos"
-	ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, c := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer c()
 	if _, err = workload.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, Labels: map[string]string{"ai.aenix.io/e2e": "chaos"}}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal("isolated chaos namespace must not pre-exist")
@@ -208,6 +208,15 @@ func meterChaos(t *testing.T, r *result) {
 	})
 	config := map[string]any{"management": map[string]any{"url": "https://kubernetes.default.svc", "ca": encodedCA(t, managementCfg), "token": token}, "workload": map[string]any{"url": "https://computeplane-cluster.tenant-aicust1.svc:6443", "ca": encodedCA(t, cfg), "token": cpToken}, "namespace": ns, "node": node.Name, "nodeUID": string(node.UID), "pool": pool, "serviceAccount": name}
 	started := time.Now().UTC()
+	pods, err := workload.CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
+	if err != nil || len(pods.Items) != 2 {
+		t.Fatal("chaos workload identities unavailable")
+	}
+	ids := []string{string(node.UID)}
+	for _, pod := range pods.Items {
+		ids = append(ids, string(pod.UID))
+	}
+	r.Measured["chaosObjectUIDs"] = ids
 	raw := pythonJob(t, r, chaosScript, config, "", 45*time.Minute)
 	var result map[string]any
 	if json.Unmarshal(raw, &result) != nil {

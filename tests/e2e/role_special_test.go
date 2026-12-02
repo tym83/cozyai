@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,7 +138,9 @@ func specialRoleProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, erro
 		if cell.Role == "provider-admin" {
 			token = billingToken(t)
 		}
-		code, _, err := tenantRequest(ctx, cell.Target, token, "GET", "/v1/billing/balances/"+cell.Target, nil)
+		to := time.Now().UTC()
+		query := url.Values{"tenant": {cell.Target}, "from": {to.Add(-time.Hour).Format(time.RFC3339)}, "to": {to.Format(time.RFC3339)}}
+		code, _, err := tenantRequest(ctx, cell.Target, token, "GET", "/v1/usage/report?"+query.Encode(), nil)
 		if err != nil {
 			return false, err
 		}
