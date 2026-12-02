@@ -5,6 +5,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"github.com/jackc/pgx/v5"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -51,8 +53,11 @@ func (a PGAuthenticator) Authenticate(ctx context.Context, token string, addr ne
 	for keyID, secret := range a.Secrets {
 		var k store.APIKey
 		var cidrs []string
-		err := a.Pool.QueryRow(ctx, `SELECT id::text,tenant,allowed_models,allowed_cidrs,expires_at,revoked_at FROM api_keys WHERE hmac=$1 AND hmac_key_id=$2`, Digest(secret, token), keyID).Scan(&k.ID, &k.Tenant, &k.AllowedModels, &cidrs, &k.ExpiresAt, &k.RevokedAt)
+		err := a.Pool.QueryRow(ctx, `SELECT id::text,tenant,allowed_models,allowed_cidrs::text[],expires_at,revoked_at FROM api_keys WHERE hmac=$1 AND hmac_key_id=$2`, Digest(secret, token), keyID).Scan(&k.ID, &k.Tenant, &k.AllowedModels, &cidrs, &k.ExpiresAt, &k.RevokedAt)
 		if err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				slog.Error("API key lookup failed", "error", err)
+			}
 			continue
 		}
 		if !k.Usable(time.Now()) {
