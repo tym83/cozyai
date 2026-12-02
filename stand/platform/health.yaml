@@ -69,3 +69,27 @@ spec:
     app.kubernetes.io/name: cozyai-meter
   ports:
     - {name: health, port: 8081, targetPort: health}
+---
+# Expose only healthz, never metrics or the controller API.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-gateway-health
+  namespace: cozy-ai
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /healthz
+spec:
+  ingressClassName: tenant-root
+  tls:
+    - hosts: [ai.workshop.aenix.io]
+      secretName: ai-workshop-tls
+  rules:
+    - host: ai.workshop.aenix.io
+      http:
+        paths:
+          - path: /healthz/gateway
+            pathType: Exact
+            backend:
+              service:
+                name: cozyai-gateway
+                port: {name: health}
