@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,7 +21,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
@@ -86,7 +86,7 @@ func run() error {
 	if err = api.AddToScheme(scheme); err != nil {
 		return err
 	}
-	options := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: *probe, Metrics: metrics.Options{BindAddress: *metricsAddr}}
+	options := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: *metricsAddr}}
 	if *webhookCert != "" {
 		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert})
 	}
@@ -137,7 +137,16 @@ func run() error {
 	if err = mgr.Add(&meter.Loop{Service: service, Kube: config, Every: *interval, SinkURL: *sink, SinkToken: os.Getenv("COZYAI_SINK_TOKEN")}); err != nil {
 		return err
 	}
-	if err = mgr.AddHealthzCheck("health", healthz.Ping); err != nil {
+	probeMux := http.NewServeMux()
+	probeMux.HandleFunc("GET /healthz", platformhealth.Identity("meter"))
+	probeMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if err := pool.Ping(r.Context()); err != nil {
+			http.Error(w, "database unavailable", 503)
+			return
+		}
+		platformhealth.Identity("meter")(w, r)
+	})
+	if err = mgr.Add(meter.Server{Addr: *probe, Handler: probeMux}); err != nil {
 		return err
 	}
 	if err = mgr.AddReadyzCheck("postgres", func(r *http.Request) error { return pool.Ping(r.Context()) }); err != nil {
