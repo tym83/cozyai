@@ -41,6 +41,11 @@ if __name__ == "__main__":
     with urllib.request.urlopen(req, timeout=10) as response:
         assert response.status == 201
         location = response.headers["Location"]
+    # The realm's default enrollment action is assigned on creation, even when
+    # a fixture already imports a valid OTP credential. Explicitly mark it enrolled.
+    req = urllib.request.Request(location, method="PUT", data=json.dumps({"requiredActions": []}).encode(), headers={"Authorization": "Bearer " + admin, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as response:
+        assert response.status == 204
     try:
         verifier = base64.urlsafe_b64encode(os.urandom(48)).decode().rstrip("=")
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -61,7 +66,11 @@ if __name__ == "__main__":
             assert "code=" not in page.url, "invalid OTP accepted"
             page.locator("#otp").fill(totp(secret))
             page.locator("#kc-login").click()
-            page.wait_for_url(REDIRECT + "*")
+            try:
+                page.wait_for_url(REDIRECT + "*", timeout=10000)
+            except Exception:
+                print(json.dumps({"diagnostic": "MFA navigation", "path": urllib.parse.urlparse(page.url).path, "title": page.title(), "headings": page.locator("h1").all_text_contents(), "inputNames": page.locator("input").evaluate_all("xs => xs.map(x => x.name)"), "errors": page.locator("#input-error-otp, #input-error, .pf-v5-c-alert__title").all_text_contents()}))
+                raise
             callback = urllib.parse.parse_qs(urllib.parse.urlparse(page.url).query)
             assert callback["state"] == ["ci-mfa"]
             token = form(REALM + "/protocol/openid-connect/token", {"grant_type": "authorization_code", "client_id": "cozyai", "redirect_uri": REDIRECT, "code": callback["code"][0], "code_verifier": verifier})["access_token"]
