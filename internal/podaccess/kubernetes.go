@@ -29,6 +29,12 @@ func (KubernetesStreams) Exec(ctx context.Context, t Target, command []string, t
 	if err != nil {
 		return err
 	}
+	if tty && in != nil {
+		// Closing a PTY's stdin can close its output before a short command is
+		// drained (e.g. SSH exec with a requested PTY and no input). Ctrl-D is
+		// still delivered as terminal data; disconnect cancels the session.
+		in = ttyInput{ctx: ctx, Reader: in}
+	}
 	return exec.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: in, Stdout: out, Stderr: stderr, Tty: tty, TerminalSizeQueue: sizes})
 }
 
@@ -106,4 +112,21 @@ func sameTarget(a, b Target) error {
 		return fmt.Errorf("target lifetime changed: %w", ErrDenied)
 	}
 	return nil
+}
+
+type ttyInput struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r ttyInput) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF {
+		if n > 0 {
+			return n, nil
+		}
+		<-r.ctx.Done()
+		return 0, r.ctx.Err()
+	}
+	return n, err
 }

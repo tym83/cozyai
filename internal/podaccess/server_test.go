@@ -347,3 +347,25 @@ func TestSSHRevocationClosesActiveExec(t *testing.T) {
 		t.Fatal("SSH session survived revoked key/target")
 	}
 }
+
+func TestTTYInputKeepsOutputOpenUntilSessionEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	input := ttyInput{ctx: ctx, Reader: strings.NewReader("")}
+	done := make(chan error, 1)
+	go func() { _, err := input.Read(make([]byte, 1)); done <- err }()
+	select {
+	case <-done:
+		t.Fatal("PTY received EOF before command finished")
+	case <-time.After(10 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stdin did not unblock on disconnect")
+	}
+}
