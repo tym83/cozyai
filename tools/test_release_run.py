@@ -24,3 +24,64 @@ class ReleaseRunTests(unittest.TestCase):
                     (d / "image.txt").write_text("wrong-subject")
             with self.assertRaisesRegex(ValueError, "subject mismatch"):
                 generate(root, "a" * 40, "run")
+
+
+class CompleteRunTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.commit = "a" * 40
+        for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader"):
+            for variant in ("standard", "fips"):
+                identity = name + "-" + variant
+                image = "ghcr.io/tym83/" + name
+                digest = "sha256:" + "b" * 64
+                self.write("subjects/" + identity + ".json", {"name": identity, "image": image, "digest": digest})
+                folder = "materials/materials-" + identity + "/"
+                self.write(folder + "image.txt", image + "@" + digest)
+                for arch in ("amd64", "arm64"):
+                    self.write(folder + arch + ".cdx.json", {"bomFormat": "CycloneDX", "components": [{}]})
+                    self.write(folder + arch + ".spdx.json", {"spdxVersion": "SPDX-2.3", "packages": [{}]})
+                    self.write(folder + arch + ".vex.json", {"@context": "https://openvex.dev/ns/v0.2.0", "statements": []})
+                    self.write(folder + arch + ".scan.json", {"SchemaVersion": 2, "Results": [{"Vulnerabilities": []}]})
+                self.write(folder + "signature-verification.json", {})
+                self.write(folder + "attestations.jsonl", {})
+                self.write(folder + "provenance-verification.json", {"predicate": {"invocation": {"configSource": {"digest": {"sha1": self.commit}, "entryPoint": ".github/workflows/images.yml"}}}})
+        self.write("e2e/network-probe.json", {"status": "passed", "directPublicBlocked": 3, "proxyHTTPS": 1, "directTargetBlocked": True, "elapsedSeconds": 12})
+        for name in ("probe-cis.json", "cozyai-platform-audit.json", "cozyai-meter-agent-audit.json"):
+            self.write("e2e/" + name, {"findings": [], "podTemplates": 3})
+        events = [{"Action": "pass", "Package": "github.com/tym83/cozyai/internal/" + name} for name in
+                  ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact")]
+        events += [{"Action": "pass", "Test": name} for name in ("TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS")]
+        self.write("fips/fips-tests.jsonl", "\n".join(json.dumps(e) for e in events))
+        self.write("fips/startup-checks.log", "\n".join("bin/" + name + ": downgrade refused" for name in
+                   ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "model-artifact")))
+        self.write("e2e/evidence-tests.log", "Ran 8 tests\nOK\n")
+
+    def write(self, name, value):
+        p = self.root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(value if isinstance(value, str) else json.dumps(value))
+
+    def test_complete_and_wrong_commit(self):
+        result = generate(self.root, self.commit, "test-run")
+        self.assertEqual({s["id"] for s in result["scenarios"]}, {"K5", "K8", "K9", "K20"})
+        with self.assertRaisesRegex(ValueError, "source"):
+            generate(self.root, "c" * 40, "test-run")
+
+    def test_failed_network(self):
+        self.write("e2e/network-probe.json", {"status": "passed", "directPublicBlocked": 2})
+        with self.assertRaisesRegex(ValueError, "network"):
+            generate(self.root, self.commit, "test-run")
+
+    def test_missing_fips_coverage(self):
+        self.write("fips/fips-tests.jsonl", '{"Action":"pass"}\n')
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            generate(self.root, self.commit, "test-run")
+
+    def test_critical_scan(self):
+        self.write("materials/materials-controller-fips/amd64.scan.json",
+                   {"SchemaVersion": 2, "Results": [{"Vulnerabilities": [{"Severity": "CRITICAL"}]}]})
+        with self.assertRaisesRegex(ValueError, "critical"):
+            generate(self.root, self.commit, "test-run")

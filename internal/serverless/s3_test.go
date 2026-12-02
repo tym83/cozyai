@@ -1,6 +1,7 @@
 package serverless
 
 import (
+	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,7 @@ import (
 func TestS3RoundTrip(t *testing.T) {
 	var data []byte
 	calls := 0
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if r.URL.Path != "/bucket/endpoint/object" {
 			t.Error(r.URL.Path)
@@ -28,8 +29,15 @@ func TestS3RoundTrip(t *testing.T) {
 			data = nil
 		}
 	}))
+	ts.TLS = security.TLSConfig()
+	ts.StartTLS()
 	defer ts.Close()
-	s := &S3{Endpoint: ts.URL, Bucket: "bucket", Region: "us-east-1", AccessKey: "test", SecretKey: "test-secret-at-least-32-bytes-long", Client: ts.Client()}
+	client := ts.Client()
+	transport := client.Transport.(*http.Transport)
+	transport.TLSClientConfig.CurvePreferences = security.TLSConfig().CurvePreferences
+	transport.TLSClientConfig.MinVersion = security.TLSConfig().MinVersion
+	transport.TLSClientConfig.CipherSuites = security.TLSConfig().CipherSuites
+	s := &S3{Endpoint: ts.URL, Bucket: "bucket", Region: "us-east-1", AccessKey: "test", SecretKey: "test-secret-at-least-32-bytes-long", Client: client}
 	if e := s.Put(t.Context(), "endpoint/object", []byte(`{"test":1}`)); e != nil {
 		t.Fatal(e)
 	}

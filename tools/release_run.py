@@ -49,6 +49,14 @@ def generate(root, commit, run_id):
     events = [json.loads(line) for line in (root / "fips/fips-tests.jsonl").read_text().splitlines()]
     if any(e.get("Action") == "fail" for e in events) or not any(e.get("Action") == "pass" for e in events):
         raise ValueError("FIPS tests did not pass")
+    passed_packages = {e.get("Package") for e in events if e.get("Action") == "pass" and not e.get("Test")}
+    required_packages = {"github.com/tym83/cozyai/internal/" + name for name in
+                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact")}
+    if not required_packages.issubset(passed_packages):
+        raise ValueError("FIPS key-path package coverage is incomplete")
+    passed_tests = {e.get("Test") for e in events if e.get("Action") == "pass"}
+    if not {"TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS"}.issubset(passed_tests):
+        raise ValueError("required cryptographic policy tests did not run")
     checks = (root / "fips/startup-checks.log").read_text().splitlines()
     if len(checks) != 7 or any(not line.endswith(": downgrade refused") for line in checks):
         raise ValueError("missing binary startup downgrade check")

@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: Image to publish from the selected ref
-        type: choice
-        options: [all, downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, sandbox-api, gateway, serverless, meter, meter-agent, runtime-audit]
+        description: "Component to publish, or all for complete release evidence"
         default: all
+        type: choice
+        options: [all, controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
   push:
     branches: [main, feat/hardening]
     tags: ["v*"]
@@ -25,7 +25,7 @@ jobs:
     strategy:
       max-parallel: 2
       matrix:
-        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
         variant: [standard, fips]
         exclude:
           - {name: evaluation, variant: fips}
@@ -84,21 +84,23 @@ jobs:
           COMPONENT: ${{ matrix.name }}
           VARIANT: ${{ matrix.variant }}
         run: |
-          binary="/$COMPONENT"
-          if [ "$COMPONENT" = downloader ]; then
-            binary=/usr/local/bin/model-artifact
-            docker run --rm --platform linux/amd64 --entrypoint /usr/bin/python3 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL; print("downloader imports passed")'
-            docker run --rm --platform linux/amd64 --entrypoint /usr/local/bin/model_signing "$IMAGE" verify sigstore --help | grep -- --identity_provider
-          fi
-          docker run --rm --platform linux/amd64 --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
-          grep -Ei 'usage' /tmp/runtime-help.log
-          if [ "$VARIANT" = fips ]; then
-            if docker run --rm --platform linux/amd64 --env GODEBUG=fips140=off --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-downgrade.log 2>&1; then
-              echo 'image accepted FIPS downgrade' >&2
-              exit 1
+          for arch in amd64 arm64; do
+            binary="/$COMPONENT"
+            if [ "$COMPONENT" = downloader ]; then
+              binary=/usr/local/bin/model-artifact
+              docker run --rm --platform "linux/$arch" --entrypoint /usr/bin/python3 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL; print("downloader imports passed")'
+              docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/model_signing "$IMAGE" verify sigstore --help | grep -- --identity_provider
             fi
-            grep -q 'required FIPS module v1.0.0 is not active' /tmp/runtime-downgrade.log
-          fi
+            docker run --rm --platform "linux/$arch" --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
+            grep -Ei 'usage' /tmp/runtime-help.log
+            if [ "$VARIANT" = fips ]; then
+              if docker run --rm --platform "linux/$arch" --env GODEBUG=fips140=off --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-downgrade.log 2>&1; then
+                echo 'image accepted FIPS downgrade' >&2
+                exit 1
+              fi
+              grep -q 'required FIPS module v1.0.0 is not active' /tmp/runtime-downgrade.log
+            fi
+          done
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign the published digest (keyless)
         env:
@@ -254,6 +256,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+      - name: Fetch modules before strict runtime enforcement
+        run: go mod download
       - name: Strict approved-algorithm paths
         env:
           GOFIPS140: v1.0.0
@@ -261,7 +265,7 @@ jobs:
           COZYAI_TEST_VALKEY_ADDR: localhost:6379
         run: |
           mkdir -p artifacts
-          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact > artifacts/fips-tests.jsonl
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
       - name: Every shipped Go binary rejects FIPS downgrade
         env:
           GOFIPS140: v1.0.0
@@ -278,11 +282,13 @@ jobs:
             printf '%s: downgrade refused\n' "$binary" >> artifacts/startup-checks.log
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
           name: bank-fips
           path: artifacts/
           if-no-files-found: error
   evidence-release:
+    if: github.event_name != 'workflow_dispatch' || inputs.component == 'all'
     needs: [release-materials, bank-e2e, fips-evidence]
     runs-on: ubuntu-latest
     permissions:

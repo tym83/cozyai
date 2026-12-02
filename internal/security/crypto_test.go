@@ -7,6 +7,8 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,5 +86,18 @@ func TestApprovedAlgorithms(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestStartupRejectsInvalidCA(t *testing.T) {
+	if os.Getenv("COZYAI_SECURITY_SUBPROCESS") == "invalid-ca" {
+		Startup()
+		os.Exit(0)
+	}
+	command := exec.Command(os.Args[0], "-test.run=^TestStartupRejectsInvalidCA$")
+	command.Env = append(os.Environ(), "COZYAI_SECURITY_SUBPROCESS=invalid-ca", "SSL_CERT_FILE="+filepath.Join(t.TempDir(), "missing.pem"))
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "configured corporate CA bundle is unreadable or invalid") {
+		t.Fatalf("invalid CA did not fail startup: %s (%v)", output, err)
 	}
 }

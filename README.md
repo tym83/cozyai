@@ -4,6 +4,8 @@ AI/ML layer for [Cozystack](https://cozystack.io): an OpenAI-compatible model ga
 
 Status: under active development.
 
+Deployment controls: [hardening](docs/hardening.md), [STRIDE threat model](docs/threat-model.md), and [signed release evidence](docs/release-evidence.md).
+
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).

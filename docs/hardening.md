@@ -6,6 +6,10 @@ GPU firmware or customer images. Treat those as separate assurance boundaries.
 
 ## Cryptography
 
+Use Go 1.26.5 or later in the 1.26 series; CI must not select the initial
+1.26.0 TLS defaults for strict-mode runs. Dependencies are fetched before
+applying the test-only strict runtime setting.
+
 Every platform Go binary calls `security.Startup` before creating clients or
 listeners. It checks an RFC 4231 HMAC-SHA256 vector. Go's cryptographic module
 performs its own integrity and algorithm self-tests. FIPS images are built with
