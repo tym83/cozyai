@@ -38,7 +38,7 @@ func execTarget(t *testing.T, tenant string) *rest.Config {
 	execAttempts[tenant] = true
 	cluster := strings.TrimPrefix(tenant, "tenant-")
 	manifest := `{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozyai-e2e"}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"role-exec","namespace":"cozyai-e2e","labels":{"ai.aenix.io/e2e":"roles"}},"spec":{"automountServiceAccountToken":false,"activeDeadlineSeconds":7200,"restartPolicy":"Never","containers":[{"name":"probe","image":"busybox:1.37","command":["sh","-ec","echo cozyai-e2e >/tmp/index.html; exec httpd -f -p 8080 -h /tmp"],"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}}}]}}]}`
-	if _, err := cp(cluster, []byte(manifest), "apply", "-f", "-"); err != nil {
+	if _, err := cp(cluster, []byte(manifest), "apply", "--validate=false", "-f", "-"); err != nil {
 		t.Fatal(err)
 	}
 	owner := t

@@ -212,4 +212,4 @@ func exchange(ctx context.Context, base, path, method, token string, body io.Rea
 	return resp.StatusCode, b, err
 }
 
-var drivers = map[string]func(*testing.T, *result){"B1": runSDKCompatibility}
+var drivers = map[string]func(*testing.T, *result){}

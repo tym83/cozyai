@@ -1,0 +1,11 @@
+apiVersion: apps.cozystack.io/v1alpha1
+kind: Bucket
+metadata:
+  name: cozyai-models
+  namespace: tenant-aiprov
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  users:
+    controller:
+      readonly: false

@@ -155,3 +155,9 @@ func modelIsolation(t *testing.T, r *result) {
 	}
 }
 func init() { drivers["A5"] = keyRevocation; drivers["A8"] = modelIsolation }
+
+func errorCode(body []byte) string {
+	var v struct{ Error struct{ Code string } }
+	_ = json.Unmarshal(body, &v)
+	return v.Error.Code
+}
