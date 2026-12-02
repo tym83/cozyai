@@ -106,7 +106,7 @@ func fixture(t *testing.T) (*Service, store.APIKey, *ai.AgentPolicy, *mcpFake) {
 	s := &Service{Reader: c, Guard: guardFunc(func(context.Context, guardrails.Request) (guardrails.Decision, error) {
 		return guardrails.Decision{Action: "allow"}, nil
 	}), Audit: &auditFake{}, Limits: limiterFake{}, Exchange: &exchangeFake{}, MCP: m, Identity: authFake{identity.User{Subject: "alice", Memberships: []identity.Membership{{Tenant: "tenant-bank", Role: identity.RoleUse}}}}, Models: &modelFake{}}
-	return s, store.APIKey{ID: "key", Tenant: "tenant-bank", Owner: "alice", OwnerKind: "user"}, p, m
+	return s, store.APIKey{AgentPolicy: "analyst", ID: "key", Tenant: "tenant-bank", Owner: "alice", OwnerKind: "user"}, p, m
 }
 func request(s *Service, k store.APIKey, body, path string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "/v1/agents/analyst/"+path, strings.NewReader(body))
@@ -343,5 +343,38 @@ func TestExternalDLPRewritesEveryAttempt(t *testing.T) {
 	w := request(s, k, `{"input":"synthetic-secret","classification":"internal"}`, "chat/completions")
 	if w.Code != 200 || checks != 1 || strings.Contains(model.messages[1].Content, "synthetic-secret") {
 		t.Fatal(w.Code, checks, model.messages)
+	}
+}
+
+func TestGovernedKeysCannotBypassThroughLegacyInference(t *testing.T) {
+	s, k, p, _ := fixture(t)
+	if err := s.LegacyAllowed(t.Context(), k); err != ErrDenied {
+		t.Fatal("bound key allowed", err)
+	}
+	p.Spec.Suspended = true
+	if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LegacyAllowed(t.Context(), k); err != ErrDenied {
+		t.Fatal("kill switch bypass", err)
+	}
+	k.ID = "unbound-model-key"
+	k.AgentPolicy = ""
+	if err := s.LegacyAllowed(t.Context(), k); err != nil {
+		t.Fatal("ordinary model key blocked", err)
+	}
+}
+
+func TestDeletedPolicyDoesNotDetachAgentKey(t *testing.T) {
+	s, k, p, _ := fixture(t)
+	if err := s.Reader.(client.Client).Delete(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LegacyAllowed(t.Context(), k); err != ErrDenied {
+		t.Fatal("deleted policy unbound key", err)
+	}
+	w := request(s, k, toolBody, "tools/call")
+	if w.Code != 403 {
+		t.Fatal(w.Code)
 	}
 }

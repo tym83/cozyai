@@ -24,6 +24,7 @@ subjects:
     name: cozyai-gateway
     namespace: {{ .Release.Namespace }}
 {{- range $namespace, $secrets := .Values.gateway.agentCredentialSecrets }}
+{{- if or (not (kindIs "slice" $secrets)) (not $secrets) }}{{ fail "agentCredentialSecrets entries require a nonempty list of Secret names" }}{{ end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

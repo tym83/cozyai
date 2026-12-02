@@ -24,7 +24,7 @@ var _ APIKeys = (*PGAPIKeys)(nil)
 
 const apiKeyColumns = `id::text, prefix, hmac, hmac_key_id, name, owner_kind, owner, tenant, org, tier, project, component,
 	aisystem, allowed_models, rpm_limit, tpm_limit, max_concurrency, budget::text, budget_period, allowed_cidrs::text[],
-	expires_at, created_at, updated_at, revoked_at, source, coalesce(k8s_ref, '')`
+	expires_at, created_at, updated_at, revoked_at, source, coalesce(k8s_ref, ''), agent_policy`
 
 func scanAPIKey(row pgx.Row) (APIKey, error) {
 	var k APIKey
@@ -32,7 +32,7 @@ func scanAPIKey(row pgx.Row) (APIKey, error) {
 	var cidrs []string
 	err := row.Scan(&k.ID, &k.Prefix, &k.HMAC, &k.HMACKeyID, &k.Name, &k.OwnerKind, &k.Owner, &k.Tenant, &k.Org, &k.Tier,
 		&k.Project, &k.Component, &k.AISystem, &k.AllowedModels, &k.RPMLimit, &k.TPMLimit, &k.MaxConcurrency, &budget, &period,
-		&cidrs, &k.ExpiresAt, &k.CreatedAt, &k.UpdatedAt, &k.RevokedAt, &k.Source, &k.K8sRef)
+		&cidrs, &k.ExpiresAt, &k.CreatedAt, &k.UpdatedAt, &k.RevokedAt, &k.Source, &k.K8sRef, &k.AgentPolicy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return APIKey{}, ErrNotFound
 	}
@@ -83,15 +83,15 @@ func keyArgs(k APIKey) []any {
 	}
 	return []any{k.ID, k.Prefix, k.HMAC, k.HMACKeyID, k.Name, k.OwnerKind, k.Owner, k.Tenant, k.Org, k.Tier, k.Project,
 		k.Component, k.AISystem, models, k.RPMLimit, k.TPMLimit, k.MaxConcurrency, budget, period, cidrs, k.ExpiresAt,
-		source, ref}
+		source, ref, k.AgentPolicy}
 }
 
 // Create inserts a new key. A duplicate prefix or HMAC returns ErrConflict.
 func (s *PGAPIKeys) Create(ctx context.Context, k APIKey) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO api_keys (id, prefix, hmac, hmac_key_id, name, owner_kind, owner, tenant, org, tier,
 		project, component, aisystem, allowed_models, rpm_limit, tpm_limit, max_concurrency, budget, budget_period, allowed_cidrs,
-		expires_at, source, k8s_ref)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::numeric, $19, $20::cidr[], $21, $22, $23)`,
+		expires_at, source, k8s_ref, agent_policy)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::numeric, $19, $20::cidr[], $21, $22, $23, $24)`,
 		keyArgs(k)...)
 	return mapUnique(err)
 }
@@ -109,15 +109,15 @@ func (s *PGAPIKeys) UpsertGitOps(ctx context.Context, k APIKey) error {
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO api_keys (id, prefix, hmac, hmac_key_id, name, owner_kind, owner, tenant, org, tier,
 		project, component, aisystem, allowed_models, rpm_limit, tpm_limit, max_concurrency, budget, budget_period, allowed_cidrs,
-		expires_at, source, k8s_ref)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::numeric, $19, $20::cidr[], $21, $22, $23)
+		expires_at, source, k8s_ref, agent_policy)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::numeric, $19, $20::cidr[], $21, $22, $23, $24)
 		ON CONFLICT (k8s_ref) DO UPDATE SET
 			prefix = CASE WHEN length(EXCLUDED.hmac) > 0 THEN EXCLUDED.prefix ELSE api_keys.prefix END,
 			hmac = CASE WHEN length(EXCLUDED.hmac) > 0 THEN EXCLUDED.hmac ELSE api_keys.hmac END,
 			hmac_key_id = CASE WHEN length(EXCLUDED.hmac) > 0 THEN EXCLUDED.hmac_key_id ELSE api_keys.hmac_key_id END,
 			name = EXCLUDED.name, owner_kind = EXCLUDED.owner_kind, owner = EXCLUDED.owner, tenant = EXCLUDED.tenant,
 			org = EXCLUDED.org, tier = EXCLUDED.tier, project = EXCLUDED.project, component = EXCLUDED.component,
-			aisystem = EXCLUDED.aisystem, allowed_models = EXCLUDED.allowed_models, rpm_limit = EXCLUDED.rpm_limit,
+			agent_policy = EXCLUDED.agent_policy, aisystem = EXCLUDED.aisystem, allowed_models = EXCLUDED.allowed_models, rpm_limit = EXCLUDED.rpm_limit,
 			tpm_limit = EXCLUDED.tpm_limit, max_concurrency = EXCLUDED.max_concurrency, budget = EXCLUDED.budget,
 			budget_period = EXCLUDED.budget_period, allowed_cidrs = EXCLUDED.allowed_cidrs, expires_at = EXCLUDED.expires_at,
 			revoked_at = NULL, updated_at = now()`, keyArgs(k)...)

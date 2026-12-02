@@ -43,6 +43,9 @@ func (s *Service) policy(ctx context.Context, k store.APIKey, agent string) (*ai
 		return nil, nil, ErrUnavailable
 	}
 
+	if k.AgentPolicy != agent && !strings.HasPrefix(k.ID, "oidc-") {
+		return nil, nil, ErrDenied
+	}
 	var usage ai.UsagePolicy
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &usage); err != nil && !apierrors.IsNotFound(err) {
 		return nil, nil, ErrUnavailable
@@ -88,10 +91,6 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k store.APIKey) 
 		w.WriteHeader(405)
 		return
 	}
-	if r.Header.Get("Origin") != "" {
-		writeFailure(w, ErrDenied)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	e := Event{ID: uuid.NewString(), Tenant: k.Tenant, Agent: path[0], KeyID: k.ID, Resource: strings.Join(path[1:], "/"), Phase: "received", Outcome: "pending"}
@@ -100,6 +99,9 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k store.APIKey) 
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if r.Header.Get("Origin") != "" {
+		err = ErrDenied
+	}
 	var result json.RawMessage
 	if err == nil {
 		if path[1] == "tools" {
@@ -257,6 +259,30 @@ func (s *Service) admit(ctx context.Context, k store.APIKey, agent string, rpm i
 	}
 	if k.RPMLimit != nil {
 		return s.Limits.Allow(ctx, k.Tenant+"/key/"+k.ID, int64(*k.RPMLimit))
+	}
+	return nil
+}
+
+// LegacyAllowed prevents a governed key from bypassing its agent policy by
+// calling ordinary inference/file/batch routes. Use a separate scoped key for
+// internal-model upstreams; binding that key would create an authorization loop.
+func (s *Service) LegacyAllowed(ctx context.Context, k store.APIKey) error {
+	if k.AgentPolicy != "" {
+		return ErrDenied
+	}
+	if s.Reader == nil {
+		return ErrUnavailable
+	}
+	var policies ai.AgentPolicyList
+	if err := s.Reader.List(ctx, &policies, client.InNamespace(k.Tenant)); err != nil {
+		return ErrUnavailable
+	}
+	for _, p := range policies.Items {
+		for _, b := range p.Spec.Bindings {
+			if b.KeyID == k.ID {
+				return ErrDenied
+			}
+		}
 	}
 	return nil
 }

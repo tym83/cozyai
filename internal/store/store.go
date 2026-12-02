@@ -33,6 +33,7 @@ const NotifyChannelAPIKeys = "cozyai_api_keys"
 
 // APIKey is a gateway key record. The plaintext key is never stored.
 type APIKey struct {
+	AgentPolicy    string
 	ID             string
 	Prefix         string
 	HMAC           []byte

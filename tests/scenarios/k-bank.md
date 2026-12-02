@@ -8,8 +8,10 @@ in `-agents-e2e`. Never use another tenant's policies or data. Driver prerequisi
 HTTPS gateway with agents enabled, a test key and verified same-tenant OIDC
 subject token, and named fixtures `bank-agents-e2e` (RPM >= 1000, bound key,
 MCP server/tool `bank-agents-e2e/read`), `bank-agents-e2e-unbound` (different key),
-and `bank-agents-e2e-fallback` (internal 503 followed by provider stubs allowing
-only public/internal). The first policy is an API-managed test fixture so the
+and `bank-agents-e2e-fallback` (a separate agent-bound key in
+`AGENTS_E2E_FALLBACK_KEY`, internal 503 followed by provider stubs allowing
+only public/internal). Both agent keys set `spec.agentPolicy` to their corresponding policy name.
+The first policy is an API-managed test fixture so the
 driver can temporarily patch its switch. The driver's env variables are documented
 in its header; keep keys in the environment and out of evidence.
 

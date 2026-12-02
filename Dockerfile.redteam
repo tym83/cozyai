@@ -1,12 +1,17 @@
 FROM python:3.12-slim AS build
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cargo pkg-config libssl-dev unixodbc-dev && rm -rf /var/lib/apt/lists/*
+# Share only the CPU runtime; garak and PyRIT require incompatible OpenAI SDKs.
 RUN pip install --no-cache-dir torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
-RUN pip install --no-cache-dir 'garak==0.12.0' 'pyrit==0.13.0' 'boto3==1.35.99'
+COPY images/evaluation/constraints.txt /opt/garak-constraints.txt
+RUN python -m venv --system-site-packages /opt/garak && /opt/garak/bin/pip install --no-cache-dir -c /opt/garak-constraints.txt 'garak==0.12.0'
+RUN python -m venv --system-site-packages /opt/pyrit && /opt/pyrit/bin/pip install --no-cache-dir 'pyrit==0.13.0' 'boto3==1.35.99'
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libmagic1 libgomp1 libodbc2 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local /usr/local
+COPY --from=build /opt/garak /opt/garak
+COPY --from=build /opt/pyrit /opt/pyrit
 COPY images/redteam/runner.py /opt/cozyai/runner.py
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
 USER 65532:65532
-ENTRYPOINT ["python", "/opt/cozyai/runner.py"]
+ENTRYPOINT ["/opt/pyrit/bin/python", "/opt/cozyai/runner.py"]

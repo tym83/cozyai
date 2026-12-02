@@ -24,7 +24,7 @@ jobs:
           cache-from: type=gha,scope=redteam
           cache-to: type=gha,mode=max,scope=redteam
       - name: Execute actual red-team engines without GPUs
-        run: docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 -v "$PWD/images/redteam/smoke.py:/opt/cozyai/smoke.py:ro" --entrypoint python cozyai-redteam:test /opt/cozyai/smoke.py
+        run: docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 -v "$PWD/images/redteam/smoke.py:/opt/cozyai/smoke.py:ro" --entrypoint /opt/pyrit/bin/python cozyai-redteam:test /opt/cozyai/smoke.py
   governance:
     runs-on: ubuntu-latest
     services:

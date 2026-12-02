@@ -174,6 +174,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.Agents.Serve(w, r, k)
 		return
 	}
+	if k.AgentPolicy != "" {
+		writeError(w, apierr.New(403, apierr.CodeForbidden, "agent-bound key cannot use ordinary routes"))
+		return
+	}
+	if s.Agents != nil {
+		if err := s.Agents.LegacyAllowed(r.Context(), k); err != nil {
+			if errors.Is(err, agents.ErrDenied) {
+				writeError(w, apierr.New(403, apierr.CodeForbidden, "governed key must use its agent route"))
+			} else {
+				writeError(w, apierr.New(503, apierr.CodeUnavailable, "agent authorization unavailable"))
+			}
+			return
+		}
+	}
 	if r.URL.Path == "/v1/models" && r.Method == "GET" {
 		models, err := s.Router.List(r.Context(), k)
 		if err != nil {

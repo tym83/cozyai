@@ -333,3 +333,9 @@ The AISystem reconciler selects `core.Options.Images.RedTeam` for these Jobs,
 requires a pinned digest, runs them in the resolved workload cluster, and collects
 numeric `failure_rate`/`attempts` from their termination messages. No new reconciler
 registration or competing status writer is introduced.
+
+`APIKey.spec.agentPolicy` is projected into `api_keys.agent_policy` by the existing
+key writer (migration 0006). Nonempty bindings cannot be detached/reassigned;
+policy deletion never turns an agent key into an ordinary inference key.
+Agent API-key requests require an exact binding; OIDC users retain their verified
+subject bindings. Tenant UsagePolicy suspension applies to both agent routes.

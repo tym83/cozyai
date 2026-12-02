@@ -37,7 +37,11 @@ may resolve to internal addresses intentionally. TLS trust uses the process
 system CA bundle (including the bank CA); redirects are never followed.
 
 See [policy.yaml](examples/agents/policy.yaml). `bindings[].keyID` is the
-APIKey runtime ID (`status.keyID`), not the secret or prefix. For OIDC it is
+APIKey runtime ID (`status.keyID`), not the secret or prefix. API-key agent
+credentials must also set `APIKey.spec.agentPolicy` to this policy name. This
+binding cannot be removed or reassigned; issue a new key for another agent.
+It is projected into the key store and still blocks ordinary inference after
+policy deletion, including when the agents module is disabled. For OIDC it is
 `oidc-` followed by lowercase SHA-256 of `tenant + NUL + verified subject`.
 Both the binding and MCPServer must allow the exact server/tool. Empty tool
 lists grant nothing. Grants from distinct keys never combine. Registry deletion,
@@ -160,3 +164,8 @@ detector. `python3 -m unittest discover -s images/redteam` checks report parsing
 without heavy dependencies. CI builds the image and runs both actual engines.
 See [K15–K17](../tests/scenarios/k-bank.md) and the executable
 [stand driver](../tests/e2e/agents.py). No GPU, NCCL or RDMA is used by this scope.
+
+A key bound by any AgentPolicy cannot bypass governance through ordinary
+inference/files/batches/models routes: the gateway returns 403. The internal
+model route therefore needs a separate, unbound model credential. If policy
+listing fails, legacy routes fail closed while the agents module is enabled.

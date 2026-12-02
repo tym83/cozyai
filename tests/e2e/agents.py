@@ -2,7 +2,7 @@
 """K15–K17 live driver. Uses only an isolated *-agents-e2e namespace.
 
 Required environment: AGENTS_E2E_URL, AGENTS_E2E_KEY, AGENTS_E2E_SUBJECT,
-AGENTS_E2E_NAMESPACE. Fixtures described in docs/agents.md and k-bank.md.
+AGENTS_E2E_NAMESPACE, AGENTS_E2E_FALLBACK_KEY. Fixtures described in docs/agents.md and k-bank.md.
 Writes metadata-only evidence to --output; never prints credentials/responses.
 """
 import argparse
@@ -43,7 +43,7 @@ def main():
 
     def call(policy, route, body):
         req = urllib.request.Request(env["URL"].rstrip("/") + "/v1/agents/" + policy + "/" + route,
-                                     data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + env["KEY"],
+                                     data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + (os.environ["AGENTS_E2E_FALLBACK_KEY"] if policy.endswith("-fallback") else env["KEY"]),
                                      "X-Subject-Token": env["SUBJECT"], "X-Tenant": env["NAMESPACE"], "Content-Type": "application/json"})
         try:
             with opener.open(req, timeout=35) as response:

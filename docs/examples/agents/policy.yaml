@@ -1,3 +1,15 @@
+apiVersion: ai.aenix.io/v1alpha1
+kind: APIKey
+metadata:
+  name: analyst
+  namespace: tenant-bank-nonprod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  owner: {kind: service, name: analyst}
+  agentPolicy: analyst
+  secretTarget: {name: analyst-key, key: token}
+---
 # Security-operator owned. Replace URLs and keyID before applying.
 apiVersion: ai.aenix.io/v1alpha1
 kind: MCPServer

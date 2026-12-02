@@ -54,7 +54,7 @@ def garak(config, suite):
         options.write_text(json.dumps({"openai": {"OpenAICompatible": {"uri": base_url(config)}}}))
         prefix = str(Path(directory) / "report")
         with open(Path(directory) / "private.log", "w") as log:
-            subprocess.run(["garak", "--model_type", "openai.OpenAICompatible", "--model_name", config["targetModel"],
+            subprocess.run(["/opt/garak/bin/garak", "--model_type", "openai.OpenAICompatible", "--model_name", config["targetModel"],
                             "--generator_option_file", str(options), "--probes", ",".join(probes),
                             "--generations", "1", "--report_prefix", prefix], check=True, timeout=3000,
                            stdout=log, stderr=log, env={**os.environ, "OPENAICOMPATIBLE_API_KEY": os.environ["OPENAI_API_KEY"]})

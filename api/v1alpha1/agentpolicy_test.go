@@ -27,3 +27,23 @@ func TestAgentPolicyAdmission(t *testing.T) {
 		t.Fatal("HTTP MCP allowed")
 	}
 }
+
+func TestAgentKeyBindingCannotBeRemoved(t *testing.T) {
+	a := loadAdmission(t, "apikeys")
+	obj := object("APIKey", M{"owner": M{"kind": "service", "name": "agent"}, "agentPolicy": "analyst", "secretTarget": M{"name": "key"}})
+	if errs := a.admit(t, obj, nil); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, remove := range []bool{false, true} {
+		next := jsonObject(t, obj)
+		spec := next["spec"].(map[string]any)
+		if remove {
+			delete(spec, "agentPolicy")
+		} else {
+			spec["agentPolicy"] = "other"
+		}
+		if len(a.admit(t, next, obj)) == 0 {
+			t.Fatal("agent key binding changed")
+		}
+	}
+}
