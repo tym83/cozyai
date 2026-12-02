@@ -12,7 +12,7 @@ case "$T" in
 esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 STATE="$DIR/.state"; KCFG="$STATE/$NS-computeplane.kubeconfig"
-MGMT=(kubectl --kubeconfig "${MGMT_KUBECONFIG:-$HOME/workshop.txt}" --context "${MGMT_CONTEXT:-admin@workshop}")
+MGMT=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
 mkdir -p "$STATE"; chmod 700 "$STATE"
 if [ ! -s "$KCFG" ]; then
   "${MGMT[@]}" -n "$NS" get secret computeplane-cluster-admin-kubeconfig \
