@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"github.com/redis/go-redis/v9"
+	"k8s.io/client-go/tools/record"
 	"strings"
 	"time"
 
@@ -27,12 +28,13 @@ import (
 
 type Reconciler struct {
 	client.Client
-	Options core.Options
-	Idle    IdleGate
+	Recorder record.EventRecorder
+	Options  core.Options
+	Idle     IdleGate
 }
 
 func Setup(mgr ctrl.Manager, opts core.Options) error {
-	r := &Reconciler{Client: mgr.GetClient(), Options: opts}
+	r := &Reconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorderFor("cozyai-inference"), Options: opts}
 	if opts.ValkeyURL != "" {
 		config, err := redis.ParseURL(opts.ValkeyURL)
 		if err != nil {
@@ -99,7 +101,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	e.Status.Workload = api.WorkloadRef{Cluster: cl.Name, Namespace: cl.TenantNamespace}
 	finish := func() (ctrl.Result, error) {
 		core.SetCondition(&e.Status.Conditions, e.Generation, api.ConditionReady, e.Status.State == api.EndpointReady, string(e.Status.State), e.Status.Message)
-		return ctrl.Result{RequeueAfter: 5 * time.Second}, r.Status().Patch(ctx, &e, client.MergeFrom(before))
+		err := r.Status().Patch(ctx, &e, client.MergeFrom(before))
+		if err == nil {
+			core.RecordConditions(r.Recorder, &e, before.Status.Conditions, e.Status.Conditions)
+		}
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, err
 	}
 	fail := func(reason api.EndpointFailureReason, message string) (ctrl.Result, error) {
 		// Revoke all running revisions when the catalog or approval is no longer valid.
@@ -150,10 +156,18 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return fail(api.ReasonUnapproved, err.Error())
 		}
 	}
+	for _, artifact := range artifacts {
+		if artifact.Type == api.ModelTypeLoRAAdapter {
+			return fail(api.ReasonModelLoad, "a revision must reference a base model, not a LoRA adapter")
+		}
+	}
 	adapters := make([]Adapter, 0, len(e.Spec.LoRAAdapters))
 	for _, a := range e.Spec.LoRAAdapters {
 		artifact, err := ResolveArtifact(ctx, r.Client, e.Namespace, r.Options.ProviderNamespace, a.Model, "")
 		if err != nil {
+			return fail(api.ReasonUnapproved, err.Error())
+		}
+		if err := ValidateAdapter(artifact, e.Spec.Revisions); err != nil {
 			return fail(api.ReasonUnapproved, err.Error())
 		}
 		adapters = append(adapters, Adapter{Name: a.Name, Artifact: artifact})

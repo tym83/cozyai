@@ -49,8 +49,29 @@ func ResolveArtifact(ctx context.Context, c client.Reader, tenant, provider stri
 			if format == "" {
 				format = "safetensors"
 			}
-			return Artifact{Digest: status.Digest, Format: format, TrustRemoteCode: trust}, nil
+			return Artifact{Digest: status.Digest, Format: format, TrustRemoteCode: trust, Type: spec.Type, BaseModel: spec.BaseModel}, nil
 		}
 	}
 	return Artifact{}, fmt.Errorf("model digest has no current approval")
+}
+
+func ValidateAdapter(adapter Artifact, revisions []api.EndpointRevision) error {
+	if adapter.Type != api.ModelTypeLoRAAdapter || adapter.BaseModel == nil {
+		return fmt.Errorf("LoRA reference must identify an adapter with a base model")
+	}
+	if adapter.Format != "safetensors" {
+		return fmt.Errorf("LoRA adapters require safetensors")
+	}
+	kind := func(ref api.ModelReference) string {
+		if ref.Kind == "" {
+			return "Model"
+		}
+		return ref.Kind
+	}
+	for _, revision := range revisions {
+		if adapter.BaseModel.Name != revision.Model.Name || kind(*adapter.BaseModel) != kind(revision.Model) {
+			return fmt.Errorf("adapter base model does not match revision %s", revision.Name)
+		}
+	}
+	return nil
 }

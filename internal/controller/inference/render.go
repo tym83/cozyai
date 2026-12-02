@@ -22,6 +22,8 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // Artifact has already passed catalog and current approval checks.
 type Artifact struct {
+	Type            api.ModelType
+	BaseModel       *api.ModelReference
 	Digest          string
 	Format          api.ModelFormat
 	TrustRemoteCode bool

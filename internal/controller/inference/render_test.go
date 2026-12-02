@@ -91,3 +91,24 @@ func TestLoRAAndRemoteCode(t *testing.T) {
 		t.Fatal("uninstalled backend accepted")
 	}
 }
+
+func TestAdapterBaseBinding(t *testing.T) {
+	base := api.ModelReference{Name: "base"}
+	revisions := []api.EndpointRevision{{Name: "r", Model: base}}
+	for _, tc := range []struct {
+		name     string
+		artifact Artifact
+		valid    bool
+	}{
+		{"valid", Artifact{Type: api.ModelTypeLoRAAdapter, Format: "safetensors", BaseModel: &base}, true},
+		{"ordinary model", Artifact{Type: api.ModelTypeModel, Format: "safetensors", BaseModel: &base}, false},
+		{"wrong base", Artifact{Type: api.ModelTypeLoRAAdapter, Format: "safetensors", BaseModel: &api.ModelReference{Name: "other"}}, false},
+		{"wrong scope", Artifact{Type: api.ModelTypeLoRAAdapter, Format: "safetensors", BaseModel: &api.ModelReference{Kind: "ClusterModel", Name: "base"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ValidateAdapter(tc.artifact, revisions) == nil; got != tc.valid {
+				t.Fatalf("accepted=%v", got)
+			}
+		})
+	}
+}

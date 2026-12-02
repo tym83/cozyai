@@ -3,6 +3,7 @@ package approval
 
 import (
 	"context"
+	"k8s.io/client-go/tools/record"
 	"time"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
@@ -14,11 +15,12 @@ import (
 
 type Reconciler struct {
 	client.Client
+	Recorder          record.EventRecorder
 	ProviderNamespace string
 }
 
 func Setup(mgr ctrl.Manager, opts core.Options) error {
-	return ctrl.NewControllerManagedBy(mgr).For(&api.ModelApproval{}).Complete(&Reconciler{Client: mgr.GetClient(), ProviderNamespace: opts.ProviderNamespace})
+	return ctrl.NewControllerManagedBy(mgr).For(&api.ModelApproval{}).Complete(&Reconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorderFor("cozyai-approval"), ProviderNamespace: opts.ProviderNamespace})
 }
 
 // Matches evaluates current spec rather than a potentially stale Valid status.
@@ -64,5 +66,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		reason = "Expired"
 	}
 	core.SetCondition(&a.Status.Conditions, a.Generation, api.ConditionReady, a.Status.Valid, reason, "")
-	return ctrl.Result{RequeueAfter: 15 * time.Second}, r.Status().Patch(ctx, &a, client.MergeFrom(before))
+	err = r.Status().Patch(ctx, &a, client.MergeFrom(before))
+	if err == nil {
+		core.RecordConditions(r.Recorder, &a, before.Status.Conditions, a.Status.Conditions)
+	}
+	return ctrl.Result{RequeueAfter: 15 * time.Second}, err
 }

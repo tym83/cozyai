@@ -3,6 +3,8 @@ package model
 import (
 	"context"
 	"fmt"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/record"
 	"time"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
@@ -18,6 +20,7 @@ import (
 
 type Reconciler struct {
 	client.Client
+	Recorder      record.EventRecorder
 	Options       core.Options
 	ClusterScoped bool
 }
@@ -28,7 +31,7 @@ func Setup(mgr ctrl.Manager, opts core.Options) error {
 		if cluster {
 			obj = &api.ClusterModel{}
 		}
-		r := &Reconciler{Client: mgr.GetClient(), Options: opts, ClusterScoped: cluster}
+		r := &Reconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorderFor("cozyai-model"), Options: opts, ClusterScoped: cluster}
 		if err := ctrl.NewControllerManagedBy(mgr).For(obj).Complete(r); err != nil {
 			return err
 		}
@@ -54,6 +57,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err := r.Get(ctx, req.NamespacedName, obj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	oldConditions := append([]metav1.Condition(nil), status.Conditions...)
 	before := obj.DeepCopyObject().(client.Object)
 	tenant := obj.GetNamespace()
 	var cl *workload.Cluster
@@ -162,5 +166,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			core.SetCondition(&status.Conditions, obj.GetGeneration(), api.ConditionReady, false, "InvalidPipelineResult", err.Error())
 		}
 	}
-	return ctrl.Result{RequeueAfter: 15 * time.Second}, r.Status().Patch(ctx, obj, client.MergeFrom(before))
+	err = r.Status().Patch(ctx, obj, client.MergeFrom(before))
+	if err == nil {
+		core.RecordConditions(r.Recorder, obj, oldConditions, status.Conditions)
+	}
+	return ctrl.Result{RequeueAfter: 15 * time.Second}, err
 }
