@@ -69,9 +69,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	resolver := &core.Resolver{Workload: r.Options.Resolver, Management: r.Client, ProviderNamespace: r.Options.ProviderNamespace}
 	cl, err := resolver.Resolve(ctx, e.Namespace)
 	if err != nil {
-		return ctrl.Result{}, err
-	}
-	if _, err := core.EnsureNamespace(ctx, cl); err != nil {
+		e.Status.State = api.EndpointFailed
+		e.Status.Reason = api.ReasonNoCapacity
+		e.Status.Message = err.Error()
+		core.SetCondition(&e.Status.Conditions, e.Generation, api.ConditionReady, false, string(api.ReasonNoCapacity), err.Error())
+		if patchErr := r.Status().Patch(ctx, &e, client.MergeFrom(before)); patchErr != nil {
+			return ctrl.Result{}, patchErr
+		}
 		return ctrl.Result{}, err
 	}
 	selector := map[string]string{api.LabelEndpoint: e.Name, api.LabelTenant: e.Namespace, api.LabelManaged: "true"}
@@ -127,6 +131,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, err
 	}
 	fail := func(reason api.EndpointFailureReason, message string) (ctrl.Result, error) {
+		e.Status.Replicas = 0
+		e.Status.ReadyReplicas = 0
+		e.Status.ServiceURL = ""
+		for i := range e.Status.Revisions {
+			e.Status.Revisions[i].Replicas = 0
+			e.Status.Revisions[i].ReadyReplicas = 0
+			e.Status.Revisions[i].ServiceURL = ""
+		}
+		e.Status.State = api.EndpointFailed
+		e.Status.Reason = reason
+		e.Status.Message = message
+		result, err := finish()
+		if err != nil {
+			return result, err
+		}
 		// Revoke all running revisions when the catalog or approval is no longer valid.
 		var deployments appsv1.DeploymentList
 		if err := cl.Client.List(ctx, &deployments, client.InNamespace(cl.TenantNamespace), client.MatchingLabels{api.LabelEndpoint: e.Name, api.LabelTenant: e.Namespace}); err != nil {
@@ -140,18 +159,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 				return ctrl.Result{}, err
 			}
 		}
-		e.Status.Replicas = 0
-		e.Status.ReadyReplicas = 0
-		e.Status.ServiceURL = ""
-		for i := range e.Status.Revisions {
-			e.Status.Revisions[i].Replicas = 0
-			e.Status.Revisions[i].ReadyReplicas = 0
-			e.Status.Revisions[i].ServiceURL = ""
-		}
-		e.Status.State = api.EndpointFailed
-		e.Status.Reason = reason
-		e.Status.Message = message
-		return finish()
+		return result, nil
 	}
 	if e.Spec.Publish != nil && e.Spec.Publish.Visibility == api.VisibilityPublic && e.Namespace != r.Options.ProviderNamespace {
 		return fail(api.ReasonUnapproved, "Only provider endpoints may be public")
@@ -254,6 +262,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if !response.Allowed {
 			return fail(api.ReasonQuotaExceeded, response.Reason)
 		}
+	}
+	if _, err := core.EnsureNamespace(ctx, cl); err != nil {
+		return ctrl.Result{}, err
 	}
 	policy := NetworkPolicy(&e, cl.TenantNamespace, r.Options)
 	if cl.Name != "management" {

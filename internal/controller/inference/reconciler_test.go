@@ -34,7 +34,13 @@ func TestActivationAndRevocation(t *testing.T) {
 	mgmt := fake.NewClientBuilder().WithScheme(s).WithObjects(m, a, e).WithStatusSubresource(e).Build()
 	// The fake SSA converter cannot merge NetworkPolicy's schema. Preserve
 	// real SSA for Deployments/Services and emulate only NetworkPolicy persistence.
-	remote := fake.NewClientBuilder().WithScheme(s).WithInterceptorFuncs(interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+	remoteUnavailable := false
+	remote := fake.NewClientBuilder().WithScheme(s).WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+		if remoteUnavailable {
+			return fmt.Errorf("remote API unavailable")
+		}
+		return c.List(ctx, list, opts...)
+	}, Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
 		if obj.GetObjectKind().GroupVersionKind().Kind != "NetworkPolicy" {
 			return c.Patch(ctx, obj, p, opts...)
 		}
@@ -104,6 +110,17 @@ func TestActivationAndRevocation(t *testing.T) {
 	if err := mgmt.Delete(ctx, a); err != nil {
 		t.Fatal(err)
 	}
+	remoteUnavailable = true
+	if _, err := r.Reconcile(ctx, req); err == nil {
+		t.Fatal("expected remote API error")
+	}
+	if err := mgmt.Get(ctx, req.NamespacedName, e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Status.State != api.EndpointFailed || e.Status.Reason != api.ReasonUnapproved {
+		t.Fatal("revoked routing survived remote API outage")
+	}
+	remoteUnavailable = false
 	run()
 	if err := remote.Get(ctx, key, &d); err != nil {
 		t.Fatal(err)
