@@ -66,6 +66,10 @@ spec:
             - {{ printf "--gpupod-ssh-address=%s" $sshAddress | quote }}
             - {{ printf "--gpupod-tcp-domain=%s" $tcpDomain | quote }}
             - {{ printf "--gpupod-tcp-port=%v" $tcpPort | quote }}
+            {{- if .Values.controller.gitopsWebhook.enabled }}
+            - --gitops-webhook-cert-dir=/var/run/webhook
+            - --gitops-trusted-users={{ join "," .Values.controller.gitopsWebhook.trustedUsers }}
+            {{- end }}
             {{- range .Values.controller.extraArgs }}
             - {{ . | quote }}
             {{- end }}
@@ -78,11 +82,17 @@ spec:
           volumeMounts:
             - {name: credentials, mountPath: /etc/cozyai/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
+            {{- if .Values.controller.gitopsWebhook.enabled }}
+            - {name: webhook, mountPath: /var/run/webhook, readOnly: true}
+            {{- end }}
           ports:
             - name: health
               containerPort: 8081
             - name: metrics
               containerPort: 8082
+            {{- if .Values.controller.gitopsWebhook.enabled }}
+            - {name: webhook, containerPort: 9443}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /readyz
@@ -103,4 +113,8 @@ spec:
           secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
         - name: pepper
           secret: {secretName: {{ .Values.gateway.pepperSecret }}, defaultMode: 288}
+      {{- if .Values.controller.gitopsWebhook.enabled }}
+        - name: webhook
+          secret: {secretName: {{ .Values.controller.gitopsWebhook.tlsSecret }}}
+      {{- end }}
 {{- end }}

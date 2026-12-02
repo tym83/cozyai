@@ -1,0 +1,17 @@
+# Organization acme, spec.ai.tiers.prod.gpu: {h100-sim: 4}.
+# The AEP operator writes this same contract in the platform namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenant-acme-prod
+  namespace: cozy-ai
+  labels:
+    ai.aenix.io/bootstrap: "true"
+  annotations:
+    ai.aenix.io/managed-by: gitops
+data:
+  config.json: |
+    {
+      "apiVersion": "bootstrap.ai.aenix.io/v1alpha1",
+      "budgets": [{"class": "h100-sim", "nominal": 4, "hard": 4}]
+    }

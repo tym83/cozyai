@@ -193,6 +193,51 @@ controller:
       memory: 128Mi
     limits:
       memory: 512Mi
+  gitopsWebhook:
+    enabled: false
+    # TLS Secret valid for cozyai-controller.<namespace>.svc.
+    tlsSecret: cozyai-controller-webhook
+    caBundle: ""
+    # Exact usernames of trusted GitOps and platform reconcilers.
+    trustedUsers: []
+
+# Provider-owned workload enrollment; see docs/bootstrap.md.
+bootstrap:
+  # Published as cozyai-bootstrap-defaults in the controller namespace.
+  # Tenant/AEP enrollments inherit these sources; override globally or per tenant for mirrors.
+  defaults:
+    apiVersion: bootstrap.ai.aenix.io/v1alpha1
+    # Empty derives the public HTTPS ingest URL from meter.ingress.host.
+    meterURL: ""
+    # Empty inherits meter.credentialsSecret.
+    meterCredentialsSecret: ""
+    charts:
+      kueue:
+        url: "https://github.com/kubernetes-sigs/kueue"
+        revision: "4a96ab96c2a68a43d735d70bf75d2d7f38f47b17"
+        path: "charts/kueue"
+        version: "0.21.0"
+        values: {"controllerManager": {"manager": {"image": {"repository": "registry.k8s.io/kueue/kueue", "tag": "v0.21.0", "pullPolicy": "IfNotPresent"}}}}
+      agent-sandbox:
+        url: "https://github.com/kubernetes-sigs/agent-sandbox"
+        revision: "4863a629bd6ea0c53a70c1712c46058f4b46f81b"
+        path: "helm"
+        version: "0.1.5"
+        values: {"image": {"tag": "v1.0.12"}, "controller": {"extensions": true, "leaderElect": true}}
+      meter-agent:
+        url: "https://github.com/tym83/cozyai"
+        revision: "fed66d0eaf3f6b2c19ec54b2e2d963655c3d641d"
+        path: "charts/cozyai-meter-agent"
+        version: "0.1.0"
+        values: {"image": {"tag": "sha-fed66d0eaf3f6b2c19ec54b2e2d963655c3d641d"}}
+      spegel:
+        url: "https://github.com/spegel-org/spegel"
+        revision: "2b9c450c78bbb51a89a4249572a3fa25de53adae"
+        path: "charts/spegel"
+        version: "0.0.1"
+        values: {"image": {"tag": "v0.8.2"}}
+  # Each entry only needs budgets; the chart injects apiVersion and tenant identity.
+  tenants: {}
 
 # These settings refer to workload clusters, not the management cluster.
 gpupod:

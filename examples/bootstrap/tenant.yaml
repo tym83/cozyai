@@ -1,0 +1,16 @@
+# Provider/AEP enrollment. All service sources inherit platform defaults.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenant-aicust1
+  namespace: cozy-ai
+  labels:
+    ai.aenix.io/bootstrap: "true"
+  annotations:
+    ai.aenix.io/managed-by: gitops
+data:
+  config.json: |
+    {
+      "apiVersion": "bootstrap.ai.aenix.io/v1alpha1",
+      "budgets": [{"class": "h100", "nominal": 1, "hard": 1}]
+    }
