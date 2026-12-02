@@ -124,3 +124,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	return ctrl.Result{RequeueAfter: 15 * time.Second}, r.Status().Patch(ctx, &v, client.MergeFrom(before))
 }
+
+// Setup registers the volume reconciler with the shared manager.
+func Setup(mgr ctrl.Manager, opts core.Options) error {
+	return (&Reconciler{Client: mgr.GetClient(), Resolver: opts.Resolver, Recorder: mgr.GetEventRecorderFor("cozyai-volume")}).SetupWithManager(mgr)
+}

@@ -37,6 +37,12 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	// Resolver never falls back to the management cluster for tenant workloads.
+	Resolver workload.ClusterResolver
+	// Images contains digest-pinned runtime and helper images.
+	Images Images
+	// Admitter checks the meter before starting billable workloads.
+	Admitter Admitter
 	// ControllerNamespace is where the platform runs (leases, gateway).
 	ControllerNamespace string
 	// ProviderNamespace is the provider tenant. Its models and public
@@ -44,6 +50,14 @@ type Options struct {
 	ProviderNamespace string
 	// Domain is the platform domain; the public API is https://ai.<Domain>.
 	Domain string
+}
+
+// Images are supplied by the platform chart, including disconnected mirrors.
+type Images struct {
+	Downloader string
+	VLLMGPU    string
+	VLLMCPU    string
+	Triton     string
 }
 
 // WithDefaults fills empty fields.

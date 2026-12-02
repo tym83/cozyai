@@ -1,73 +1,85 @@
-// Command controller runs management-cluster reconcilers.
+// Command controller reconciles platform resources with leader election.
 package main
 
 import (
-	"errors"
 	"flag"
-	"github.com/jackc/pgx/v5/pgxpool"
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/apikey"
-	"github.com/tym83/cozyai/internal/keymaterial"
-	"github.com/tym83/cozyai/internal/store"
-	"github.com/tym83/cozyai/internal/workload"
-	core "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"log/slog"
+	"fmt"
 	"os"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/controller/volume"
+	"github.com/tym83/cozyai/internal/version"
+	"github.com/tym83/cozyai/internal/workload"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
-	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
-	"strings"
+	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
 func main() {
-	db := flag.String("database-file", "/etc/cozyai/credentials/database-url", "Database URL Secret file")
-	pepper := flag.String("pepper-dir", "/etc/cozyai/pepper", "HMAC Secret directory")
-	namespace := flag.String("namespace", "cozy-ai", "Leader election namespace")
-	flag.Parse()
-	if err := run(*db, *pepper, *namespace); err != nil {
-		slog.Error("controller stopped", "error", err)
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
-func run(databaseFile, pepperDir, namespace string) error {
-	ctx := ctrl.SetupSignalHandler()
-	b, err := os.ReadFile(databaseFile)
-	if err != nil {
-		return err
-	}
-	pool, err := pgxpool.New(ctx, strings.TrimSpace(string(b)))
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	if _, err = store.Migrate(ctx, pool, 0); err != nil && !errors.Is(err, store.ErrDatabaseAhead) {
-		return err
-	}
-	ring, err := keymaterial.LoadKeyring(pepperDir)
-	if err != nil {
-		return err
+
+func run() error {
+	opts := core.Options{}.WithDefaults()
+	var showVersion bool
+	flag.BoolVar(&showVersion, "version", false, "Print build version")
+	flag.StringVar(&opts.ControllerNamespace, "namespace", opts.ControllerNamespace, "Platform namespace")
+	flag.StringVar(&opts.ProviderNamespace, "provider-namespace", opts.ProviderNamespace, "Provider workload namespace")
+	flag.StringVar(&opts.Domain, "domain", "", "Platform domain")
+	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
+	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
+	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
+	flag.StringVar(&opts.Images.Triton, "triton-image", "", "Digest-pinned Triton image")
+	var meterURL string
+	flag.StringVar(&meterURL, "meter-url", "http://cozyai-meter:8090", "Meter admission API")
+	flag.Parse()
+	if showVersion {
+		fmt.Println(version.Version)
+		return nil
 	}
 	scheme := runtime.NewScheme()
-	_ = ai.AddToScheme(scheme)
-	_ = core.AddToScheme(scheme)
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		return err
+	}
+	if err := api.AddToScheme(scheme); err != nil {
+		return err
+	}
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return err
 	}
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-controller", LeaderElectionNamespace: namespace, HealthProbeBindAddress: ":8081", Metrics: server.Options{BindAddress: ":8090"}})
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}})
 	if err != nil {
 		return err
 	}
-	r := &apikey.Reconciler{Client: mgr.GetClient(), Store: store.NewPGAPIKeys(pool), Ring: ring, Resolver: &workload.SecretResolver{Management: mgr.GetAPIReader(), Scheme: scheme}}
-	if err = r.SetupWithManager(mgr); err != nil {
+	direct, err := client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
 		return err
 	}
-	if err = mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+	opts.Resolver = &workload.SecretResolver{Management: direct, Scheme: scheme}
+	opts.Admitter = &core.HTTPAdmitter{URL: meterURL, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token"}
+	// Each component adds its Setup here; keep this registration point shared.
+	setups := []func(ctrl.Manager, core.Options) error{
+		volume.Setup,
+		setupAPIKeys,
+	}
+	for _, setup := range setups {
+		if err := setup(mgr, opts); err != nil {
+			return err
+		}
+	}
+	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
 	}
-	if err = mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
 		return err
 	}
-	return mgr.Start(ctx)
+	return mgr.Start(ctrl.SetupSignalHandler())
 }
