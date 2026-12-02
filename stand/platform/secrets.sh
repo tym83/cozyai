@@ -41,4 +41,11 @@ def create_once(name, values):
     print('Created ' + name)
 create_once('cozyai-serverless', values)
 create_once('cozyai-meter', {'dsn':values['COZYAI_PG_DSN'], 'hmacKey':secrets.token_hex(32)})
+# Preserve the legacy HMAC so deploying the rotated keyring never revokes keys.
+legacy = secret('cozy-ai', 'cozyai-serverless')
+create_once('cozyai-key-pepper', {'current':decode(legacy, 'COZYAI_HMAC_KEY_ID'),
+    decode(legacy, 'COZYAI_HMAC_KEY_ID'):decode(legacy, 'COZYAI_HMAC_SECRET')})
+create_once('cozyai-gateway-credentials', {
+    'database-url':values['COZYAI_PG_DSN'],
+    'valkey-url':'redis://:' + urllib.parse.quote(values['COZYAI_VALKEY_PASSWORD'], safe='') + '@rfrm-valkey-cozyai.tenant-aiprov.svc:6379/0'})
 PY
