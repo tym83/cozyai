@@ -3,17 +3,14 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	authorizationv1 "k8s.io/api/authorization/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/rest"
 )
 
 type roleCell struct {
@@ -68,15 +65,17 @@ func TestLocalRoleMatrix(t *testing.T) {
 	}
 }
 func TestR_RoleMatrix(t *testing.T) {
-	if os.Getenv("COZYAI_E2E") != "1" {
+	if suite.dir == "" {
 		t.Skip("stand access disabled")
 	}
-	r := &result{ID: "R", Status: "blocked", Started: time.Now().UTC(), Threshold: "1120 role/action/direction cells; zero unexpected allows or denials", Measured: map[string]any{}, Evidence: []string{"R-matrix.json"}}
+	r := &result{ID: "R", Status: "running", Started: time.Now().UTC(), Threshold: "1120 role/action/direction cells; zero unexpected allows or denials", Measured: map[string]any{}, Evidence: []string{"R-matrix.json", "R-observed.json"}}
 	suite.results["R"] = r
 	t.Cleanup(func() {
 		r.Finished = time.Now().UTC()
 		if t.Failed() {
 			r.Status = "fail"
+		} else if r.Status == "running" {
+			r.Status = "pass"
 		}
 	})
 	cells := roleMatrix()
@@ -84,65 +83,57 @@ func TestR_RoleMatrix(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(suite.dir, "R-matrix.json"), b, 0600); err != nil {
 		t.Fatal(err)
 	}
-	path := os.Getenv("COZYAI_E2E_IDENTITIES")
-	if path == "" {
-		r.Reason = "real role credential files are required; no synthetic role bindings are created"
-		t.Skip(r.Reason)
-	}
-	// JSON maps source/role to a private kubeconfig for that real identity.
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal("cannot read identities")
-	}
-	var identities map[string]string
-	if json.Unmarshal(raw, &identities) != nil {
-		t.Fatal("invalid identities JSON")
-	}
-	checked := 0
-	for _, cell := range cells {
-		if cell.Resource == "key-material" || cell.Resource == "usage/billing" {
-			continue
-		}
-		key := cell.Source + "/" + cell.Role
-		identity, ok := identities[key]
-		if !ok {
-			t.Fatalf("missing identity %s", key)
-		}
-		cfg, err := clientcmd.BuildConfigFromFlags("", identity)
-		if err != nil {
-			t.Fatal("cannot load identity config")
-		}
-		cfg.Timeout = 20 * time.Second
-		// Credential files must target the same management API as workshop.txt.
-		mgmt, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(&clientcmd.ClientConfigLoadingRules{ExplicitPath: filepath.Join(os.Getenv("HOME"), "workshop.txt")}, &clientcmd.ConfigOverrides{CurrentContext: "admin@workshop"}).ClientConfig()
-		if err != nil || cfg.Host != mgmt.Host {
-			t.Fatal("identity targets a different API server")
-		}
-		client, err := kubernetes.NewForConfig(cfg)
-		if err != nil {
-			t.Fatal("cannot create tenant client")
-		}
-		group, resource, subresource := "ai.aenix.io", cell.Resource, ""
-		if resource == "secrets" {
-			group = ""
-		}
-		if resource == "pods/exec" {
-			group = ""
-			resource = "pods"
-			subresource = "exec"
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		review, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authorizationv1.ResourceAttributes{Namespace: cell.Target, Group: group, Resource: resource, Subresource: subresource, Verb: cell.Verb}}}, metav1.CreateOptions{})
-		cancel()
-		if err != nil {
-			t.Fatalf("authorization review failed for %s", key)
-		}
-		checked++
-		if review.Status.Allowed != cell.Allow {
-			t.Errorf("%s -> %s %s %s allowed=%t want=%t", key, cell.Target, cell.Verb, cell.Resource, review.Status.Allowed, cell.Allow)
+	identities := map[string]*rest.Config{}
+	for _, ns := range []string{"tenant-aicust1", "tenant-aicust2"} {
+		for _, role := range []string{"tenant-admin", "tenant-viewer", "tenant-developer", "provider-admin"} {
+			identities[ns+"/"+role] = realIdentity(t, ns, role)
 		}
 	}
-	r.Measured["authorizationCells"] = checked
-	r.Status = "partial"
-	r.Reason = "Kubernetes authorization projection executed; real CRUD, public key/billing and UI probes remain required"
+	type observation struct {
+		Cell    roleCell `json:"cell"`
+		Allowed bool     `json:"allowed"`
+		Error   string   `json:"error,omitempty"`
+	}
+	observed := []observation{}
+	t.Cleanup(func() {
+		b, _ := json.MarshalIndent(observed, "", "  ")
+		if err := os.WriteFile(filepath.Join(suite.dir, "R-observed.json"), b, 0600); err != nil {
+			t.Error(err)
+		}
+	})
+	roleRoot = t
+	t.Cleanup(func() { roleRoot = nil; execTargets = map[string]*rest.Config{}; execAttempts = map[string]bool{} })
+	for index, cell := range cells {
+		t.Run(fmt.Sprintf("%04d-%s-%s-%s", index, cell.Role, cell.Resource, cell.Verb), func(t *testing.T) {
+			actor := cell.Source
+			role := cell.Role
+			if role == "other-tenant" {
+				actor = cell.Target
+				if actor == "tenant-aicust1" {
+					actor = "tenant-aicust2"
+				} else {
+					actor = "tenant-aicust1"
+				}
+				role = "tenant-admin"
+			}
+			cfg := identities[actor+"/"+role]
+			var allowed bool
+			var err error
+			switch cell.Resource {
+			case "key-material", "usage/billing", "secrets", "pods/exec":
+				allowed, err = specialRoleProbe(t, cfg, cell)
+			default:
+				allowed, err = crudProbe(t, cfg, cell)
+			}
+			o := observation{Cell: cell, Allowed: allowed}
+			if err != nil {
+				o.Error = err.Error()
+			}
+			observed = append(observed, o)
+			if err != nil || allowed != cell.Allow {
+				t.Errorf("%s/%s -> %s %s %s: allowed=%t want=%t error=%v", cell.Source, cell.Role, cell.Target, cell.Verb, cell.Resource, allowed, cell.Allow, err)
+			}
+		})
+	}
+	r.Measured["executedCells"] = len(observed)
 }
