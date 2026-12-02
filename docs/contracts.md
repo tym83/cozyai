@@ -7,7 +7,7 @@ This document fixes the boundaries between the components of cozyai: which binar
 - The management cluster runs only platform services in the namespace `cozy-ai`: controller, gateway, serverless API, meter, sandbox API, the platform Postgres (CNPG, synchronous replica) and Valkey. Customer code, models, adapters and documents never run there (§3.2). The only workloads outside `cozy-ai` on the management cluster are provider model endpoints in the provider tenant (`tenant-aiprov`).
 - Everything that executes customer input runs in a **workload cluster**: the tenant's ComputePlane (GPU cloud) or an AEP application cluster (enterprise). Code obtains a workload cluster only through `internal/workload.ClusterResolver`; there is no fallback to the management cluster.
 - Every setting is a Kubernetes object; Postgres holds only runtime state (section 4).
-- Every reconciler and every scaler runs with leader election; HTTP services run several replicas and keep shared state in Postgres or Valkey, never in process memory beyond caches.
+- Every reconciler and every scaler runs with leader election; HTTP services run several replicas and keep shared state in Postgres or Valkey (sandbox sessions use workload SandboxClaims and coordination Leases), never in process memory beyond caches.
 - Money is a decimal string in APIs and CRDs and `numeric(24,9)` in Postgres, never a float. Times are RFC 3339 UTC.
 
 ## 2. Binaries and packages

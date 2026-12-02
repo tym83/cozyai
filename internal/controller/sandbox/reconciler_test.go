@@ -247,3 +247,18 @@ func TestLocalDNSAndCleanup(t *testing.T) {
 		t.Fatalf("%v %v", remaining, err)
 	}
 }
+
+func TestQuotaReductionShrinksReserve(t *testing.T) {
+	// Seven pods consume an old quota: four active and three warm. Reducing
+	// the budget to five permits only one warm pod; reducing to three leaves
+	// no reserve, without deleting the active workloads.
+	for _, tc := range []struct {
+		hard string
+		want int32
+	}{{"5", 1}, {"3", 0}, {"10", 6}} {
+		q := corev1.ResourceQuota{Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{"pods": resource.MustParse(tc.hard)}}, Status: corev1.ResourceQuotaStatus{Used: corev1.ResourceList{"pods": resource.MustParse("7")}}}
+		if got := warmCapacity([]corev1.ResourceQuota{q}, 1000, 2<<30, 20, 3); got != tc.want {
+			t.Fatalf("hard %s: got %d want %d", tc.hard, got, tc.want)
+		}
+	}
+}

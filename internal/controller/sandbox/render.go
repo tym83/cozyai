@@ -102,6 +102,12 @@ func RenderFQDN(p *api.SandboxPool, ns, gatewayDomain string) (*unstructured.Uns
 // QuotaCapacity accounts for all workloads, not just this pool. Kubernetes
 // ResourceQuota remains the atomic enforcement point when pools race.
 func QuotaCapacity(quotas []corev1.ResourceQuota, cpuMillis, memoryBytes int64, desired int32) int32 {
+	return warmCapacity(quotas, cpuMillis, memoryBytes, desired, 0)
+}
+
+// warmCapacity credits existing warm pods so a reduced quota also shrinks
+// reserve capacity, while active and unrelated workloads retain their usage.
+func warmCapacity(quotas []corev1.ResourceQuota, cpuMillis, memoryBytes int64, desired, warm int32) int32 {
 	n := int64(desired)
 	for _, q := range quotas {
 		// Scoped quotas cannot safely be evaluated without the admission plugin.
@@ -128,6 +134,7 @@ func QuotaCapacity(quotas []corev1.ResourceQuota, cpuMillis, memoryBytes int64, 
 			if strings.HasSuffix(string(key), "cpu") {
 				left = hard.MilliValue() - used.MilliValue()
 			}
+			left += int64(warm) * cost
 			if cost > 0 && left/cost < n {
 				n = left / cost
 			}

@@ -209,7 +209,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if mem == 0 {
 		mem = 2 << 30
 	}
-	target := min(p.Spec.WarmPool.Size, warm+QuotaCapacity(quotas.Items, cpu, mem, max(0, p.Spec.WarmPool.Size-warm)))
+	target := warmCapacity(quotas.Items, cpu, mem, p.Spec.WarmPool.Size, warm)
 	rate := p.Spec.WarmPool.ReplenishPerMinute
 	if rate <= 0 {
 		rate = 10
