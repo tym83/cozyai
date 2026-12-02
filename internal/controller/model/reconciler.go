@@ -64,7 +64,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	var err error
 	if r.ClusterScoped {
 		tenant = r.Options.ProviderNamespace
-		cl = &workload.Cluster{Name: "management", TenantNamespace: tenant, Client: r.Client}
+		management := r.Options.Management
+		if management == nil {
+			management = r.Client
+		}
+		cl = &workload.Cluster{Name: "management", TenantNamespace: tenant, Client: management}
 	} else {
 		cl, err = r.Options.Resolver.Resolve(ctx, tenant)
 	}

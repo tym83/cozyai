@@ -37,6 +37,9 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	// Management bypasses the manager cache for provider workloads whose RBAC
+	// is namespaced; a cluster-wide informer would require broader permissions.
+	Management               client.Client
 	WorkloadIngressClass     string
 	WorkloadIngressIssuer    string
 	WorkloadIngressNamespace string

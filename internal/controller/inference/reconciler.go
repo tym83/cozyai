@@ -66,7 +66,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	before := e.DeepCopy()
-	resolver := &core.Resolver{Workload: r.Options.Resolver, Management: r.Client, ProviderNamespace: r.Options.ProviderNamespace}
+	management := r.Options.Management
+	if management == nil {
+		management = r.Client
+	}
+	resolver := &core.Resolver{Workload: r.Options.Resolver, Management: management, ProviderNamespace: r.Options.ProviderNamespace}
 	cl, err := resolver.Resolve(ctx, e.Namespace)
 	if err != nil {
 		e.Status.State = api.EndpointFailed
@@ -81,7 +85,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	selector := map[string]string{api.LabelEndpoint: e.Name, api.LabelTenant: e.Namespace, api.LabelManaged: "true"}
 	if e.DeletionTimestamp != nil {
 		remaining := 0
-		lists := revisionLists(r.Options.ServiceMonitors)
+		lists := revisionLists()
 		lists = append(lists, &networkingv1.NetworkPolicyList{})
 		for _, list := range lists {
 			count, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, nil)
@@ -252,6 +256,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return fail(api.ReasonQuotaExceeded, "Meter admission is not configured")
 		}
 		request := core.AdmissionRequest{Tenant: e.Namespace, Product: "inference-endpoint", GPUCount: compute.GPUCount * additional, CPUMillis: compute.Resources.Requests.Cpu().MilliValue() * int64(additional), MemoryBytes: compute.Resources.Requests.Memory().Value() * int64(additional)}
+		if cl.Name != "management" || r.Options.ServiceMonitors {
+			request.CPUMillis += 25 * int64(additional)
+			request.MemoryBytes += (32 << 20) * int64(additional)
+		}
 		if e.Spec.GPU != nil {
 			request.GPUClass = e.Spec.GPU.Class
 		}
@@ -334,8 +342,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	for _, rev := range e.Spec.Revisions {
 		keep[RevisionName(&e, rev.Name)] = true
 	}
-	for _, list := range revisionLists(r.Options.ServiceMonitors) {
-		if _, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, keep); err != nil {
+	for _, list := range revisionLists() {
+		revisionKeep := keep
+		if list.GetObjectKind().GroupVersionKind().Kind == "ServiceMonitorList" && !r.Options.ServiceMonitors {
+			revisionKeep = nil
+		}
+		if _, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, revisionKeep); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -380,13 +392,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	return finish()
 }
 
-func revisionLists(monitors bool) []client.ObjectList {
-	lists := []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}, &networkingv1.IngressList{}}
-	if monitors {
-		list := &unstructured.UnstructuredList{}
-		list.SetAPIVersion("monitoring.coreos.com/v1")
-		list.SetKind("ServiceMonitorList")
-		lists = append(lists, list)
-	}
-	return lists
+func revisionLists() []client.ObjectList {
+	list := &unstructured.UnstructuredList{}
+	list.SetAPIVersion("monitoring.coreos.com/v1")
+	list.SetKind("ServiceMonitorList")
+	return []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}, &networkingv1.IngressList{}, list}
 }

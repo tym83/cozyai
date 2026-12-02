@@ -140,12 +140,15 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	d.Spec.Template.Spec.Containers[0].SecurityContext = security.DeepCopy()
 	d.Spec.Template.Spec.Containers[0].Env = append(d.Spec.Template.Spec.Containers[0].Env, corev1.EnvVar{Name: "HOME", Value: "/tmp"}, corev1.EnvVar{Name: "HF_HOME", Value: "/tmp/hf"})
 	svc := &corev1.Service{ObjectMeta: d.ObjectMeta, Spec: corev1.ServiceSpec{Selector: selector, Ports: []corev1.ServicePort{{Name: "http", Port: 8000, TargetPort: intstr.FromInt32(8000)}}}}
-	metricsPort := int32(8000)
-	if e.Spec.Backend == api.BackendTriton {
-		metricsPort = 8002
-		d.Spec.Template.Spec.Containers[0].Ports = append(d.Spec.Template.Spec.Containers[0].Ports, corev1.ContainerPort{Name: "metrics", ContainerPort: metricsPort})
+	if opts.ServiceMonitors {
+		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "metrics", Port: 8085, TargetPort: intstr.FromInt32(8085)})
+		if e.Namespace == opts.ProviderNamespace {
+			if !digestImage.MatchString(opts.Images.BackendProxy) {
+				return nil, nil, fmt.Errorf("metrics proxy image must be digest-pinned")
+			}
+			d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, metricsContainer(e, opts.Images.BackendProxy))
+		}
 	}
-	svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "metrics", Port: metricsPort + 100, TargetPort: intstr.FromInt32(metricsPort)})
 	return d, svc, nil
 }
 

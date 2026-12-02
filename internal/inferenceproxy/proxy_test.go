@@ -62,3 +62,25 @@ func TestAuthenticatedStreamingAndRotation(t *testing.T) {
 		t.Fatal("old token accepted after rotation")
 	}
 }
+
+func TestMetricsListenerDoesNotExposeInference(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/metrics" {
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, "requests_total 1\n")
+	}))
+	defer upstream.Close()
+	target, _ := url.Parse(upstream.URL)
+	handler := MetricsHandler(target)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{{"GET", "/metrics", 200}, {"GET", "/v1/models", 404}, {"POST", "/v1/completions", 405}, {"GET", "/metrics/../v1/models", 404}} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
+		if recorder.Code != tc.status {
+			t.Fatalf("%s %s: %d", tc.method, tc.path, recorder.Code)
+		}
+	}
+}

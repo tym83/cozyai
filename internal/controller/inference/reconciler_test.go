@@ -10,7 +10,9 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,6 +28,7 @@ func TestActivationAndRevocation(t *testing.T) {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
 	_ = api.AddToScheme(s)
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "ServiceMonitorList"}, &unstructured.UnstructuredList{})
 	digest := "sha256:" + strings.Repeat("a", 64)
 	pin := "image@" + digest
 	m := &api.Model{ObjectMeta: metav1.ObjectMeta{Name: "m", Namespace: "tenant"}, Spec: api.ModelSpec{Format: "safetensors"}, Status: api.ModelStatus{Phase: api.ModelReady, Digest: digest, Scan: &api.ModelScan{Result: "Passed"}}}

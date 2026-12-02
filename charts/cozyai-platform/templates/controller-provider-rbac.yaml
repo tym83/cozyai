@@ -15,11 +15,9 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies, ingresses]
     verbs: [get, list, watch, create, patch, update, delete]
-  {{- if .Values.controller.serviceMonitors }}
   - apiGroups: [monitoring.coreos.com]
     resources: [servicemonitors]
     verbs: [get, list, watch, create, patch, update, delete]
-  {{- end }}
   - apiGroups: [batch]
     resources: [jobs]
     verbs: [get, list, watch, create, patch, update, delete]

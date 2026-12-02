@@ -158,3 +158,23 @@ func TestAcquisitionApprovalLifecycle(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderWorkloadsUseDirectClient(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = api.AddToScheme(scheme)
+	model := &api.ClusterModel{ObjectMeta: metav1.ObjectMeta{Name: "m", UID: "uid"}, Spec: api.ModelSpec{Format: "safetensors", Source: api.ModelSource{HuggingFace: &api.HuggingFaceSource{Repo: "org/model", Revision: strings.Repeat("a", 40)}}}}
+	cached := fake.NewClientBuilder().WithScheme(scheme).WithObjects(model).WithStatusSubresource(model).Build()
+	direct := fake.NewClientBuilder().WithScheme(scheme).Build()
+	reconciler := &Reconciler{Client: cached, ClusterScoped: true, Options: core.Options{Management: direct, ProviderNamespace: "provider", Images: core.Images{Downloader: "image@sha256:" + strings.Repeat("a", 64)}}}
+	if _, err := reconciler.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(model)}); err != nil {
+		t.Fatal(err)
+	}
+	var jobs batchv1.JobList
+	if err := direct.List(context.Background(), &jobs); err != nil || len(jobs.Items) != 1 {
+		t.Fatalf("direct client jobs=%d error=%v", len(jobs.Items), err)
+	}
+	if err := cached.List(context.Background(), &jobs); err != nil || len(jobs.Items) != 0 {
+		t.Fatal("provider workloads went through the globally scoped manager cache")
+	}
+}

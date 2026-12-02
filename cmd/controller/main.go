@@ -33,7 +33,10 @@ func main() {
 
 func run() error {
 	opts := core.Options{}.WithDefaults()
-	var showVersion, backendProxy bool
+	var showVersion, backendProxy, metricsProxy bool
+	var metricsUpstreamPort int
+	flag.BoolVar(&metricsProxy, "metrics-proxy", false, "Expose only engine metrics")
+	flag.IntVar(&metricsUpstreamPort, "metrics-upstream-port", 8000, "Local engine metrics port")
 	flag.BoolVar(&backendProxy, "backend-proxy", false, "Run the authenticated workload backend proxy")
 	flag.BoolVar(&showVersion, "version", false, "Print build version")
 	flag.StringVar(&opts.ControllerNamespace, "namespace", opts.ControllerNamespace, "Platform namespace")
@@ -68,8 +71,8 @@ func run() error {
 		return nil
 	})
 	flag.Parse()
-	if backendProxy {
-		return runBackendProxy()
+	if backendProxy || metricsProxy {
+		return runBackendProxy(metricsProxy, metricsUpstreamPort)
 	}
 	if showVersion {
 		fmt.Println(version.Version)
@@ -94,6 +97,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	opts.Management = direct
 	opts.Resolver = &workload.SecretResolver{Management: direct, Scheme: scheme}
 	opts.Admitter = &core.HTTPAdmitter{URL: meterURL, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token"}
 	// Each component adds its Setup here; keep this registration point shared.

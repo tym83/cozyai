@@ -40,7 +40,7 @@ func ConfigureEgress(policy *networkingv1.NetworkPolicy, opts core.Options) erro
 		})
 	}
 	if opts.ServiceMonitors && opts.MonitoringNamespace != "" {
-		policy.Spec.Ingress = append(policy.Spec.Ingress, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": opts.MonitoringNamespace}}, PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "prometheus"}}}}, Ports: []networkingv1.NetworkPolicyPort{{Port: core.Ptr(intstr.FromInt32(8000))}, {Port: core.Ptr(intstr.FromInt32(8002))}}})
+		policy.Spec.Ingress = append(policy.Spec.Ingress, networkingv1.NetworkPolicyIngressRule{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": opts.MonitoringNamespace}}, PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "prometheus"}}}}, Ports: []networkingv1.NetworkPolicyPort{{Port: core.Ptr(intstr.FromInt32(8085))}}})
 	}
 	return nil
 }

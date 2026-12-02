@@ -16,6 +16,9 @@ customer code in management. ClusterModels acquire files in the configured
 provider namespace. Provider endpoints accept only approved safetensors
 ClusterModels without remote code.
 
+Provider workload reads use a direct client, so namespaced provider RBAC does
+not require cluster-wide Job/Pod/Deployment informers.
+
 Generated workloads use server-side apply with field manager
 `cozyai-controller`. The controller owns replicas, including explicit zero.
 Flux owns the source object's spec. This controller writes status/finalizers;
@@ -91,8 +94,9 @@ NetworkPolicy starts with deny-all egress and permits the gateway's pod and
 namespace selector on the serving port. Set explicit bucket CIDRs/port and DNS
 namespace for init downloads. All-internet CIDRs are refused. Optional
 ServiceMonitors require the monitoring CRD and an explicit monitoring namespace.
-The vLLM metrics endpoint shares its serving port, so that monitoring peer has
-access to the HTTP port; this is not path-level isolation.
+A dedicated metrics-only proxy on port 8085 serves `/metrics`; monitoring peers
+cannot reach the engine inference port. Disabling ServiceMonitors removes their
+objects and monitoring ingress permission.
 
 ## Workload HTTPS routing
 

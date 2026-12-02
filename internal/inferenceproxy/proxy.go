@@ -41,3 +41,25 @@ func Handler(tokenFile string, upstream *url.URL) http.Handler {
 
 // SecretName is shared by controller and gateway; the UID prevents name reuse.
 func SecretName(uid string) string { return "cozyai-backend-" + uid }
+
+// MetricsHandler exposes only the engine's metrics, never its inference API.
+func MetricsHandler(upstream *url.URL) http.Handler {
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.URL.Path != "/metrics" {
+			http.NotFound(w, r)
+			return
+		}
+		r.Header.Del("Authorization")
+		r.Header.Del("Proxy-Authorization")
+		proxy.ServeHTTP(w, r)
+	})
+}
