@@ -22,7 +22,6 @@ images:
     repository: ghcr.io/tym83/cozyai-pod-access
     tag: ""
     digest: ""
->>>>>>> d4a26c7 (feat(gpupod): add shared access gateway and audited main-container terminals)
   gateway:
     repository: ghcr.io/tym83/cozyai-gateway
     tag: ""

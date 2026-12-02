@@ -5,7 +5,7 @@ on:
       component:
         description: Image to publish from the selected ref
         type: choice
-        options: [downloader, controller, runtime-audit]
+        options: [downloader, controller, pod-access, runtime-audit]
         default: downloader
   push:
     branches: [main]
