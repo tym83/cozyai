@@ -12,9 +12,6 @@ def secret(ns, name):
     if p.returncode:
         raise SystemExit('Cannot read Secret ' + ns + '/' + name)
     return json.loads(p.stdout) if p.stdout.strip() else None
-if secret('cozy-ai', 'cozyai-serverless'):
-    print('Existing platform secret retained')
-    raise SystemExit(0)
 p = secret('tenant-aiprov', 'postgres-cozyai-credentials')
 v = secret('tenant-aiprov', 'valkey-cozyai-auth')
 if not p or not v:
@@ -31,11 +28,17 @@ values = {
     'COZYAI_WORKER_HMAC_SECRET': secrets.token_hex(32),
     'COZYAI_WEBHOOK_SECRET': secrets.token_hex(32),
 }
-obj = {'apiVersion':'v1', 'kind':'Secret', 'metadata':{
-    'name':'cozyai-serverless', 'namespace':'cozy-ai'}, 'stringData':values}
-# Create, not apply: a competing invocation must never rotate live peppers.
-r = subprocess.run(k + ['create', '-f', '-'], input=json.dumps(obj).encode(), capture_output=True)
-if r.returncode:
-    raise SystemExit('Secret creation failed; no credential output retained')
-print('Created platform secret')
+# Create, not apply: competing invocations never rotate live peppers.
+def create_once(name, values):
+    if secret('cozy-ai', name):
+        print('Existing ' + name + ' retained')
+        return
+    obj = {'apiVersion':'v1', 'kind':'Secret', 'metadata':{
+        'name':name, 'namespace':'cozy-ai'}, 'stringData':values}
+    r = subprocess.run(k + ['create', '-f', '-'], input=json.dumps(obj).encode(), capture_output=True)
+    if r.returncode:
+        raise SystemExit('Secret creation failed; no credential output retained')
+    print('Created ' + name)
+create_once('cozyai-serverless', values)
+create_once('cozyai-meter', {'dsn':values['COZYAI_PG_DSN'], 'hmacKey':secrets.token_hex(32)})
 PY
