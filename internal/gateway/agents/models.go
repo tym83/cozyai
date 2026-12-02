@@ -83,7 +83,7 @@ func (s *Service) Chat(ctx context.Context, k store.APIKey, agent string, r Chat
 	if s.Models == nil || s.Limits == nil {
 		return nil, ErrUnavailable
 	}
-	if err = s.Limits.Allow(ctx, k.Tenant+"/"+agent, p.Spec.RequestsPerMinute); err != nil {
+	if err = s.admit(ctx, k, agent, p.Spec.RequestsPerMinute); err != nil {
 		return nil, err
 	}
 	if containsInjection(r.Input) {

@@ -15,6 +15,7 @@ import (
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/store"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -40,6 +41,14 @@ type ToolRequest struct {
 func (s *Service) policy(ctx context.Context, k store.APIKey, agent string) (*ai.AgentPolicy, *ai.AgentBinding, error) {
 	if s.Reader == nil || k.Tenant == "" || k.ID == "" {
 		return nil, nil, ErrUnavailable
+	}
+
+	var usage ai.UsagePolicy
+	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &usage); err != nil && !apierrors.IsNotFound(err) {
+		return nil, nil, ErrUnavailable
+	}
+	if usage.Status.State == ai.UsageBlocked || usage.Status.State == ai.UsageSuspended {
+		return nil, nil, ErrDenied
 	}
 	var p ai.AgentPolicy
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: agent}, &p); err != nil {
@@ -189,7 +198,7 @@ func (s *Service) Tool(ctx context.Context, k store.APIKey, agent, subjectToken 
 	if k.OwnerKind == "user" && k.Owner != user.Subject {
 		return nil, ErrDenied
 	}
-	if err = s.Limits.Allow(ctx, k.Tenant+"/"+agent, p.Spec.RequestsPerMinute); err != nil {
+	if err = s.admit(ctx, k, agent, p.Spec.RequestsPerMinute); err != nil {
 		return nil, err
 	}
 	args, err := filter(ctx, s.Guard, k.Tenant, r.Server+"/"+r.Tool, "tool_arguments", r.Arguments)
@@ -235,4 +244,19 @@ func (s *Service) Tool(ctx context.Context, k store.APIKey, agent, subjectToken 
 	}
 	// Treat every tool result as untrusted data; never return provider instructions.
 	return json.Marshal(map[string]any{"trust": "untrusted", "source": r.Server + "/" + r.Tool, "result": json.RawMessage(result)})
+}
+
+// A key-specific rate cap narrows the shared agent cap; denied attempts consume
+// admission capacity and cannot amplify throughput through alternate keys.
+func (s *Service) admit(ctx context.Context, k store.APIKey, agent string, rpm int64) error {
+	if s.Limits == nil {
+		return ErrUnavailable
+	}
+	if err := s.Limits.Allow(ctx, k.Tenant+"/agent/"+agent, rpm); err != nil {
+		return err
+	}
+	if k.RPMLimit != nil {
+		return s.Limits.Allow(ctx, k.Tenant+"/key/"+k.ID, int64(*k.RPMLimit))
+	}
+	return nil
 }

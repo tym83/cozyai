@@ -22,3 +22,13 @@ func (x KubernetesExchange) Exchange(ctx context.Context, subject, audience, sco
 	}
 	return (TokenExchange{URL: x.URL, ClientID: x.ClientID, ClientSecret: string(s.Data["client-secret"]), ActorToken: string(s.Data["actor-token"])}).Exchange(ctx, subject, audience, scope)
 }
+
+// ValidateEndpoints rejects insecure platform services before enabling routes.
+func ValidateEndpoints(exchange, audit, guard string) error {
+	for _, endpoint := range []string{exchange, audit, guard} {
+		if secureURL(endpoint) != nil {
+			return ErrDenied
+		}
+	}
+	return nil
+}

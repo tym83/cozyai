@@ -226,6 +226,9 @@ func Run(ctx context.Context, o Options) error {
 	}
 
 	if cfg.AgentsEnabled {
+		if err := agents.ValidateEndpoints(cfg.AgentExchangeURL, cfg.AgentAuditURL, cfg.GuardrailsURL); err != nil {
+			return errors.New("agents require HTTPS exchange, audit and guardrails endpoints")
+		}
 		if cfg.GuardrailsURL == "" || cfg.GuardrailsFailOpen || oidcAuth == nil {
 			return errors.New("agents require OIDC and fail-closed guardrails")
 		}

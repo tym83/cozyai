@@ -266,3 +266,82 @@ func TestOriginAndMethods(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryAndSubjectBoundaries(t *testing.T) {
+	for _, tc := range []string{"deleted", "suspended", "tool removed", "subject missing", "subject other tenant", "usage blocked"} {
+		t.Run(tc, func(t *testing.T) {
+			s, k, _, m := fixture(t)
+			c := s.Reader.(client.Client)
+			var server ai.MCPServer
+			if err := c.Get(t.Context(), client.ObjectKey{Namespace: k.Tenant, Name: "data"}, &server); err != nil {
+				t.Fatal(err)
+			}
+			switch tc {
+			case "deleted":
+				if err := c.Delete(t.Context(), &server); err != nil {
+					t.Fatal(err)
+				}
+			case "suspended":
+				server.Spec.Suspended = true
+				if err := c.Update(t.Context(), &server); err != nil {
+					t.Fatal(err)
+				}
+			case "tool removed":
+				server.Spec.Tools = []string{"other"}
+				if err := c.Update(t.Context(), &server); err != nil {
+					t.Fatal(err)
+				}
+			case "subject other tenant":
+				s.Identity = authFake{identity.User{Subject: "alice", Memberships: []identity.Membership{{Tenant: "tenant-other", Role: identity.RoleUse}}}}
+			case "usage blocked":
+				u := &ai.UsagePolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: k.Tenant}, Status: ai.UsagePolicyStatus{State: ai.UsageBlocked}}
+				if err := c.Create(t.Context(), u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := httptest.NewRequest("POST", "/v1/agents/analyst/tools/call", strings.NewReader(toolBody))
+			if tc != "subject missing" {
+				r.Header.Set("X-Subject-Token", "user-token")
+			}
+			w := httptest.NewRecorder()
+			s.Serve(w, r, k)
+			if w.Code != 403 || m.calls != 0 || s.Exchange.(*exchangeFake).calls != 0 {
+				t.Fatal(w.Code, m.calls, s.Exchange.(*exchangeFake).calls)
+			}
+		})
+	}
+}
+func TestGroundingRejectsUnsupportedAnswer(t *testing.T) {
+	s, k, _, _ := fixture(t)
+	s.Guard = guardFunc(func(_ context.Context, r guardrails.Request) (guardrails.Decision, error) {
+		if r.Phase == "rag_grounding" {
+			return guardrails.Decision{Action: "block"}, nil
+		}
+		return guardrails.Decision{Action: "allow"}, nil
+	})
+	w := request(s, k, `{"input":"summarize","classification":"internal","documents":[{"source":"doc","classification":"public","content":"facts"}]}`, "chat/completions")
+	if w.Code != 403 {
+		t.Fatal("grounding refusal ignored", w.Code)
+	}
+}
+func TestExternalDLPRewritesEveryAttempt(t *testing.T) {
+	s, k, p, _ := fixture(t)
+	p.Spec.Routes = p.Spec.Routes[1:]
+	if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	model := &modelFake{}
+	s.Models = model
+	checks := 0
+	s.Guard = guardFunc(func(_ context.Context, r guardrails.Request) (guardrails.Decision, error) {
+		if r.Phase == "external_egress" {
+			checks++
+			return guardrails.Decision{Action: "mask", Body: json.RawMessage(strings.ReplaceAll(string(r.Body), "synthetic-secret", "[MASKED]"))}, nil
+		}
+		return guardrails.Decision{Action: "allow"}, nil
+	})
+	w := request(s, k, `{"input":"synthetic-secret","classification":"internal"}`, "chat/completions")
+	if w.Code != 200 || checks != 1 || strings.Contains(model.messages[1].Content, "synthetic-secret") {
+		t.Fatal(w.Code, checks, model.messages)
+	}
+}
