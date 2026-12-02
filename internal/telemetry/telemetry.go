@@ -86,6 +86,7 @@ func Init(ctx context.Context, service string) (func(context.Context) error, err
 
 // Start is for process entrypoints. Configuration errors abort startup.
 func Start(service string) func() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	shutdown, err := Init(context.Background(), service)
 	if err != nil {
 		slog.Error("telemetry initialization failed", "error", err)

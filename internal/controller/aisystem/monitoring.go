@@ -52,6 +52,7 @@ func (r *ScheduleReconciler) monitor(ctx context.Context, s *api.EvaluationSched
 	}
 	healthy, message := false, "no evaluation evidence"
 	reason := "MonitoringUnavailable"
+	pending := false
 	if s.Spec.Suspended {
 		return r.monitorStatus(ctx, s, false, "MonitoringSuspended", "monitoring is suspended")
 	}
@@ -77,6 +78,7 @@ func (r *ScheduleReconciler) monitor(ctx context.Context, s *api.EvaluationSched
 		if err := r.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: s.Status.LastEvaluation}, &e); err != nil && !apierrors.IsNotFound(err) {
 			return ctrl.Result{}, err
 		}
+		pending = reflect.DeepEqual(e.Spec, s.Spec.Template) && e.Name != "" && e.Status.Phase != "Complete" && e.Status.Phase != "Failed" && s.Status.LastScheduledAt != nil && now.Sub(s.Status.LastScheduledAt.Time) < time.Hour
 		if reflect.DeepEqual(e.Spec, s.Spec.Template) && (e.Status.Phase == "Complete" || e.Status.Phase == "Failed") {
 			s.Status.LastMonitoringEvaluation = e.Name
 		}
@@ -95,7 +97,7 @@ func (r *ScheduleReconciler) monitor(ctx context.Context, s *api.EvaluationSched
 			reason = "MonitoringBreach"
 		}
 	}
-	if s.Status.LastScheduledAt == nil || !now.Before(s.Status.LastScheduledAt.Add(s.Spec.Interval.Duration)) {
+	if !pending && (s.Status.LastScheduledAt == nil || !now.Before(s.Status.LastScheduledAt.Add(s.Spec.Interval.Duration))) {
 		slot := now.Unix() / int64(s.Spec.Interval.Duration.Seconds())
 		hash := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%s/%d/%d", s.Namespace, s.Name, s.UID, s.Generation, slot)))
 		name := fmt.Sprintf("monitor-%x", hash[:16])

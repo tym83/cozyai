@@ -171,7 +171,7 @@ type EvaluationList struct {
 	Items           []Evaluation `json:"items"`
 }
 
-// +kubebuilder:validation:XValidation:rule="(has(self.mode) && self.mode == 'monitor') ? (self.template.suite.kind == 'safety' && has(self.template.suite.engine)) : (has(self.baseline) && size(self.baseline) > 0)",message="monitor requires a red-team safety suite; canary requires a baseline"
+// +kubebuilder:validation:XValidation:rule="(has(self.mode) && self.mode == 'monitor') ? (!has(self.monitoring) && self.template.suite.kind == 'safety' && has(self.template.suite.engine)) : (has(self.monitoring) || (has(self.baseline) && size(self.baseline) > 0 && has(self.metric)))",message="safety monitor requires an engine and no MRM thresholds; canary requires baseline and metric"
 type EvaluationScheduleSpec struct {
 	// Mode separates periodic safety monitoring from production canary rollback.
 	// +optional
@@ -194,7 +194,8 @@ type EvaluationScheduleSpec struct {
 	// +optional
 	Baseline string          `json:"baseline,omitempty"`
 	Interval metav1.Duration `json:"interval"`
-	Metric   string          `json:"metric"`
+	// +optional
+	Metric string `json:"metric,omitempty"`
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100
 	MaxRegressionPercent int32 `json:"maxRegressionPercent"`

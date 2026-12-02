@@ -184,16 +184,12 @@ spec:
             required:
             - interval
             - maxRegressionPercent
-            - metric
             - organization
             - template
             type: object
             x-kubernetes-validations:
-            - message: monitor requires a red-team safety suite; canary requires a
-                baseline
-              rule: '(has(self.mode) && self.mode == ''monitor'') ? (self.template.suite.kind
-                == ''safety'' && has(self.template.suite.engine)) : (has(self.baseline)
-                && size(self.baseline) > 0)'
+            - message: canary schedules require baseline and metric
+              rule: has(self.monitoring) || (has(self.baseline) && has(self.metric))
           status:
             properties:
               conditions:

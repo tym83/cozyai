@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/go-logr/logr"
 	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 
 func main() {
 	defer telemetry.Start("meter")()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if err := run(); err != nil {
 		slog.Error("meter stopped", "error", err)
 		os.Exit(1)

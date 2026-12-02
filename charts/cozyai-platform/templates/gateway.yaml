@@ -39,6 +39,8 @@ spec:
     metadata:
       annotations:
         checksum/identity: {{ .Values.identity | toJson | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
         checksum/config: {{ .Values.gateway.config | toJson | sha256sum }}
       labels:
         {{- include "cozyai.componentLabels" (dict "root" . "name" $instance) | nindent 8 }}

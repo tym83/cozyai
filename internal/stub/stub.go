@@ -11,7 +11,6 @@ import (
 	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -37,7 +36,7 @@ func Main(component string, fs *flag.FlagSet, args []string) int {
 		fmt.Println(component, version.Version)
 		return 0
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("component", component, "version", version.Version)
+	log := slog.Default().With("component", component, "version", version.Version)
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{

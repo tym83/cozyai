@@ -59,8 +59,8 @@ spec:
 ```
 
 With monitoring set, the schedule targets any live weighted revision (including
-100% production), not only a canary. Existing baseline/metric fields remain in the
-schema for compatibility but are unused in this mode. `template.suite.kind:
+100% production), not only a canary. Baseline/metric fields are optional and unused in this mode; canary mode still
+requires them. `template.suite.kind:
 monitoring` consumes a pinned S3 JSON suite:
 
 ```json

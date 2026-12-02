@@ -9,6 +9,9 @@ spec:
     matchLabels: {app.kubernetes.io/name: cozyai-meter}
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
       labels: {app.kubernetes.io/name: cozyai-meter}
     spec:
       serviceAccountName: cozyai-meter

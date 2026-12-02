@@ -2,10 +2,12 @@
 package mrm
 
 import (
+	"encoding/hex"
 	"fmt"
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -24,6 +26,11 @@ func ValidationCondition(s *api.AISystem, now time.Time) metav1.Condition {
 		c.Message = "invalid model tier"
 		return c
 	}
+	digest, digestErr := hex.DecodeString(strings.TrimPrefix(r.Digest, "sha256:"))
+	if !strings.HasPrefix(r.Digest, "sha256:") || digestErr != nil || len(digest) != 32 {
+		c.Message = "valid SHA-256 model digest is required"
+		return c
+	}
 	if r.Tier == 3 {
 		c.Status = metav1.ConditionTrue
 		c.Reason = "TierThree"
@@ -34,7 +41,8 @@ func ValidationCondition(s *api.AISystem, now time.Time) metav1.Condition {
 		c.Message = "independent developer and validator identities are required"
 		return c
 	}
-	if r.ValidationStatus != "Approved" || !strings.HasPrefix(r.ReportReference, "https://") || len(r.Digest) != 71 || !now.Before(r.ValidUntil.Time) {
+	report, reportErr := url.Parse(r.ReportReference)
+	if r.ValidationStatus != "Approved" || reportErr != nil || report.Scheme != "https" || report.Host == "" || report.User != nil || !now.Before(r.ValidUntil.Time) {
 		c.Message = "approved, unexpired validation with report and digest is required"
 		return c
 	}

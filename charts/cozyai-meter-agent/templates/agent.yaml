@@ -86,6 +86,9 @@ spec:
       app.kubernetes.io/name: {{ .Release.Name }}
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
       labels:
         app.kubernetes.io/name: {{ .Release.Name }}
     spec:

@@ -16,6 +16,14 @@ jobs:
       - uses: azure/setup-helm@v4.3.0
         with:
           version: v3.17.3
+      - name: Install real Kubernetes API test binaries
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.35.x!)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install opentelemetry-sdk==1.45.3 opentelemetry-exporter-otlp-proto-http==1.45.3
       - run: tests/e2e/mrm-unit.sh
       - run: go test -race ./internal/mrm ./internal/telemetry ./internal/enterprise ./internal/controller/aisystem
   collectors:
@@ -36,13 +44,13 @@ jobs:
           SPLUNK_HEC_TOKEN: test
           SPLUNK_INDEX: audit
         run: |
-          mkdir -p /tmp/otel-tls
+          mkdir -p /tmp/otel-tls /tmp/otel-storage
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/tls.key -out /tmp/otel-tls/tls.crt -subj /CN=localhost -days 1
           chmod 644 /tmp/otel-tls/*
           for backend in splunk datadog dynatrace; do
-            docker run --rm -v "$PWD/config/observability:/config:ro" -v /tmp/otel-tls:/etc/otel/tls:ro \
+            docker run --rm -v "$PWD/config/observability:/config:ro" -v /tmp/otel-tls:/etc/otel/tls:ro -v /tmp/otel-storage:/var/lib/otel \
               -e BANK_OTLP_ENDPOINT -e BANK_OTLP_AUTHORIZATION -e DT_ENDPOINT -e DT_API_TOKEN -e DD_SITE -e DD_API_KEY \
               -e SPLUNK_REALM -e SPLUNK_ACCESS_TOKEN -e SPLUNK_HEC_ENDPOINT -e SPLUNK_HEC_TOKEN -e SPLUNK_INDEX \
               otel/opentelemetry-collector-contrib:0.166.0 validate \
-              --config /config/collector.yaml --config /config/$backend.yaml --config /config/audit-syslog.yaml
+              --config /config/collector.yaml --config /config/$backend.yaml --config /config/audit-syslog.yaml --config /config/prometheus.yaml
           done

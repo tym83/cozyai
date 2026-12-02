@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/go-logr/logr"
 	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"os"
@@ -25,6 +26,7 @@ func (l leaderRun) NeedLeaderElection() bool        { return true }
 func (l leaderRun) Start(ctx context.Context) error { return l.run(ctx) }
 func main() {
 	defer telemetry.Start("meter-agent")()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if err := run(); err != nil {
 		slog.Error("meter-agent stopped", "error", err)
 		os.Exit(1)
