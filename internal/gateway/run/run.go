@@ -22,6 +22,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway"
+	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/gateway/journal"
@@ -42,6 +43,12 @@ import (
 )
 
 type Config struct {
+	AgentsEnabled         bool     `json:"agentsEnabled"`
+	AgentExchangeURL      string   `json:"agentExchangeURL"`
+	AgentExchangeClientID string   `json:"agentExchangeClientID"`
+	AgentExchangeSecret   string   `json:"agentExchangeSecret"`
+	AgentAuditURL         string   `json:"agentAuditURL"`
+	AgentAuditSecret      string   `json:"agentAuditSecret"`
 	TrustedProxyCIDRs     []string `json:"trustedProxyCIDRs"`
 	Namespace             string   `json:"namespace"`
 	ProviderTenant        string   `json:"providerTenant"`
@@ -215,6 +222,23 @@ func Run(ctx context.Context, o Options) error {
 	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, FailOpen: cfg.GuardrailsFailOpen}
+	}
+
+	if cfg.AgentsEnabled {
+		if cfg.GuardrailsURL == "" || cfg.GuardrailsFailOpen || oidcAuth == nil {
+			return errors.New("agents require OIDC and fail-closed guardrails")
+		}
+		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
+		if err != nil {
+			return err
+		}
+		var auditSecret core.Secret
+		if err = direct.Get(ctx, client.ObjectKey{Namespace: cfg.Namespace, Name: cfg.AgentAuditSecret}, &auditSecret); err != nil {
+			return err
+		}
+		spool := &agents.AuditSpool{Dir: filepath.Join(o.SpoolDir, replica, "agent-audit"), URL: cfg.AgentAuditURL, Token: string(auditSecret.Data["token"])}
+		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: spool, Limits: agents.RedisLimiter{Client: rd}, Identity: oidcAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
+		go spool.Run(runCtx)
 	}
 	bs := store.NewPGBatches(pool)
 	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000, MaxBytes: cfg.BodyLimits["/v1/files"]}

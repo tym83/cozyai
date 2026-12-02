@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/identity"
@@ -50,6 +51,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 }
 
 type Server struct {
+	Agents         *agents.Service
 	TrustedProxies []netip.Prefix
 	Keys           *keys.Cache
 	Identity       identity.Authenticator
@@ -166,6 +168,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	k, err := s.authenticate(r)
 	if err != nil {
 		writeError(w, err)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/v1/agents/") && s.Agents != nil {
+		s.Agents.Serve(w, r, k)
 		return
 	}
 	if r.URL.Path == "/v1/models" && r.Method == "GET" {

@@ -1,0 +1,170 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: agentpolicies.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: AgentPolicy
+    listKind: AgentPolicyList
+    plural: agentpolicies
+    singular: agentpolicy
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentPolicy is both the agent identity and its least-privilege
+          policy.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              bindings:
+                items:
+                  description: |-
+                    AgentBinding binds an authenticated key or OIDC subject to exact tools. Grants
+                    never compose across bindings, preventing privilege unions between keys.
+                  properties:
+                    keyID:
+                      description: KeyID is the runtime APIKey ID, or the stable oidc-<sha256>
+                        gateway identity.
+                      minLength: 1
+                      type: string
+                    tools:
+                      items:
+                        properties:
+                          server:
+                            minLength: 1
+                            type: string
+                          tools:
+                            items:
+                              type: string
+                            maxItems: 128
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
+                        required:
+                        - server
+                        - tools
+                        type: object
+                      maxItems: 128
+                      type: array
+                  required:
+                  - keyID
+                  type: object
+                maxItems: 128
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - keyID
+                x-kubernetes-list-type: map
+              classification:
+                description: 'Classification is a floor: requests cannot downgrade
+                  it.'
+                enum:
+                - public
+                - internal
+                - confidential
+                - restricted
+                type: string
+              requestsPerMinute:
+                format: int64
+                maximum: 100000
+                minimum: 1
+                type: integer
+              routes:
+                items:
+                  description: 'AgentModelRoute is ordered: only transient errors
+                    permit the next target.'
+                  properties:
+                    allowedClassifications:
+                      items:
+                        enum:
+                        - public
+                        - internal
+                        - confidential
+                        - restricted
+                        type: string
+                      maxItems: 4
+                      type: array
+                      x-kubernetes-list-type: set
+                    credential:
+                      description: |-
+                        ExternalSecretRef points at a Secret in the APIKey namespace whose value
+                        is the key material, provisioned by an external secret store (External
+                        Secrets Operator, OpenBao). The controller reads it, stores only the
+                        HMAC, and re-hashes when the Secret changes (rotation).
+                      properties:
+                        key:
+                          minLength: 1
+                          type: string
+                        name:
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - key
+                      - name
+                      type: object
+                    model:
+                      minLength: 1
+                      type: string
+                    provider:
+                      enum:
+                      - internal
+                      - azure
+                      - bedrock
+                      type: string
+                    url:
+                      description: URL is the complete chat-completions URL, or Bedrock
+                        Converse URL.
+                      pattern: ^https://
+                      type: string
+                  required:
+                  - credential
+                  - model
+                  - provider
+                  - url
+                  type: object
+                maxItems: 8
+                type: array
+              suspended:
+                description: Suspended is the kill switch; read directly from the
+                  API on every call.
+                type: boolean
+              systemPrompt:
+                description: |-
+                  SystemPrompt is trusted operator-controlled instruction text. Client and RAG
+                  content can never populate a system/developer message.
+                maxLength: 16384
+                type: string
+            required:
+            - bindings
+            - classification
+            - requestsPerMinute
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
