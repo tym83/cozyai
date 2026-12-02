@@ -64,7 +64,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	if e.Spec.GPU != nil {
 		image = opts.Images.VLLMGPU
 	}
-	args := []string{"--model", "/models/base", "--host", "0.0.0.0", "--port", "8000"}
+	args := []string{"/models/base", "--host", "0.0.0.0", "--port", "8000"}
 	probe := "/health"
 	switch e.Spec.Backend {
 	case "", api.BackendVLLM:
@@ -72,7 +72,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 			return nil, nil, fmt.Errorf("vLLM requires safetensors or GGUF")
 		}
 		if a.Format == "gguf" {
-			args[1] = "/models/base/model.gguf"
+			args[0] = "/models/base/model.gguf"
 			args = append(args, "--tokenizer", "/models/base")
 		}
 		served := e.Name
@@ -103,7 +103,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		args = []string{"tritonserver", "--model-repository=/models/base", "--http-port=8000"}
 		probe = "/v2/health/ready"
 	default:
-		return nil, nil, fmt.Errorf("backend %s is not installed", e.Spec.Backend)
+		return nil, nil, fmt.Errorf("backend %s adapter is not installed in this controller", e.Spec.Backend)
 	}
 	if !digestImage.MatchString(image) || !digestImage.MatchString(opts.Images.Downloader) {
 		return nil, nil, fmt.Errorf("serving and downloader images must be digest-pinned")
@@ -123,7 +123,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		init = append(init, syncContainer(fmt.Sprintf("adapter-%d", i), root, adapter.Artifact, opts))
 		args = append(args, adapter.Name+"="+root)
 	}
-	engine := corev1.Container{Name: "engine", Image: image, Args: args, Resources: compute.Resources, Ports: []corev1.ContainerPort{{Name: "http", ContainerPort: 8000}}, VolumeMounts: []corev1.VolumeMount{{Name: "weights", MountPath: "/models", ReadOnly: true}, {Name: "work", MountPath: "/tmp"}}, Env: []corev1.EnvVar{{Name: "HF_HUB_OFFLINE", Value: "1"}, {Name: "HF_HUB_DISABLE_TELEMETRY", Value: "1"}, {Name: "VLLM_NO_USAGE_STATS", Value: "1"}}, ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: probe, Port: intstr.FromInt32(8000)}}}}
+	engine := corev1.Container{Name: "engine", Image: image, Command: []string{"vllm", "serve"}, Args: args, Resources: compute.Resources, Ports: []corev1.ContainerPort{{Name: "http", ContainerPort: 8000}}, VolumeMounts: []corev1.VolumeMount{{Name: "weights", MountPath: "/models", ReadOnly: true}, {Name: "work", MountPath: "/tmp"}}, Env: []corev1.EnvVar{{Name: "HF_HUB_OFFLINE", Value: "1"}, {Name: "HF_HUB_DISABLE_TELEMETRY", Value: "1"}, {Name: "VLLM_NO_USAGE_STATS", Value: "1"}}, ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: probe, Port: intstr.FromInt32(8000)}}}}
 	if e.Spec.Backend == api.BackendTriton {
 		engine.Command = []string{"tritonserver"}
 		engine.Args = args[1:]

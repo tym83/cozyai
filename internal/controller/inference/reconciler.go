@@ -205,6 +205,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		desired = max(desired, 1)
 	}
 	suspended, reason := core.Suspension(&e, e.Spec.Suspended)
+	if !suspended && e.Spec.Scaling.TargetInFlight > 0 {
+		for _, old := range before.Status.Revisions {
+			desired = max(desired, old.Replicas)
+		}
+		if scaler, ok := r.Idle.(interface {
+			DesiredReplicas(context.Context, string, int32, int32) (int32, error)
+		}); ok {
+			demand, err := scaler.DesiredReplicas(ctx, e.Namespace+"/"+e.Name, e.Spec.Scaling.TargetInFlight, e.Spec.Scaling.MaxReplicas)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			desired = max(desired, demand)
+		}
+	}
+	desired = min(desired, e.Spec.Scaling.MaxReplicas)
+
 	if r.Idle != nil && !suspended && e.Spec.Scaling.MinReplicas == 0 && desired > 0 {
 		idle := e.Spec.Scaling.IdleTimeout.Duration
 		if idle <= 0 {
@@ -295,9 +311,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(d), &current); err != nil {
 			return ctrl.Result{}, err
 		}
-		e.Status.Revisions = append(e.Status.Revisions, api.RevisionStatus{Name: rev.Name, Digest: artifacts[i].Digest, Weight: rev.Weight, Mirror: rev.Mirror, Replicas: desired, ReadyReplicas: current.Status.ReadyReplicas, ServiceURL: url})
+		ready := current.Status.ReadyReplicas
+		if current.Status.ObservedGeneration < current.Generation || current.Status.UpdatedReplicas < desired {
+			ready = 0
+		}
+		e.Status.Revisions = append(e.Status.Revisions, api.RevisionStatus{Name: rev.Name, Digest: artifacts[i].Digest, Weight: rev.Weight, Mirror: rev.Mirror, Replicas: desired, ReadyReplicas: ready, ServiceURL: url})
 		e.Status.Replicas += desired
-		e.Status.ReadyReplicas += current.Status.ReadyReplicas
+		e.Status.ReadyReplicas += ready
 	}
 	keep := map[string]bool{}
 	for _, rev := range e.Spec.Revisions {
@@ -313,7 +333,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if err := cl.Client.List(ctx, &pods, client.InNamespace(cl.TenantNamespace), client.MatchingLabels(selector)); err != nil {
 			return ctrl.Result{}, err
 		}
-		if reason, message := PodFailure(pods.Items); reason != "" {
+		currentPods := make([]corev1.Pod, 0, len(pods.Items))
+		for _, pod := range pods.Items {
+			if pod.DeletionTimestamp == nil && keep[pod.Labels["ai.aenix.io/revision-id"]] {
+				currentPods = append(currentPods, pod)
+			}
+		}
+		if reason, message := PodFailure(currentPods); reason != "" {
 			return fail(reason, message)
 		}
 	}
@@ -327,7 +353,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	} else if before.Status.State == api.EndpointReady {
 		e.Status.State = api.EndpointScaling
 	}
-	if active {
+	if active && (before.Status.State == api.EndpointIdle || before.Status.Replicas == 0) {
 		now := metav1.Now()
 		e.Status.LastActivationTime = &now
 	}

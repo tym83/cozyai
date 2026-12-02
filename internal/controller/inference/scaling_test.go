@@ -53,3 +53,24 @@ func TestSharedDrain(t *testing.T) {
 		t.Fatal("new request did not cancel drain")
 	}
 }
+
+func TestSharedScaleUpDemand(t *testing.T) {
+	server := miniredis.RunT(t)
+	c := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer c.Close()
+	gate := &ValkeyIdleGate{Client: c}
+	key := "cozyai:ep:{e:tenant/endpoint}:inflight"
+	for _, tc := range []struct {
+		a, b              string
+		target, max, want int32
+		invalid           bool
+	}{
+		{"0", "0", 4, 8, 0, false}, {"3", "2", 4, 8, 2, false}, {"50", "50", 4, 8, 8, false}, {"bad", "1", 4, 8, 0, true},
+	} {
+		server.HSet(key, "gateway-a", tc.a, "gateway-b", tc.b)
+		got, err := gate.DesiredReplicas(context.Background(), "tenant/endpoint", tc.target, tc.max)
+		if (err != nil) != tc.invalid || got != tc.want {
+			t.Fatalf("%+v: got %d, %v", tc, got, err)
+		}
+	}
+}

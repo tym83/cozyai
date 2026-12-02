@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -63,4 +64,26 @@ func (g *ValkeyIdleGate) ShouldStop(ctx context.Context, endpoint string, idle, 
 		return false, err
 	}
 	return n == 1, nil
+}
+
+// DesiredReplicas uses the same shared counters as the idle gate. It is a
+// scale-up signal; replicas are drained separately before scale-to-zero.
+func (g *ValkeyIdleGate) DesiredReplicas(ctx context.Context, endpoint string, target, maximum int32) (int32, error) {
+	if target < 1 || maximum < 1 {
+		return 0, fmt.Errorf("target and maximum replicas must be positive")
+	}
+	values, err := g.Client.HVals(ctx, "cozyai:ep:{e:"+endpoint+"}:inflight").Result()
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, value := range values {
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid shared in-flight counter")
+		}
+		total += n
+	}
+	replicas := (total + int64(target) - 1) / int64(target)
+	return int32(min(replicas, int64(maximum))), nil
 }

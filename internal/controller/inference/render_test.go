@@ -34,6 +34,9 @@ func TestRevisionRendering(t *testing.T) {
 			if *d.Spec.Replicas != 0 || d.Spec.Template.Spec.Containers[0].Image != tc.image+pin {
 				t.Fatal("wrong runtime or replica count")
 			}
+			if tc.backend != api.BackendTriton && (strings.Join(d.Spec.Template.Spec.Containers[0].Command, " ") != "vllm serve" || d.Spec.Template.Spec.Containers[0].Args[0] != "/models/base") {
+				t.Fatal("runtime command does not match pinned vLLM CLI")
+			}
 			if *d.Spec.Template.Spec.AutomountServiceAccountToken {
 				t.Fatal("API token mounted")
 			}

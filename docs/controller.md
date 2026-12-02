@@ -71,7 +71,10 @@ Runtime containers do not receive bucket credentials or service-account tokens.
 The controller watches activation Leases in the platform namespace, verifies the
 activation label and endpoint annotation, and admits the workload through meter
 before scaling from zero. It consumes shared Valkey `last`, `inflight` and
-`draining` keys from `docs/contracts.md`. Idle shutdown requires two observations
+`draining` keys from `docs/contracts.md`. With `targetInFlight` set, shared in-flight counts scale each revision up to
+`maxReplicas`; extra replicas remain until the coordinated idle drain so an
+in-flight request is not killed by opportunistic downscaling. Status replica
+counts are the sum across revisions. Idle shutdown requires two observations
 separated by a drain interval, uses Valkey time and cancels when activity returns.
 Missing counters or Valkey errors do not authorize idle shutdown. Explicit or
 billing suspension remains effective during a Valkey outage.
