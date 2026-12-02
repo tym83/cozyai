@@ -2,13 +2,16 @@
 # Creates only the explicitly named disposable namespace. Never changes cozy-ai.
 # KUBECONFIG/context are selected by the caller. IMAGE must be available on nodes.
 set -euo pipefail
+if [[ -n ${KUBE_CONTEXT:-} ]]; then
+  kubectl() { command kubectl --context "$KUBE_CONTEXT" "$@"; }
+fi
 namespace=${PROBE_NAMESPACE:-cozyai-hardening-probe}
 image=${PROBE_IMAGE:?PROBE_IMAGE is required}
 out=${1:?output directory required}
 case "$namespace" in cozyai-hardening-probe*) ;; *) echo 'probe namespace must start with cozyai-hardening-probe' >&2; exit 2;; esac
 mkdir -p "$out"
 work=$(mktemp -d)
-cleanup() { kubectl delete namespace "$namespace" --wait=false >/dev/null; rm -rf "$work"; }
+cleanup() { kubectl delete namespace "$namespace" --wait=false >/dev/null || true; rm -rf "$work"; }
 # Refuse to delete an existing namespace: cleanup applies only to one we created.
 kubectl create namespace "$namespace"
 trap cleanup EXIT
@@ -42,7 +45,7 @@ for source,destination,port in [("client","proxy",3128),("proxy","target",8443)]
   objects.append({"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":source+"-"+destination+"-"+direction.lower()},"spec":{"podSelector":{"matchLabels":{"probe":name}},"policyTypes":[direction],direction.lower():[rule]}})
 print(json.dumps({"apiVersion":"v1","kind":"List","items":objects}))
 PY
-kubectl -n "$namespace" apply -f "$work/objects.json" >/dev/null
+kubectl -n "$namespace" apply --validate=false -f "$work/objects.json" >/dev/null
 kubectl -n "$namespace" rollout status deployment/target --timeout=120s
 kubectl -n "$namespace" rollout status deployment/proxy --timeout=120s
 cat > "$work/client.yaml" <<YAML
@@ -83,7 +86,7 @@ spec:
         - name: roots
           configMap: {name: corporate-roots}
 YAML
-kubectl -n "$namespace" apply -f "$work/client.yaml" >/dev/null
+kubectl -n "$namespace" apply --validate=false -f "$work/client.yaml" >/dev/null
 if ! kubectl -n "$namespace" wait --for=condition=complete job/client --timeout=90s; then
   kubectl -n "$namespace" logs job/client >&2 || true
   exit 1

@@ -88,6 +88,7 @@ jobs:
           if [ "$COMPONENT" = downloader ]; then
             binary=/usr/local/bin/model-artifact
             docker run --rm --platform linux/amd64 --entrypoint /usr/bin/python3 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL; print("downloader imports passed")'
+            docker run --rm --platform linux/amd64 --entrypoint /usr/local/bin/model_signing "$IMAGE" verify sigstore --help | grep -- --identity_provider
           fi
           docker run --rm --platform linux/amd64 --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
           grep -Ei 'usage' /tmp/runtime-help.log
