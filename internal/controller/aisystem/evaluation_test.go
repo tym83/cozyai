@@ -56,11 +56,12 @@ func TestParseScores(t *testing.T) {
 func TestEvaluationCollectsRemoteResults(t *testing.T) {
 	s := scheme()
 	e := evaluation()
-	ep := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "ep", Namespace: e.Namespace}, Spec: api.InferenceEndpointSpec{Revisions: []api.EndpointRevision{{Name: "r1", Digest: e.Spec.Digest, Model: api.ModelReference{Name: "target"}, Weight: 100}}}, Status: api.InferenceEndpointStatus{State: api.EndpointReady, ServiceURL: "http://target/v1"}}
+	ep := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "ep", Namespace: e.Namespace}, Spec: api.InferenceEndpointSpec{Revisions: []api.EndpointRevision{{Name: "r1", Digest: e.Spec.Digest, Model: api.ModelReference{Name: "target"}, Weight: 100}}}, Status: api.InferenceEndpointStatus{State: api.EndpointReady, ServiceURL: "http://target/v1", Revisions: []api.RevisionStatus{{Name: e.Spec.Revision, Digest: e.Spec.Digest}}}}
 	judge := ep.DeepCopy()
 	judge.Name = "judge"
 	judge.Spec.Publish = &api.Publish{Name: "judge"}
 	judge.Spec.Revisions = []api.EndpointRevision{{Name: "judge", Digest: e.Spec.Suite.JudgeDigest, Weight: 100}}
+	judge.Status.Revisions = []api.RevisionStatus{{Name: "judge", Digest: e.Spec.Suite.JudgeDigest}}
 	management := fake.NewClientBuilder().WithScheme(s).WithObjects(e, ep, judge).WithStatusSubresource(e).Build()
 	job, _ := BuildJob(e, "image", "target", "model")
 	job.UID = "job-uid"
@@ -69,7 +70,7 @@ func TestEvaluationCollectsRemoteResults(t *testing.T) {
 	remote := fake.NewClientBuilder().WithScheme(s).WithObjects(job, pod).Build()
 	resolver := workload.NewFake()
 	resolver.Add(e.Namespace, workload.KindAppCluster, remote)
-	r := &EvaluationReconciler{Client: management, Resolver: resolver, Image: "runner@sha256:abc"}
+	r := &EvaluationReconciler{Client: management, Resolver: resolver, Image: "runner@sha256:" + strings.Repeat("a", 64)}
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: e.Namespace, Name: e.Name}}); err != nil {
 		t.Fatal(err)
 	}

@@ -53,4 +53,21 @@ func TestScheduleCreatesOneRollback(t *testing.T) {
 	if got.Spec.Revisions[0].Weight != 90 {
 		t.Fatal("controller applied rollback itself")
 	}
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(schedule), schedule); err != nil {
+		t.Fatal(err)
+	}
+	schedule.Spec.Organization = "other"
+	if err := c.Update(t.Context(), schedule); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(schedule)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(schedule), schedule); err != nil {
+		t.Fatal(err)
+	}
+	if schedule.Status.Conditions[0].Reason != "OrganizationMismatch" {
+		t.Fatal("cross-organization rollback was allowed")
+	}
+
 }

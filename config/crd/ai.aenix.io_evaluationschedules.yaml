@@ -129,9 +129,6 @@ spec:
                 - revision
                 - suite
                 type: object
-                x-kubernetes-validations:
-                - message: evaluation inputs are immutable
-                  rule: self == oldSelf
             required:
             - baseline
             - interval

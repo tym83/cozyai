@@ -115,7 +115,6 @@ type EvaluationSuite struct {
 }
 
 // EvaluationSpec is immutable so a completed score always identifies its inputs.
-// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="evaluation inputs are immutable"
 type EvaluationSpec struct {
 	AISystem string `json:"aisystem"`
 	Endpoint string `json:"endpoint"`
@@ -151,8 +150,9 @@ type EvaluationStatus struct {
 type Evaluation struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              EvaluationSpec   `json:"spec"`
-	Status            EvaluationStatus `json:"status,omitempty"`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="evaluation inputs are immutable"
+	Spec   EvaluationSpec   `json:"spec"`
+	Status EvaluationStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true

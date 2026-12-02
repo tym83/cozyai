@@ -30,6 +30,13 @@ func TestEnterpriseAdmission(t *testing.T) {
 		t.Fatal("unknown role admitted")
 	}
 	a = loadAdmission(t, "evaluationschedules")
+	schedule := object("EvaluationSchedule", M{"organization": "bank", "template": spec, "baseline": "baseline", "interval": "1h", "metric": "score", "maxRegressionPercent": 10})
+	changedSchedule := jsonObject(t, schedule)
+	changedSchedule["spec"].(map[string]any)["template"].(map[string]any)["revision"] = "r2"
+	if errs := a.admit(t, changedSchedule, schedule); len(errs) != 0 {
+		t.Fatalf("schedule template should be mutable: %v", errs)
+	}
+
 	if errs := a.admit(t, object("EvaluationSchedule", M{"organization": "bank", "template": spec, "baseline": "baseline", "interval": "1h", "metric": "score", "maxRegressionPercent": 101}), nil); len(errs) == 0 {
 		t.Fatal("invalid threshold admitted")
 	}

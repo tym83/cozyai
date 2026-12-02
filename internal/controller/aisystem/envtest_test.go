@@ -35,7 +35,7 @@ func TestRemoteJobEnvtest(t *testing.T) {
 	}
 	e := evaluation()
 	e.Spec.Suite.Kind = "general"
-	ep := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: e.Spec.Endpoint, Namespace: e.Namespace}, Spec: api.InferenceEndpointSpec{Revisions: []api.EndpointRevision{{Name: e.Spec.Revision, Digest: e.Spec.Digest, Weight: 100, Model: api.ModelReference{Name: "m"}}}}, Status: api.InferenceEndpointStatus{State: api.EndpointReady, ServiceURL: "http://revision/v1"}}
+	ep := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: e.Spec.Endpoint, Namespace: e.Namespace}, Spec: api.InferenceEndpointSpec{Revisions: []api.EndpointRevision{{Name: e.Spec.Revision, Digest: e.Spec.Digest, Weight: 100, Model: api.ModelReference{Name: "m"}}}}, Status: api.InferenceEndpointStatus{State: api.EndpointReady, ServiceURL: "http://revision/v1", Revisions: []api.RevisionStatus{{Name: e.Spec.Revision, Digest: e.Spec.Digest}}}}
 	management := fake.NewClientBuilder().WithScheme(s).WithObjects(e, ep).WithStatusSubresource(e).Build()
 	resolver := workload.NewFake()
 	resolver.Add(e.Namespace, workload.KindAppCluster, remote)

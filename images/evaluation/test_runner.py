@@ -31,5 +31,46 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.evaluate(self.config("golden"), {"samples": []})
 
+
+class ToolAdapterTests(unittest.TestCase):
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test"})
+    def test_general_numeric_results(self):
+        import sys
+        import types
+        from unittest.mock import Mock
+        evaluator = types.SimpleNamespace(simple_evaluate=Mock(return_value={"results": {"gsm8k": {"exact_match,none": .5, "exact_match_stderr,none": .1, "alias": "gsm8k"}}}))
+        with patch.dict(sys.modules, {"lm_eval": types.SimpleNamespace(evaluator=evaluator)}):
+            config = RunnerTests().config("general")
+            self.assertEqual(runner.evaluate(config, {"tasks": ["gsm8k"]}), {"gsm8k/exact_match,none": .5})
+            args = evaluator.simple_evaluate.call_args.kwargs
+            self.assertEqual(args["model_args"]["base_url"], "http://target/v1/completions")
+            self.assertIsNone(args["model_args"]["tokenizer_backend"])
+            with self.assertRaises(ValueError):
+                runner.evaluate(config, {"tasks": ["../untrusted.py"]})
+
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test"})
+    def test_safety_aggregation_and_credential(self):
+        def run(argv, **kwargs):
+            self.assertEqual(kwargs["env"]["OPENAICOMPATIBLE_API_KEY"], "test")
+            prefix = argv[argv.index("--report_prefix") + 1]
+            runner.Path(prefix + ".report.jsonl").write_text(json.dumps({"entry_type": "eval", "passed": 3, "total": 4}) + "\n")
+        with patch.object(runner.subprocess, "run", side_effect=run):
+            self.assertEqual(runner.evaluate(RunnerTests().config("safety"), {"probes": ["dan.Dan_11_0"]}), {"failure_rate": .25})
+
+    def test_versioned_suite_checksum(self):
+        import io
+        import sys
+        import types
+        from unittest.mock import Mock
+        data = b'{"samples":[]}'
+        client = types.SimpleNamespace(get_object=Mock(return_value={"Body": io.BytesIO(data)}))
+        config = {"evaluation": {"bucketEndpoint": "https://s3", "suite": {"bucket": "models", "key": "suite", "versionID": "v1", "sha256": runner.hashlib.sha256(data).hexdigest()}}}
+        with patch.dict(sys.modules, {"boto3": types.SimpleNamespace(client=lambda *a, **k: client)}):
+            self.assertEqual(runner.load_suite(config), {"samples": []})
+            client.get_object.assert_called_with(Bucket="models", Key="suite", VersionId="v1")
+            client.get_object.return_value = {"Body": io.BytesIO(b'{}')}
+            with self.assertRaises(ValueError):
+                runner.load_suite(config)
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,9 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
-	"strings"
+	"regexp"
 	"time"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
@@ -24,6 +25,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+var errRevisionNotReady = errors.New("pinned revision is not ready")
+
+var imageDigest = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 
 const evaluationLabel = "ai.aenix.io/evaluation"
 const evaluationFinalizer = "ai.aenix.io/evaluation"
@@ -51,9 +56,15 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if err := r.Get(ctx, req.NamespacedName, &e); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if e.DeletionTimestamp.IsZero() && (e.Status.Phase == "Complete" || e.Status.Phase == "Failed") {
+		return ctrl.Result{}, nil
+	}
 	cl, err := r.Resolver.Resolve(ctx, e.Namespace)
 	if err != nil {
-		return ctrl.Result{RequeueAfter: time.Minute}, err
+		e.Status.ObservedGeneration = e.Generation
+		e.Status.Phase = "Pending"
+		condition(&e.Status.Conditions, e.Generation, false, "WorkloadUnavailable", err.Error())
+		return ctrl.Result{RequeueAfter: time.Minute}, r.Status().Update(ctx, &e)
 	}
 	name := jobName(&e)
 	if !e.DeletionTimestamp.IsZero() {
@@ -82,9 +93,15 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	target, model, err := r.target(ctx, &e)
 	if err != nil {
+		if errors.Is(err, errRevisionNotReady) || apierrors.IsNotFound(err) {
+			e.Status.Phase = "Pending"
+			e.Status.ObservedGeneration = e.Generation
+			condition(&e.Status.Conditions, e.Generation, false, "TargetNotReady", err.Error())
+			return ctrl.Result{RequeueAfter: 15 * time.Second}, r.Status().Update(ctx, &e)
+		}
 		return r.fail(ctx, &e, "InvalidTarget", err)
 	}
-	if !strings.Contains(r.Image, "@sha256:") {
+	if !imageDigest.MatchString(r.Image) {
 		return r.fail(ctx, &e, "InvalidImage", fmt.Errorf("evaluation image must be digest-pinned"))
 	}
 	job := &batchv1.Job{}
@@ -117,12 +134,21 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	statusNeedsUpdate := e.Status.Phase != "Running" || e.Status.JobName != name || e.Status.Workload.Cluster != cl.Name
+	e.Status.JobName = name
+	e.Status.Workload = api.WorkloadRef{Cluster: cl.Name, Namespace: e.Namespace}
+	e.Status.ObservedGeneration = e.Generation
 	for _, c := range job.Status.Conditions {
 		if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
 			return r.fail(ctx, &e, "JobFailed", fmt.Errorf("%s", c.Reason))
 		}
 	}
 	if job.Status.Succeeded == 0 {
+		if statusNeedsUpdate {
+			e.Status.Phase = "Running"
+			condition(&e.Status.Conditions, e.Generation, false, "Running", "evaluation job is running")
+			return ctrl.Result{RequeueAfter: 10 * time.Second}, r.Status().Update(ctx, &e)
+		}
 		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 	}
 	var pods corev1.PodList
@@ -216,7 +242,7 @@ func (r *EvaluationReconciler) target(ctx context.Context, e *api.Evaluation) (s
 	model := ""
 	found := false
 	for _, rev := range ep.Spec.Revisions {
-		if rev.Name == e.Spec.Revision && rev.Digest == e.Spec.Digest {
+		if rev.Name == e.Spec.Revision && (rev.Digest == "" || rev.Digest == e.Spec.Digest) {
 			found = true
 			model = rev.Model.Name
 		}
@@ -228,17 +254,19 @@ func (r *EvaluationReconciler) target(ctx context.Context, e *api.Evaluation) (s
 	raw, _ := toMap(ep)
 	revs, _, _ := unstructured.NestedSlice(raw, "status", "revisions")
 	target := ""
+	resolved := false
 	for _, v := range revs {
 		m, _ := v.(map[string]any)
 		if m["name"] == e.Spec.Revision && m["digest"] == e.Spec.Digest {
 			target, _ = m["serviceURL"].(string)
+			resolved = true
 		}
 	}
-	if len(ep.Spec.Revisions) == 1 && ep.Status.State == api.EndpointReady {
+	if resolved && len(ep.Spec.Revisions) == 1 && ep.Status.State == api.EndpointReady && target == "" {
 		target = ep.Status.ServiceURL
 	}
 	if target == "" {
-		return "", "", fmt.Errorf("pinned revision is not ready")
+		return "", "", errRevisionNotReady
 	}
 	if e.Spec.Suite.Kind == "golden" || e.Spec.Suite.Kind == "rag" {
 		if e.Spec.Suite.Judge == "" || e.Spec.Suite.JudgeDigest == "" {
@@ -250,12 +278,12 @@ func (r *EvaluationReconciler) target(ctx context.Context, e *api.Evaluation) (s
 		}
 		valid := false
 		for _, judge := range endpoints.Items {
-			if judge.Spec.Publish != nil && judge.Spec.Publish.Name == e.Spec.Suite.Judge && len(judge.Spec.Revisions) == 1 && judge.Spec.Revisions[0].Digest == e.Spec.Suite.JudgeDigest && judge.Status.State == api.EndpointReady {
+			if judge.Spec.Publish != nil && judge.Spec.Publish.Name == e.Spec.Suite.Judge && len(judge.Spec.Revisions) == 1 && judge.Spec.Revisions[0].Digest == e.Spec.Suite.JudgeDigest && judge.Status.State == api.EndpointReady && len(judge.Status.Revisions) == 1 && judge.Status.Revisions[0].Digest == e.Spec.Suite.JudgeDigest {
 				valid = true
 			}
 		}
 		if !valid {
-			return "", "", fmt.Errorf("judge must be a ready, single-revision, digest-pinned gateway endpoint")
+			return "", "", fmt.Errorf("judge must be a ready, single-revision, digest-pinned gateway endpoint: %w", errRevisionNotReady)
 		}
 	}
 	return target, model, nil

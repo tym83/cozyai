@@ -24,7 +24,9 @@ jobs:
           cache-from: type=gha,scope=evaluation
           cache-to: type=gha,mode=max,scope=evaluation
       - name: Import actual runner dependencies
-        run: docker run --rm --entrypoint python cozyai-evaluation:test -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
+        run: |
+          docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --entrypoint python cozyai-evaluation:test -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
+          docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --entrypoint garak cozyai-evaluation:test --help
 
   envtest:
     runs-on: ubuntu-latest

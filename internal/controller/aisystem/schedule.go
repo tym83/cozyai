@@ -2,6 +2,7 @@ package aisystem
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -38,7 +39,7 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return r.scheduleStatus(ctx, &s, false, "OrganizationMismatch", "rollback schedules must belong to the organization's production tier")
 	}
 	if s.Spec.Suspended {
-		return ctrl.Result{}, nil
+		return r.scheduleStatus(ctx, &s, true, "Suspended", "schedule is suspended by its owner")
 	}
 	now := time.Now().UTC()
 	if r.Now != nil {
@@ -107,7 +108,8 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	}
 	// Deterministic time slot survives a crash between Create and status update.
 	slot := now.Unix() / int64(s.Spec.Interval.Duration.Seconds())
-	name := fmt.Sprintf("%.25s-%d-%d", s.Name, s.Generation, slot)
+	identity := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%s/%d/%d", s.Namespace, s.Name, s.UID, s.Generation, slot)))
+	name := fmt.Sprintf("scheduled-%x", identity[:16])
 	e := &api.Evaluation{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace, Labels: map[string]string{api.LabelAISystem: s.Spec.Template.AISystem}, OwnerReferences: []metav1.OwnerReference{{APIVersion: api.GroupVersion.String(), Kind: "EvaluationSchedule", Name: s.Name, UID: s.UID, Controller: ptr(true)}}}, Spec: s.Spec.Template}
 	if err := r.Create(ctx, e); err != nil && !apierrors.IsAlreadyExists(err) {
 		return ctrl.Result{}, err
