@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
@@ -32,7 +33,7 @@ func assetAction(t *testing.T, r *result, config map[string]any, action string) 
 }
 func clonedModel(t *testing.T, r *result, tenant string, pickle bool, remoteCode string) (*crFixture, map[string]any) {
 	t.Helper()
-	api := resourceClient(t, managementConfig(t), "tenant-aiprov", "models")
+	api := resourceClient(t, managementConfig(t), "", "clustermodels")
 	ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
 	defer c()
 	base, err := api.Get(ctx, "e2e-qwen", metav1.GetOptions{})
@@ -48,7 +49,7 @@ func clonedModel(t *testing.T, r *result, tenant string, pickle bool, remoteCode
 	if location.Host != cfg["bucket"] {
 		t.Fatal("base artifact bucket mismatch")
 	}
-	cfg["sourcePrefix"] = strings.Trim(location.Path, "/")
+	cfg["sourcePrefix"] = strings.TrimSuffix(strings.Trim(location.Path, "/"), "/weights")
 	cfg["pickle"] = pickle
 	cfg["remoteCode"] = remoteCode
 	assetAction(t, r, cfg, "clone")
@@ -98,13 +99,13 @@ func unapprovedEndpoint(t *testing.T, model *crFixture) *crFixture {
 }
 func supplyChain(t *testing.T, r *result) {
 	t.Run("pickle", func(t *testing.T) {
-		model, _ := clonedModel(t, r, "tenant-aiprov", true, "")
+		model, _ := clonedModel(t, r, "tenant-aicust1", true, "")
 		model.phase("Rejected")
 		unapprovedEndpoint(t, model)
 		r.Measured["pickleActivation"] = false
 	})
 	t.Run("remote-without-approval", func(t *testing.T) {
-		model, _ := clonedModel(t, r, "tenant-aiprov", false, "from transformers import Qwen2Config\nclass E2EConfig(Qwen2Config):\n    pass\n")
+		model, _ := clonedModel(t, r, "tenant-aicust1", false, "from transformers import Qwen2Config\nclass E2EConfig(Qwen2Config):\n    pass\n")
 		poll(t, "remote code awaits approval", 10*time.Minute, func() bool {
 			obj := model.get()
 			phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase")
@@ -118,7 +119,7 @@ func supplyChain(t *testing.T, r *result) {
 		r.Measured["unapprovedRemoteActivation"] = false
 	})
 	t.Run("tampered-artifact", func(t *testing.T) {
-		model, cfg := clonedModel(t, r, "tenant-aiprov", false, "")
+		model, cfg := clonedModel(t, r, "tenant-aicust1", false, "")
 		digest := approveModel(t, model, false)
 		obj := model.get()
 		scan, _, _ := unstructured.NestedString(obj.Object, "status", "scan", "result")
@@ -130,12 +131,25 @@ func supplyChain(t *testing.T, r *result) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg["targetPrefix"] = strings.Trim(u.Path, "/")
+		cfg["targetPrefix"] = strings.TrimSuffix(strings.Trim(u.Path, "/"), "/weights")
 		inspection := assetAction(t, r, cfg, "inspect")
 		if inspection["manifestSHA256"] != strings.TrimPrefix(digest, "sha256:") || inspection["bomFormat"] != "CycloneDX" {
 			t.Fatal("AI-BOM or manifest digest invalid")
 		}
 		r.Measured["artifactInspection"] = inspection
+		control := modelEndpoint(t, model)
+		endpointState(t, control.api, control.name, "Ready", 10*time.Minute)
+		key, _, _ := issueKey(t, "tenant-aicust1", nil, nil)
+		ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+		code, _, err := tenantRequest(ctx, "tenant-aicust1", key, "POST", "/v1/chat/completions", map[string]any{"model": model.name, "messages": []any{map[string]any{"role": "user", "content": "Hello"}}, "max_tokens": 8})
+		c()
+		if err != nil || code != 200 {
+			t.Fatal("untampered model positive control failed")
+		}
+		control.remove()
+		if t.Failed() {
+			t.FailNow()
+		}
 		assetAction(t, r, cfg, "tamper")
 		t.Cleanup(func() { assetAction(t, r, cfg, "restore") })
 		endpoint := modelEndpoint(t, model)
@@ -148,6 +162,31 @@ func supplyChain(t *testing.T, r *result) {
 			}
 			return state == "Failed" && reason == "ModelLoad"
 		})
+		raw, err := cp("aicust1", nil, "-n", "tenant-aicust1", "get", "pods", "-l", "ai.aenix.io/endpoint="+endpoint.name, "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pods corev1.PodList
+		if json.Unmarshal(raw, &pods) != nil {
+			t.Fatal("invalid serving Pod evidence")
+		}
+		mismatch := false
+		for _, pod := range pods.Items {
+			for _, container := range pod.Spec.InitContainers {
+				log, err := cp("aicust1", nil, "-n", pod.Namespace, "logs", pod.Name, "-c", container.Name, "--limit-bytes=65536")
+				if err != nil {
+					continue
+				}
+				text := strings.ToLower(string(log))
+				if strings.Contains(text, "mismatch") && (strings.Contains(text, "digest") || strings.Contains(text, "sha256") || strings.Contains(text, "hash") || strings.Contains(text, "checksum")) {
+					mismatch = true
+				}
+			}
+		}
+		r.Measured["digestMismatchDiagnostic"] = mismatch
+		if !mismatch {
+			t.Error("generic ModelLoad failure is insufficient; verifier mismatch evidence missing")
+		}
 		r.Measured["tamperedActivation"] = false
 	})
 }

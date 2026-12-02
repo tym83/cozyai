@@ -288,7 +288,6 @@
     "id": "D2",
     "name": "MeterChaos",
     "components": [
-      "controller",
       "meter"
     ],
     "steps": "Run chaos from a Job in an allowed tenant: stop meter for 180s, delete test pods, stop a test node and simulate +2s clock skew; compare with independent Kubernetes audit/kubelet records.",
@@ -299,7 +298,6 @@
     "id": "D3",
     "name": "DailyReconciliation",
     "components": [
-      "controller",
       "meter"
     ],
     "steps": "Compare one daily metering report with independent audit and kubelet records.",
@@ -356,7 +354,6 @@
     "id": "D8",
     "name": "NoDoubleBilling",
     "components": [
-      "controller",
       "meter"
     ],
     "steps": "Compare second-based GPU intervals with hourly UsageReport for the same resource IDs.",
@@ -367,7 +364,6 @@
     "id": "D9",
     "name": "ExportParity",
     "components": [
-      "controller",
       "meter"
     ],
     "steps": "Export one closed period to CloudEvents, UsageReport and the AEP cost journal; compare totals and replay exports.",

@@ -32,6 +32,9 @@ func keyRevocation(t *testing.T, r *result) {
 	if err != nil || code != 200 || json.Unmarshal(raw, &models) != nil {
 		t.Fatal("cannot inspect restricted model list")
 	}
+	if len(models.Data) != 1 {
+		t.Fatal("restricted-key positive model-list control missing")
+	}
 	for _, m := range models.Data {
 		if m.ID != "e2e-qwen" {
 			t.Errorf("restricted key can list model %s", m.ID)
