@@ -124,7 +124,7 @@ def provision(admin):
         admin.call("cozyai/users/" + user_id + "/federated-identity/" + alias,
                    {"identityProvider": alias, "userId": external_id, "userName": "bank-user"})
     for mapper in realm["identityProviderMappers"]:
-        admin.call("cozyai/identity-provider/mappers", mapper)
+        admin.call("cozyai/identity-provider/instances/" + mapper["identityProviderAlias"] + "/mappers", mapper)
     return credentials, password
 
 
