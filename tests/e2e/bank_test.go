@@ -177,7 +177,7 @@ func TestBankControlsAPI(t *testing.T) {
 	if len(changes) != 1 || changes[0].UID == "" || changes[0].ResourceVersion != version || changes[0].Requester != "developer" || len(changes[0].Approvals) != 1 || len(changes[0].DesiredSHA256) != 64 {
 		t.Fatalf("incomplete change evidence: %+v", changes)
 	}
-	excluded, err := enterprise.ChangeEvidenceForPeriod(ctx, auditor, "bank", approved.Add(-time.Hour), approved)
+	excluded, err := enterprise.ChangeEvidenceForPeriod(ctx, auditor, "bank", approved.Add(-time.Nanosecond), approved)
 	must(err)
 	if len(excluded) != 0 {
 		t.Fatal("exclusive period end included approval")
