@@ -32,7 +32,7 @@ func (f *fakeJobs) Get(context.Context, string, string) (store.Job, error) { ret
 func (f *fakeJobs) ClaimWebhooks(context.Context, int, time.Duration) ([]store.WebhookDelivery, error) {
 	return f.webhook, nil
 }
-func (f *fakeJobs) FinishWebhook(_ context.Context, _, _ string, b bool, d time.Duration) error {
+func (f *fakeJobs) FinishWebhook(_ context.Context, _, _, _ string, b bool, d time.Duration) error {
 	f.delivered = b
 	f.retry = d
 	return nil

@@ -46,6 +46,7 @@ CREATE INDEX serverless_workers_seen ON serverless_workers (last_seen);
 ALTER TABLE serverless_jobs
     -- Times /retry re-enqueued the job.
     ADD COLUMN lease_token uuid,
+    ADD COLUMN webhook_claim_token uuid,
     ADD COLUMN retries integer NOT NULL DEFAULT 0 CHECK (retries >= 0),
     -- policy.ttl of the request: a job still queued at this time ends
     -- TIMED_OUT.

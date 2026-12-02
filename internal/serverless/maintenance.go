@@ -96,7 +96,7 @@ func (s *Server) DeliverWebhooks(ctx context.Context) error {
 	if len(s.WebhookSecret) < 32 {
 		return nil
 	}
-	deliveries, err := s.Jobs.ClaimWebhooks(ctx, 10, 2*time.Minute)
+	deliveries, err := s.Jobs.ClaimWebhooks(ctx, 1, 2*time.Minute)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func (s *Server) DeliverWebhooks(ctx context.Context) error {
 		if d.Attempts >= 6 {
 			delay = 0
 		}
-		if e := s.Jobs.FinishWebhook(ctx, d.Job.EndpointID, d.Job.ID, delivered, delay); e != nil {
+		if e := s.Jobs.FinishWebhook(ctx, d.Job.EndpointID, d.Job.ID, d.ClaimToken, delivered, delay); e != nil {
 			return e
 		}
 	}

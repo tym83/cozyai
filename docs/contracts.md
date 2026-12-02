@@ -61,7 +61,7 @@ The platform database contains runtime state only: usage, intervals, the job que
 
 | Table | Writer | Readers | Notes |
 |---|---|---|---|
-| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
+| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway, serverless API | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
 | `usage_events` | gateway | meter | Batch insert from the gateway journal, `ON CONFLICT (request_id) DO NOTHING`. |
 | `usage_intervals` | meter (ingest from agents) | meter | Upsert by `id`; ignore lower `sequence`; never reopen a closed interval; writers set `updated_at = now()` on every change. |
 | `serverless_jobs`, `serverless_job_stream`, `serverless_workers`, `serverless_endpoints` | serverless API | serverless API | `cozyai_ensure_job_partition(endpoint_id)` before the first job of an endpoint. |
@@ -124,7 +124,7 @@ Public `:8080/v1/sandboxes`, authenticated with an API key; each created sandbox
 2. The controller watches activation Leases. It moves the endpoint to `Activating`, sets replicas to `max(1, minReplicas)` (or refuses with `Failed/NoCapacity` or `Failed/QuotaExceeded`, which the gateway maps per 6.1), and deletes the Lease once the endpoint is `Ready` or `Failed`.
 3. Waiting requests sit in a bounded per-endpoint queue in each gateway replica (default 120 s); the gateway learns readiness by watching `InferenceEndpoint.status`.
 4. Scale to zero: the scaler reads `last` and `inflight` from Valkey (section 8). When `now - last > idleTimeout` and in-flight is 0, it sets `draining`, waits until in-flight stays 0 for one probe interval, sets replicas to 0 and moves the endpoint to `Idle`. A request arriving while draining triggers activation, which cancels the scale-down.
-5. Serverless workers: `desired = clamp(ceil((inQueue + inProgress) / jobsPerWorker), minWorkers, maxWorkers)`; workers idle longer than `idleTimeout` and not busy are deleted by name.
+5. Serverless workers: `desired = clamp(ceil((scalingQueue + inProgress) / jobsPerWorker), minWorkers, maxWorkers)`; workers idle longer than `idleTimeout` and not busy are deleted by name.
 
 ## 8. Valkey key layout
 

@@ -217,7 +217,7 @@ type Jobs interface {
 	ClaimWebhooks(ctx context.Context, limit int, claimFor time.Duration) ([]WebhookDelivery, error)
 	// FinishWebhook records a delivery attempt: delivered, failed for good
 	// (retryAfter 0) or retried after retryAfter.
-	FinishWebhook(ctx context.Context, endpointID, jobID string, delivered bool, retryAfter time.Duration) error
+	FinishWebhook(ctx context.Context, endpointID, jobID, claimToken string, delivered bool, retryAfter time.Duration) error
 	// Listen calls fn with every serverless notification (NotifyKind
 	// prefixed, see NotifyChannelServerless) until ctx ends.
 	Listen(ctx context.Context, fn func(payload string)) error
@@ -225,8 +225,9 @@ type Jobs interface {
 
 // WebhookDelivery is a due webhook with the job snapshot it reports.
 type WebhookDelivery struct {
-	Job      Job
-	Attempts int // including the claimed one
+	ClaimToken string // Fences late delivery acknowledgements after retry/reclaim.
+	Job        Job
+	Attempts   int // including the claimed one
 }
 
 // NotifyChannelServerless carries "<kind>:<endpoint id>[:<job id>]" where

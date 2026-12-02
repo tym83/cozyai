@@ -560,7 +560,7 @@ UPDATE serverless_jobs SET state = 'IN_QUEUE', retries = retries + 1, attempts =
 	cancel_requested = false, started_at = NULL, completed_at = NULL, expires_at = NULL,
 	stream_seq = 0, stream_read = 0, stop_sent_at = NULL,
 	webhook_state = CASE WHEN webhook_url IS NOT NULL THEN 'pending' END,
-	webhook_attempts = 0, webhook_next_at = NULL
+	webhook_attempts = 0, webhook_next_at = NULL, webhook_claim_token = NULL
 WHERE endpoint_id = $1 AND id = $2::uuid AND state IN ('FAILED', 'TIMED_OUT') AND (queue_deadline IS NULL OR queue_deadline>now()) AND (expires_at IS NULL OR expires_at>now())
 RETURNING `+jobColumns, endpointID, jobID))
 		if errors.Is(err, ErrNotFound) {
@@ -683,7 +683,7 @@ RETURNING endpoint_id, id::text, ''`, &c.QueueExpiry, NotifyDone},
 func (s *PGJobs) DeleteExpired(ctx context.Context, limit int, workerTTL time.Duration) (int, []string, error) {
 	rows, err := s.pool.Query(ctx, `
 DELETE FROM serverless_jobs j USING (
-	SELECT endpoint_id, id FROM serverless_jobs WHERE expires_at < now() OR queue_deadline < now()-interval '60 seconds' ORDER BY expires_at LIMIT $1
+	SELECT endpoint_id, id FROM serverless_jobs WHERE (expires_at < now() AND webhook_state IS DISTINCT FROM 'pending') OR queue_deadline < now()-interval '60 seconds' ORDER BY expires_at LIMIT $1
 	FOR UPDATE SKIP LOCKED) x
 WHERE j.endpoint_id = x.endpoint_id AND j.id = x.id
 RETURNING coalesce(j.input_ref, ''), coalesce(j.output_ref, '')`, limit)
@@ -791,13 +791,13 @@ WHERE endpoint_id = $1 AND worker_id = $2`, endpointID, workerID)
 // ClaimWebhooks implements Jobs.
 func (s *PGJobs) ClaimWebhooks(ctx context.Context, limit int, claimFor time.Duration) ([]WebhookDelivery, error) {
 	rows, err := s.pool.Query(ctx, `
-UPDATE serverless_jobs j SET webhook_attempts = j.webhook_attempts + 1,
+UPDATE serverless_jobs j SET webhook_attempts = j.webhook_attempts + 1, webhook_claim_token = gen_random_uuid(),
 	webhook_next_at = now() + $2 `+usInterval+`
 FROM (SELECT endpoint_id, id FROM serverless_jobs
 	WHERE webhook_state = 'pending' AND webhook_next_at <= now()
 	ORDER BY webhook_next_at LIMIT $1 FOR UPDATE SKIP LOCKED) x
 WHERE j.endpoint_id = x.endpoint_id AND j.id = x.id
-RETURNING `+prefixed("j.", jobColumns)+`, j.webhook_attempts`, limit, us(claimFor))
+RETURNING `+prefixed("j.", jobColumns)+`, j.webhook_attempts, j.webhook_claim_token::text`, limit, us(claimFor))
 	if err != nil {
 		return nil, err
 	}
@@ -810,7 +810,7 @@ RETURNING `+prefixed("j.", jobColumns)+`, j.webhook_attempts`, limit, us(claimFo
 			&j.Output, &j.OutputRef, &j.Error, &j.Attempts, &j.MaxAttempts, &j.Retries,
 			&j.WorkerID, &j.LeaseUntil, &j.CancelRequested, &execUS, &ttlUS,
 			&j.QueueDeadline, &j.LowPriority, &j.WebhookURL,
-			&j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.ExpiresAt, &j.LeaseToken, &d.Attempts)
+			&j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.ExpiresAt, &j.LeaseToken, &d.Attempts, &d.ClaimToken)
 		j.State = JobState(state)
 		j.ExecutionTimeout = time.Duration(execUS) * time.Microsecond
 		j.TTL = time.Duration(ttlUS) * time.Microsecond
@@ -819,18 +819,18 @@ RETURNING `+prefixed("j.", jobColumns)+`, j.webhook_attempts`, limit, us(claimFo
 }
 
 // FinishWebhook implements Jobs.
-func (s *PGJobs) FinishWebhook(ctx context.Context, endpointID, jobID string, delivered bool, retryAfter time.Duration) error {
+func (s *PGJobs) FinishWebhook(ctx context.Context, endpointID, jobID, claimToken string, delivered bool, retryAfter time.Duration) error {
 	var err error
 	switch {
 	case delivered:
 		_, err = s.pool.Exec(ctx, `UPDATE serverless_jobs SET webhook_state = 'delivered', webhook_next_at = NULL
-WHERE endpoint_id = $1 AND id = $2::uuid AND webhook_state = 'pending'`, endpointID, jobID)
+WHERE endpoint_id = $1 AND id = $2::uuid AND webhook_state = 'pending' AND webhook_claim_token::text=$3`, endpointID, jobID, claimToken)
 	case retryAfter <= 0:
 		_, err = s.pool.Exec(ctx, `UPDATE serverless_jobs SET webhook_state = 'failed', webhook_next_at = NULL
-WHERE endpoint_id = $1 AND id = $2::uuid AND webhook_state = 'pending'`, endpointID, jobID)
+WHERE endpoint_id = $1 AND id = $2::uuid AND webhook_state = 'pending' AND webhook_claim_token::text=$3`, endpointID, jobID, claimToken)
 	default:
 		_, err = s.pool.Exec(ctx, `UPDATE serverless_jobs SET webhook_next_at = now() + $3 `+usInterval+`
-WHERE endpoint_id = $1 AND id = $2::uuid AND webhook_state = 'pending'`, endpointID, jobID, us(retryAfter))
+WHERE endpoint_id = $1 AND id = $2::uuid AND webhook_state = 'pending' AND webhook_claim_token::text=$4`, endpointID, jobID, us(retryAfter), claimToken)
 	}
 	return err
 }

@@ -174,10 +174,32 @@ func TestServerlessPostgres(t *testing.T) {
 		if err != nil || len(deliveries) != 1 {
 			t.Fatalf("webhooks: %v %v", deliveries, err)
 		}
-		if err := q.FinishWebhook(ctx, ep.ID, j.ID, true, 0); err != nil {
+		oldClaim := deliveries[0].ClaimToken
+		mustExec(t, p, `UPDATE serverless_jobs SET webhook_next_at=now()-interval '1 second' WHERE id=$1`, j.ID)
+		deliveries, err = q.ClaimWebhooks(ctx, 10, time.Minute)
+		if err != nil || len(deliveries) != 1 {
+			t.Fatalf("reclaim: %v %v", deliveries, err)
+		}
+		if err := q.FinishWebhook(ctx, ep.ID, j.ID, oldClaim, true, 0); err != nil {
+			t.Fatal(err)
+		}
+		var state string
+		if err := p.QueryRow(ctx, `SELECT webhook_state FROM serverless_jobs WHERE id=$1`, j.ID).Scan(&state); err != nil || state != "pending" {
+			t.Fatalf("stale claim finished: %s %v", state, err)
+		}
+		if err := q.FinishWebhook(ctx, ep.ID, j.ID, deliveries[0].ClaimToken, true, 0); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := q.QueueStats(ctx, ep.ID, time.Hour, 20*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("endpoint removal", func(t *testing.T) {
+		if _, err := q.DeleteEndpoint(ctx, ep.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.GetEndpoint(ctx, ep.ID); !errors.Is(err, ErrNotFound) {
 			t.Fatal(err)
 		}
 	})
