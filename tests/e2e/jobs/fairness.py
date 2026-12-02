@@ -6,6 +6,14 @@ import statistics
 import time
 import urllib.request
 
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
 cfg = json.loads(os.environ['CONFIG'])
 base = 'https://ai.workshop.aenix.io/v2/'
 
@@ -14,7 +22,7 @@ def call(endpoint, key, suffix, body=None):
     req = urllib.request.Request(base + endpoint + suffix,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=150) as response:
+    with opener.open(req, timeout=150) as response:
         return json.load(response)
 
 

@@ -19,6 +19,9 @@ import (
 )
 
 func inferenceFixture(t *testing.T, label string, mutate func(map[string]any)) (dynamic.ResourceInterface, string) {
+	return inferenceFixtureForTenant(t, "tenant-aiprov", label, mutate)
+}
+func inferenceFixtureForTenant(t *testing.T, tenant, label string, mutate func(map[string]any)) (dynamic.ResourceInterface, string) {
 	t.Helper()
 	api := resourceClient(t, managementConfig(t), "tenant-aiprov", "inferenceendpoints")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -29,22 +32,21 @@ func inferenceFixture(t *testing.T, label string, mutate func(map[string]any)) (
 	}
 	name := fmt.Sprintf("e2e-%s-%d", label, time.Now().UnixNano())
 	spec, _, _ := unstructured.NestedMap(original.Object, "spec")
-	spec["publish"] = map[string]any{"name": name, "visibility": "public"}
+	visibility := "public"
+	if tenant != "tenant-aiprov" {
+		visibility = "tenant"
+	}
+	spec["publish"] = map[string]any{"name": name, "visibility": visibility}
 	spec["scaling"] = map[string]any{"minReplicas": int64(0), "maxReplicas": int64(1), "idleTimeout": "5s"}
 	if mutate != nil {
 		mutate(spec)
 	}
-	obj := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "InferenceEndpoint", "metadata": map[string]any{"name": name, "namespace": "tenant-aiprov", "labels": map[string]any{"ai.aenix.io/e2e": label}}, "spec": spec}}
+	obj := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "InferenceEndpoint", "metadata": map[string]any{"name": name, "namespace": tenant, "labels": map[string]any{"ai.aenix.io/e2e": label}}, "spec": spec}}
+	api = resourceClient(t, managementConfig(t), tenant, "inferenceendpoints")
 	if _, err = api.Create(ctx, obj, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		c, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		if err := api.Delete(c, name, metav1.DeleteOptions{}); err != nil {
-			t.Errorf("endpoint cleanup: %v", err)
-		}
-	})
+	t.Cleanup(func() { (&crFixture{api: api, name: name, tenant: tenant, t: t}).remove() })
 	return api, name
 }
 func endpointState(t *testing.T, api dynamic.ResourceInterface, name, state string, timeout time.Duration) {
