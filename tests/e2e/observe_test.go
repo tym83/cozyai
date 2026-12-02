@@ -40,6 +40,8 @@ func usageDB(t *testing.T) *pgxpool.Pool {
 	cfg.ConnConfig.Host = "127.0.0.1"
 	cfg.ConnConfig.Port = uint16(port)
 	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "20000"
+	cfg.ConnConfig.ConnectTimeout = 20 * time.Second
 	cfg.MaxConns = 2
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
