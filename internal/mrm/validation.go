@@ -42,7 +42,7 @@ func ValidationCondition(s *api.AISystem, now time.Time) metav1.Condition {
 		return c
 	}
 	report, reportErr := url.Parse(r.ReportReference)
-	if r.ValidationStatus != "Approved" || reportErr != nil || report.Scheme != "https" || report.Host == "" || report.User != nil || !now.Before(r.ValidUntil.Time) {
+	if r.ValidationStatus != "Approved" || reportErr != nil || report.Scheme != "https" || report.Host == "" || report.User != nil || r.ValidUntil == nil || !now.Before(r.ValidUntil.Time) {
 		c.Message = "approved, unexpired validation with report and digest is required"
 		return c
 	}

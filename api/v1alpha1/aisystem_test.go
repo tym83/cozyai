@@ -64,6 +64,12 @@ func TestMRMAdmission(t *testing.T) {
 	if errs := a.admit(t, obj, nil); len(errs) != 0 {
 		t.Fatal(errs)
 	}
+	tierThree := jsonObject(t, obj)
+	tierThree["spec"].(map[string]any)["modelRisk"] = M{"tier": 3, "developer": "dev", "digest": digest}
+	if errs := a.admit(t, tierThree, nil); len(errs) != 0 {
+		t.Fatalf("tier 3 must not require independent validation metadata: %v", errs)
+	}
+
 	for _, tc := range []struct {
 		field string
 		value any

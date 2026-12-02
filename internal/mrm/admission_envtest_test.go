@@ -98,7 +98,7 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 	if err := dev.Create(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	s.Spec.ModelRisk = &api.ModelRisk{Tier: 1, Developer: "dev", Validator: "risk", ValidationStatus: "Approved", ReportReference: "https://evidence.example/report", Digest: "sha256:" + strings.Repeat("a", 64), ValidUntil: metav1.NewTime(time.Now().Add(time.Hour))}
+	s.Spec.ModelRisk = &api.ModelRisk{Tier: 1, Developer: "dev", Validator: "risk", ValidationStatus: "Approved", ReportReference: "https://evidence.example/report", Digest: "sha256:" + strings.Repeat("a", 64), ValidUntil: &metav1.Time{Time: time.Now().Add(time.Hour)}}
 	// Admission binding propagation is asynchronous. Wait until it rejects a probe.
 	deadline := time.Now().Add(15 * time.Second)
 	for {

@@ -234,7 +234,7 @@ func init() {
 }
 
 // ModelRisk binds the independent assessment to an immutable model digest.
-// +kubebuilder:validation:XValidation:rule="self.developer != self.validator",message="validator must differ from developer"
+// +kubebuilder:validation:XValidation:rule="!has(self.validator) || self.developer != self.validator",message="validator must differ from developer"
 type ModelRisk struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=3
@@ -242,14 +242,19 @@ type ModelRisk struct {
 	// +kubebuilder:validation:MinLength=1
 	Developer string `json:"developer"`
 	// +kubebuilder:validation:MinLength=1
-	Validator string `json:"validator"`
+	// +optional
+	Validator string `json:"validator,omitempty"`
 	// +kubebuilder:validation:Enum=Pending;Approved;Rejected
-	ValidationStatus string `json:"validationStatus"`
+	// +optional
+	// +kubebuilder:default=Pending
+	ValidationStatus string `json:"validationStatus,omitempty"`
 	// +kubebuilder:validation:Pattern=`^https://`
-	ReportReference string `json:"reportReference"`
+	// +optional
+	ReportReference string `json:"reportReference,omitempty"`
 	// +kubebuilder:validation:Pattern=`^sha256:[0-9a-f]{64}$`
-	Digest     string      `json:"digest"`
-	ValidUntil metav1.Time `json:"validUntil"`
+	Digest string `json:"digest"`
+	// +optional
+	ValidUntil *metav1.Time `json:"validUntil,omitempty"`
 }
 
 // MonitoringThresholds uses normalized scores in [0,1]. Equality is healthy.

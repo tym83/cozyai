@@ -28,7 +28,9 @@ spec:
 
 Tier is 1–3. Tier 1/2 require Approved, different nonempty identities, an HTTPS
 report, digest and future expiry. Missing classification fails closed. Tier 3
-waives independent approval but still binds promotion to the classified digest.
+waives independent approval and does not require validator/report/expiry fields,
+but still binds promotion to the classified digest. Pending tier 1/2 records may
+be incomplete; they remain blocked until all required evidence is present.
 The inventory controller publishes `IndependentValidationReady` every <=60 s.
 AEP's `model-promote` automatic check must require True, matching
 `observedGeneration`, matching requested digest and unexpired validation at

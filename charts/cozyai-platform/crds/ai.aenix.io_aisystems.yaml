@@ -71,6 +71,7 @@ spec:
                     format: date-time
                     type: string
                   validationStatus:
+                    default: Pending
                     enum:
                     - Pending
                     - Approved
@@ -82,15 +83,11 @@ spec:
                 required:
                 - developer
                 - digest
-                - reportReference
                 - tier
-                - validUntil
-                - validationStatus
-                - validator
                 type: object
                 x-kubernetes-validations:
                 - message: validator must differ from developer
-                  rule: self.developer != self.validator
+                  rule: '!has(self.validator) || self.developer != self.validator'
               owner:
                 type: string
               purpose:
