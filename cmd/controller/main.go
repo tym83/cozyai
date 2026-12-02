@@ -46,6 +46,7 @@ func run() error {
 	flag.StringVar(&opts.ModelBucketSecret, "model-bucket-secret", "cozyai-model-bucket", "Credential Secret in workload namespace")
 	flag.StringVar(&opts.HFEndpoint, "hf-endpoint", "", "Hugging Face mirror endpoint")
 	flag.BoolVar(&opts.AutoApproveModels, "auto-approve-tenant-models", false, "Approve scanned tenant models without remote code")
+	flag.StringVar(&opts.ValkeyURL, "valkey-url", os.Getenv("VALKEY_URL"), "Valkey connection URL; prefer VALKEY_URL Secret environment")
 	flag.Parse()
 	if showVersion {
 		fmt.Println(version.Version)

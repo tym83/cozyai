@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/redis/go-redis/v9"
 	"strings"
 	"time"
 
@@ -26,10 +27,18 @@ import (
 type Reconciler struct {
 	client.Client
 	Options core.Options
+	Idle    IdleGate
 }
 
 func Setup(mgr ctrl.Manager, opts core.Options) error {
 	r := &Reconciler{Client: mgr.GetClient(), Options: opts}
+	if opts.ValkeyURL != "" {
+		config, err := redis.ParseURL(opts.ValkeyURL)
+		if err != nil {
+			return err
+		}
+		r.Idle = &ValkeyIdleGate{Client: redis.NewClient(config)}
+	}
 	return ctrl.NewControllerManagedBy(mgr).For(&api.InferenceEndpoint{}).Watches(&coordinationv1.Lease{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
 		if obj.GetNamespace() != opts.ControllerNamespace || obj.GetLabels()[api.LabelActivation] != "true" {
 			return nil
@@ -150,6 +159,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	if active {
 		desired = max(desired, 1)
+	}
+	if r.Idle != nil && e.Spec.Scaling.MinReplicas == 0 && desired > 0 {
+		idle := e.Spec.Scaling.IdleTimeout.Duration
+		if idle <= 0 {
+			idle = 10 * time.Minute
+		}
+		stop, err := r.Idle.ShouldStop(ctx, e.Namespace+"/"+e.Name, idle, 5*time.Second, active)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if stop && !active {
+			desired = 0
+		}
 	}
 	suspended, reason := core.Suspension(&e, e.Spec.Suspended)
 	core.SetSuspended(&e.Status.Conditions, e.Generation, suspended, reason)

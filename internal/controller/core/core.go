@@ -37,6 +37,8 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	// ValkeyURL configures shared endpoint drain counters.
+	ValkeyURL string
 	// AutoApproveModels applies only to tenant-owned models without executable code.
 	AutoApproveModels bool
 	// ModelBucket is the destination bucket shared by acquisition and serving.
