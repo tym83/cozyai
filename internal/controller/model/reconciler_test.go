@@ -2,10 +2,13 @@ package model
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -71,5 +74,69 @@ func TestPlacement(t *testing.T) {
 func TestImagePinRequired(t *testing.T) {
 	if _, err := RenderJob("x", "tenant", "tenant", "image:latest", api.ModelSpec{}); err == nil {
 		t.Fatal("mutable image accepted")
+	}
+}
+
+func TestAcquisitionApprovalLifecycle(t *testing.T) {
+	for _, cluster := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cluster=%v", cluster), func(t *testing.T) {
+			ctx := context.Background()
+			scheme := runtime.NewScheme()
+			_ = clientgoscheme.AddToScheme(scheme)
+			_ = api.AddToScheme(scheme)
+			metadata := metav1.ObjectMeta{Name: "m", Namespace: "tenant", UID: "uid"}
+			var object client.Object = &api.Model{ObjectMeta: metadata}
+			namespace := "tenant"
+			kind := "Model"
+			if cluster {
+				metadata.Namespace = ""
+				object = &api.ClusterModel{ObjectMeta: metadata}
+				namespace = "provider"
+				kind = "ClusterModel"
+			}
+			digest := "sha256:" + strings.Repeat("a", 64)
+			prefix := "s3://models/models/sha256/" + digest[7:] + "/"
+			result, _ := json.Marshal(map[string]any{"digest": digest, "storageURI": prefix + "weights/", "manifestURI": prefix + "manifest.json", "aibomURI": prefix + "bom.json", "sizeBytes": 1, "scan": map[string]any{"result": "Passed", "scanner": "modelscan"}})
+			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "model-uid", Namespace: namespace, UID: "job"}, Status: batchv1.JobStatus{Succeeded: 1}}
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "download", Namespace: namespace, Labels: map[string]string{"batch.kubernetes.io/job-name": job.Name}, OwnerReferences: []metav1.OwnerReference{{Kind: "Job", UID: job.UID, Controller: core.Ptr(true)}}}, Status: corev1.PodStatus{Phase: corev1.PodSucceeded, ContainerStatuses: []corev1.ContainerStatus{{Name: "download", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Message: string(result)}}}}}}
+			builder := fake.NewClientBuilder().WithScheme(scheme).WithObjects(object).WithStatusSubresource(object)
+			if cluster {
+				builder = builder.WithObjects(job, pod)
+			}
+			mgmt := builder.Build()
+			remote := fake.NewClientBuilder().WithScheme(scheme).WithObjects(job, pod).Build()
+			resolver := workload.NewFake()
+			resolver.Add("tenant", workload.KindComputePlane, remote)
+			r := &Reconciler{Client: mgmt, ClusterScoped: cluster, Options: core.Options{ModelBucket: "models", ProviderNamespace: "provider", Resolver: resolver}}
+			reconcile := func(want api.ModelPhase) {
+				t.Helper()
+				if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(object)}); err != nil {
+					t.Fatal(err)
+				}
+				if err := mgmt.Get(ctx, client.ObjectKeyFromObject(object), object); err != nil {
+					t.Fatal(err)
+				}
+				var status api.ModelStatus
+				switch m := object.(type) {
+				case *api.Model:
+					status = m.Status
+				case *api.ClusterModel:
+					status = m.Status
+				}
+				if status.Phase != want || status.Digest != digest {
+					t.Fatalf("status %+v", status)
+				}
+			}
+			reconcile(api.ModelScanning)
+			approval := &api.ModelApproval{ObjectMeta: metav1.ObjectMeta{Name: "approval", Namespace: namespace}, Spec: api.ModelApprovalSpec{Model: api.ModelReference{Kind: kind, Name: "m"}, Digest: digest}}
+			if err := mgmt.Create(ctx, approval); err != nil {
+				t.Fatal(err)
+			}
+			reconcile(api.ModelReady)
+			if err := mgmt.Delete(ctx, approval); err != nil {
+				t.Fatal(err)
+			}
+			reconcile(api.ModelScanning)
+		})
 	}
 }
