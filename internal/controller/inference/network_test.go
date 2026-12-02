@@ -72,3 +72,20 @@ func TestMonitoringCannotReachServingPort(t *testing.T) {
 		t.Fatal("monitoring peer can reach inference")
 	}
 }
+
+func TestTelemetryEgressIsExplicit(t *testing.T) {
+	for _, tc := range []struct {
+		cidrs []string
+		valid bool
+	}{{nil, false}, {[]string{"0.0.0.0/0"}, false}, {[]string{"otel.example"}, false}, {[]string{"192.0.2.2/32"}, true}} {
+		opts := core.Options{ModelBucketCIDRs: []string{"192.0.2.1/32"}, ModelBucketPort: 443, WorkloadTelemetrySecret: "otel", WorkloadTelemetryCIDRs: tc.cidrs}
+		p := NetworkPolicy(&api.InferenceEndpoint{}, "tenant", opts)
+		err := ConfigureEgress(p, opts)
+		if (err == nil) != tc.valid {
+			t.Fatalf("CIDRs %v: %v", tc.cidrs, err)
+		}
+		if tc.valid && (len(p.Spec.Egress) != 2 || p.Spec.Egress[1].Ports[0].Port.IntVal != 443 || p.Spec.Egress[1].To[0].IPBlock.CIDR != "192.0.2.2/32") {
+			t.Fatal("unexpected telemetry grant")
+		}
+	}
+}

@@ -43,8 +43,6 @@ import (
 )
 
 func main() {
-	defer telemetry.Start("controller")()
-	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -107,7 +105,22 @@ func run() error {
 	certs := flag.String("gitops-webhook-cert-dir", "", "Enable GitOps webhook with TLS certificates in this directory")
 	trusted := flag.String("gitops-trusted-users", "", "Comma-separated exact reconciler identities allowed to write GitOps objects")
 	flag.StringVar(&opts.Images.Evaluation, "evaluation-image", "", "Digest-pinned evaluation runner image")
+	flag.StringVar(&opts.WorkloadTelemetrySecret, "workload-telemetry-secret", "", "Namespace-local workload OTEL Secret name")
+	flag.Func("workload-telemetry-cidrs", "Fixed Collector destination CIDRs on HTTPS port 443", func(value string) error {
+		if value != "" {
+			opts.WorkloadTelemetryCIDRs = strings.Split(value, ",")
+		}
+		return nil
+	})
 	flag.Parse()
+	component := "controller"
+	if backendProxy {
+		component = "backend-proxy"
+	} else if metricsProxy {
+		component = "metrics-proxy"
+	}
+	defer telemetry.Start(component)()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)
 	}

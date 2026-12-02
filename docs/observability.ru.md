@@ -59,3 +59,15 @@ CI также запускает настоящий Collector и проверя�
 должен получить HTTP 401. Артефакт CI `mrm-collector-evidence` содержит полученные
 записи, измеренное время и диагностику Collector. Синтетическая проба проверяет
 транспорт, но не доставку в банковский кабинет поставщика или каждый компонент.
+
+После интеграции controller задайте опубликованный дайджест runner в
+`controller.evaluationImage`. `telemetry.enabled` настраивает также Deployment
+контроллера. Для downloader, model-artifact и inference proxy создайте OTEL Secret
+в каждом workload namespace, укажите имя в `controller.workloadTelemetrySecret`,
+а фиксированные адреса Collector — в `controller.workloadTelemetryCIDRs`.
+NetworkPolicy разрешает эти назначения только по TCP 443: используйте публичный
+HTTPS ingress на этом порту. Движку модели telemetry credentials не передаются.
+Downloader использует общий Python wrapper трёх сигналов, model-artifact и оба
+режима proxy — Go SDK. Перед включением настроек опубликуйте обновлённые образы
+controller/downloader и закрепите новые дайджесты: прежние образы не содержат
+добавленных флагов и SDK.

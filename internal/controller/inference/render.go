@@ -52,6 +52,7 @@ func syncContainer(name, root string, a Artifact, opts core.Options) corev1.Cont
 			c.Env = append(c.Env, corev1.EnvVar{Name: "MODEL_BUCKET_" + key, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: opts.ModelBucketSecret}, Key: key}}})
 		}
 	}
+	core.ConfigureTelemetry(&c, opts.WorkloadTelemetrySecret)
 	return c
 }
 
@@ -168,7 +169,9 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 			if !digestImage.MatchString(opts.Images.BackendProxy) {
 				return nil, nil, fmt.Errorf("metrics proxy image must be digest-pinned")
 			}
-			d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, metricsContainer(e, opts.Images.BackendProxy))
+			proxy := metricsContainer(e, opts.Images.BackendProxy)
+			core.ConfigureTelemetry(&proxy, opts.WorkloadTelemetrySecret)
+			d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, proxy)
 		}
 	}
 	return d, svc, nil

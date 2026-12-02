@@ -12,6 +12,9 @@ spec:
       app.kubernetes.io/name: cozyai-controller
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
       labels:
         app.kubernetes.io/name: cozyai-controller
         app.kubernetes.io/component: controller
@@ -44,6 +47,8 @@ spec:
             - --backend-proxy-image={{ .Values.controller.runtimeImages.backendProxy }}
             - --redteam-image={{ include "cozyai.image" (dict "root" . "image" .Values.images.redteam) }}
             - --evaluation-image={{ include "cozyai.image" (dict "root" . "image" .Values.images.evaluation) }}
+            - --workload-telemetry-cidrs={{ join "," .Values.controller.workloadTelemetryCIDRs }}
+            - --workload-telemetry-secret={{ .Values.controller.workloadTelemetrySecret }}
             - --downloader-image={{ .Values.controller.runtimeImages.downloader }}
             - --model-bucket={{ .Values.controller.modelBucket }}
             - --model-bucket-endpoint={{ .Values.controller.modelBucketEndpoint }}
@@ -78,6 +83,10 @@ spec:
             {{- range .Values.controller.extraArgs }}
             - {{ . | quote }}
             {{- end }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           env:
             - name: VALKEY_URL
               valueFrom:

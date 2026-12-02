@@ -9,9 +9,11 @@ import (
 	"os"
 
 	"github.com/tym83/cozyai/internal/modelartifact"
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
+	defer telemetry.Start("model-artifact")()
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

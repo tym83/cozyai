@@ -101,3 +101,16 @@ and the audit event must reach its file exporter within 60 seconds; an invalid
 token must receive HTTP 401. The `mrm-collector-evidence` CI artifact contains
 exported records, timing and Collector diagnostics. Its synthetic probe tests
 transport, not delivery to a bank's vendor account or every deployed component.
+
+After controller integration, set `controller.evaluationImage` to the published
+runner digest. `telemetry.enabled` also configures the controller Deployment.
+For downloader, model-artifact and inference proxy processes, provision the same
+namespace-local OTEL Secret in each workload namespace, set
+`controller.workloadTelemetrySecret` to its name and
+`controller.workloadTelemetryCIDRs` to the Collector's fixed egress addresses.
+The generated inference NetworkPolicy permits only these destinations on TCP
+443; use a public HTTPS ingress on that port. No telemetry credential is given
+to the model engine. Downloader uses the shared Python three-signal wrapper;
+model-artifact and both proxy modes use the Go SDK. Publish the changed controller
+and downloader images and pin their new digests before enabling these settings;
+older pinned images do not implement the added flags or SDK.

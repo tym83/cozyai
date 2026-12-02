@@ -33,6 +33,21 @@ func ConfigureEgress(policy *networkingv1.NetworkPolicy, opts core.Options) erro
 		return fmt.Errorf("model bucket egress CIDRs are required")
 	}
 	policy.Spec.Egress = []networkingv1.NetworkPolicyEgressRule{{To: destinations, Ports: []networkingv1.NetworkPolicyPort{{Protocol: core.Ptr(corev1.ProtocolTCP), Port: core.Ptr(intstr.FromInt32(opts.ModelBucketPort))}}}}
+
+	if opts.WorkloadTelemetrySecret != "" {
+		if len(opts.WorkloadTelemetryCIDRs) == 0 {
+			return fmt.Errorf("telemetry egress CIDRs are required when workload telemetry is enabled")
+		}
+		var peers []networkingv1.NetworkPolicyPeer
+		for _, cidr := range opts.WorkloadTelemetryCIDRs {
+			prefix, err := netip.ParsePrefix(cidr)
+			if err != nil || prefix.Bits() == 0 {
+				return fmt.Errorf("telemetry CIDR must be explicit: %q", cidr)
+			}
+			peers = append(peers, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: prefix.Masked().String()}})
+		}
+		policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{To: peers, Ports: []networkingv1.NetworkPolicyPort{{Protocol: core.Ptr(corev1.ProtocolTCP), Port: core.Ptr(intstr.FromInt32(443))}}})
+	}
 	if opts.DNSNamespace != "" {
 		policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{
 			To:    []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": opts.DNSNamespace}}, PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}}}},

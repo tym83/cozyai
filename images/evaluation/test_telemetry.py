@@ -29,6 +29,7 @@ class TelemetryExportTests(unittest.TestCase):
         try:
             with patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:" + str(server.server_port), "OTEL_SDK_DISABLED": "false"}):
                 self.assertEqual(telemetry.run(lambda: 42), 42)
+                self.assertEqual(telemetry.run(lambda: 43, component="downloader"), 43)
             for signal in ("metrics", "traces", "logs"):
                 self.assertTrue(received["/v1/" + signal])
         finally:

@@ -23,7 +23,6 @@ images:
     tag: ""
     digest: ""
   controller:
-  evaluationImage: ""
     repository: ghcr.io/tym83/cozyai-controller
     tag: sha-90c408f741c21e869d6d6fab3235cf621a9d9504
     digest: sha256:6b95fe9483d638f10f1e4dafcf624f1858b1a2bd0c453c38d7ee44813e589a25
@@ -63,7 +62,6 @@ gpuClassShim:
 # skeleton only provisions identities and permissions.
 components:
   controller:
-  evaluationImage: ""
     enabled: true
   gateway:
     enabled: true
@@ -216,6 +214,8 @@ openbao:
 
 controller:
   evaluationImage: ""
+  workloadTelemetrySecret: ""
+  workloadTelemetryCIDRs: []
   # Upstream releases verified from registry manifests, without pulling layers.
   workloadIngressClass: nginx
   workloadIngressIssuer: letsencrypt-prod
