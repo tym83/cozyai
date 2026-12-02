@@ -184,6 +184,9 @@ type RevisionStatus struct {
 	Replicas int32 `json:"replicas,omitempty"`
 	// +optional
 	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
+	// Mirror is true for a shadow revision.
+	// +optional
+	Mirror bool `json:"mirror,omitempty"`
 }
 
 // InferenceEndpointStatus is written by the controller.

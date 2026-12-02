@@ -77,6 +77,10 @@ func request(s http.Handler, key, route, body string) *httptest.ResponseRecorder
 }
 func TestInferenceRoutesAndUsage(t *testing.T) {
 	for path := range routes {
+		// Tensor inference has separate payload and billing coverage in backend_test.go.
+		if path == "/v1/predict" {
+			continue
+		}
 		t.Run(path, func(t *testing.T) {
 			s, key, rec := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != path {

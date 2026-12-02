@@ -61,3 +61,18 @@ jobs:
         with:
           version: v3.17.3
       - run: make charts-lint
+  downloader:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install -r images/downloader/requirements-test.txt
+      - name: Downloader path isolation tests
+        run: python3 -m unittest discover -s images/downloader -v
+      - uses: docker/setup-buildx-action@v3
+      - name: Build downloader without downloading models
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.downloader
+          push: false
+          platforms: linux/amd64

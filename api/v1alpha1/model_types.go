@@ -50,13 +50,28 @@ type S3Source struct {
 	CredentialsSecretName string `json:"credentialsSecretName,omitempty"`
 }
 
+// OCISource pulls weights packaged as an OCI artifact (for example with
+// ORAS or as a KServe modelcar) from a registry.
+type OCISource struct {
+	// Reference is "<registry>/<repository>@sha256:<digest>"; tags are
+	// refused so that the download is reproducible.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=512
+	Reference string `json:"reference"`
+	// PullSecretName names a Secret of type kubernetes.io/dockerconfigjson.
+	// +optional
+	PullSecretName string `json:"pullSecretName,omitempty"`
+}
+
 // ModelSource is where weights come from; exactly one member is set.
-// +kubebuilder:validation:XValidation:rule="[has(self.huggingFace), has(self.s3)].filter(x, x).size() == 1",message="exactly one source must be set"
+// +kubebuilder:validation:XValidation:rule="[has(self.huggingFace), has(self.s3), has(self.oci)].filter(x, x).size() == 1",message="exactly one source must be set"
 type ModelSource struct {
 	// +optional
 	HuggingFace *HuggingFaceSource `json:"huggingFace,omitempty"`
 	// +optional
 	S3 *S3Source `json:"s3,omitempty"`
+	// +optional
+	OCI *OCISource `json:"oci,omitempty"`
 }
 
 // ModelSigning configures OpenSSF model-signing verification.
@@ -78,6 +93,10 @@ type ModelSigning struct {
 // weights is a new Model.
 // +kubebuilder:validation:XValidation:rule="self.type == 'lora-adapter' ? has(self.baseModel) : !has(self.baseModel)",message="baseModel is required for lora-adapter and forbidden for model"
 // +kubebuilder:validation:XValidation:rule="self.source == oldSelf.source && self.format == oldSelf.format && self.type == oldSelf.type",message="source, format and type are immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="has(self.signing) == has(oldSelf.signing) && (!has(self.signing) || self.signing == oldSelf.signing)",message="signing policy is immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="has(self.baseModel) == has(oldSelf.baseModel) && (!has(self.baseModel) || self.baseModel == oldSelf.baseModel)",message="baseModel is immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="(has(self.trustRemoteCode) ? self.trustRemoteCode : false) == (has(oldSelf.trustRemoteCode) ? oldSelf.trustRemoteCode : false)",message="trustRemoteCode is immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="self.task == oldSelf.task && (has(self.license) ? self.license : \"\") == (has(oldSelf.license) ? oldSelf.license : \"\") && (has(self.datasets) ? self.datasets : []) == (has(oldSelf.datasets) ? oldSelf.datasets : [])",message="task and provenance are immutable; create a new Model"
 type ModelSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
@@ -99,6 +118,11 @@ type ModelSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=128
 	License string `json:"license,omitempty"`
+	// Datasets records declared training-data provenance; acquisition does not infer it.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	Datasets []string `json:"datasets,omitempty"`
 	// TrustRemoteCode asks to allow code shipped with the model. A model with
 	// executable files is refused unless a ModelApproval of its digest also
 	// sets trustRemoteCode.

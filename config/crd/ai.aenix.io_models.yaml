@@ -77,6 +77,14 @@ spec:
                 required:
                 - name
                 type: object
+              datasets:
+                description: Datasets records declared training-data provenance; acquisition
+                  does not infer it.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: set
               description:
                 maxLength: 4096
                 type: string
@@ -155,6 +163,24 @@ spec:
                     - repo
                     - revision
                     type: object
+                  oci:
+                    description: |-
+                      OCISource pulls weights packaged as an OCI artifact (for example with
+                      ORAS or as a KServe modelcar) from a registry.
+                    properties:
+                      pullSecretName:
+                        description: PullSecretName names a Secret of type kubernetes.io/dockerconfigjson.
+                        type: string
+                      reference:
+                        description: |-
+                          Reference is "<registry>/<repository>@sha256:<digest>"; tags are
+                          refused so that the download is reproducible.
+                        maxLength: 512
+                        pattern: ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$
+                        type: string
+                    required:
+                    - reference
+                    type: object
                   s3:
                     description: S3Source downloads from an S3 prefix.
                     properties:
@@ -175,8 +201,8 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: exactly one source must be set
-                  rule: '[has(self.huggingFace), has(self.s3)].filter(x, x).size()
-                    == 1'
+                  rule: '[has(self.huggingFace), has(self.s3), has(self.oci)].filter(x,
+                    x).size() == 1'
               task:
                 default: text-generation
                 description: ModelTask is what the model is served for; it selects
@@ -210,6 +236,20 @@ spec:
             - message: source, format and type are immutable; create a new Model
               rule: self.source == oldSelf.source && self.format == oldSelf.format
                 && self.type == oldSelf.type
+            - message: signing policy is immutable; create a new Model
+              rule: has(self.signing) == has(oldSelf.signing) && (!has(self.signing)
+                || self.signing == oldSelf.signing)
+            - message: baseModel is immutable; create a new Model
+              rule: has(self.baseModel) == has(oldSelf.baseModel) && (!has(self.baseModel)
+                || self.baseModel == oldSelf.baseModel)
+            - message: trustRemoteCode is immutable; create a new Model
+              rule: '(has(self.trustRemoteCode) ? self.trustRemoteCode : false) ==
+                (has(oldSelf.trustRemoteCode) ? oldSelf.trustRemoteCode : false)'
+            - message: task and provenance are immutable; create a new Model
+              rule: 'self.task == oldSelf.task && (has(self.license) ? self.license
+                : "") == (has(oldSelf.license) ? oldSelf.license : "") && (has(self.datasets)
+                ? self.datasets : []) == (has(oldSelf.datasets) ? oldSelf.datasets
+                : [])'
           status:
             description: ModelStatus is written by the catalog controller.
             properties:

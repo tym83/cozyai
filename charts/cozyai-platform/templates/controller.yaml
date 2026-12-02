@@ -1,0 +1,89 @@
+{{- if .Values.components.controller.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-controller
+  labels:
+    {{- include "cozyai.componentLabels" (dict "root" . "name" "controller") | nindent 4 }}
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cozyai-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cozyai-controller
+        app.kubernetes.io/component: controller
+    spec:
+      serviceAccountName: cozyai-controller
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.controller) | quote }}
+          args:
+            - --namespace={{ .Release.Namespace }}
+            - --provider-namespace={{ .Values.controller.providerNamespace }}
+            - --domain={{ .Values.controller.domain }}
+            - --meter-url={{ .Values.controller.meterURL }}
+            - --vllm-gpu-image={{ .Values.controller.runtimeImages.vllmGPU }}
+            - --vllm-cpu-image={{ .Values.controller.runtimeImages.vllmCPU }}
+            - --triton-image={{ .Values.controller.runtimeImages.triton }}
+            - --workload-ingress-class={{ .Values.controller.workloadIngressClass }}
+            - --workload-ingress-issuer={{ .Values.controller.workloadIngressIssuer }}
+            - --workload-ingress-namespace={{ .Values.controller.workloadIngressNamespace }}
+            - --backend-proxy-image={{ .Values.controller.runtimeImages.backendProxy }}
+            - --downloader-image={{ .Values.controller.runtimeImages.downloader }}
+            - --model-bucket={{ .Values.controller.modelBucket }}
+            - --model-bucket-endpoint={{ .Values.controller.modelBucketEndpoint }}
+            - --model-bucket-secret={{ .Values.controller.modelBucketSecret }}
+            - --model-bucket-cidrs={{ join "," .Values.controller.modelBucketCIDRs }}
+            - --model-bucket-port={{ .Values.controller.modelBucketPort }}
+            - --hf-endpoint={{ .Values.controller.hfEndpoint }}
+            - --auto-approve-models={{ .Values.controller.autoApproveModels }}
+            - --service-monitors={{ .Values.controller.serviceMonitors }}
+            - --monitoring-namespace={{ .Values.controller.monitoringNamespace }}
+            - --dns-namespace={{ .Values.controller.dnsNamespace }}
+            {{- range .Values.controller.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: VALKEY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.gateway.credentialsSecret }}
+                  key: valkey-url
+          volumeMounts:
+            - {name: credentials, mountPath: /etc/cozyai/credentials, readOnly: true}
+            - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
+          ports:
+            - name: health
+              containerPort: 8081
+            - name: metrics
+              containerPort: 8082
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: credentials
+          secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
+        - name: pepper
+          secret: {secretName: {{ .Values.gateway.pepperSecret }}, defaultMode: 288}
+{{- end }}

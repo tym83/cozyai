@@ -407,6 +407,9 @@ spec:
                   properties:
                     digest:
                       type: string
+                    mirror:
+                      description: Mirror is true for a shadow revision.
+                      type: boolean
                     name:
                       type: string
                     readyReplicas:
