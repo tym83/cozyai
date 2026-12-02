@@ -140,4 +140,23 @@ func TestR_RoleMatrix(t *testing.T) {
 		})
 	}
 	r.Measured["executedCells"] = len(observed)
+	unexpectedAllows, unexpectedDenials, probeErrors := 0, 0, 0
+	for _, o := range observed {
+		if o.Error != "" {
+			probeErrors++
+		} else if o.Allowed != o.Cell.Allow {
+			if o.Allowed {
+				unexpectedAllows++
+			} else {
+				unexpectedDenials++
+			}
+		}
+	}
+	r.Measured["unexpectedAllows"] = unexpectedAllows
+	r.Measured["unexpectedDenials"] = unexpectedDenials
+	r.Measured["probeErrors"] = probeErrors
+	if len(observed) != len(cells) {
+		r.Status = "partial"
+		r.Reason = "filtered role run; full 1120-cell matrix required"
+	}
 }
