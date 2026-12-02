@@ -38,6 +38,21 @@ const (
 	// only after the interval end has been recorded (DESIGN §9.2).
 	FinalizerMeter = "ai.aenix.io/meter"
 
+	// FinalizerWorkload is put by the controller on objects that own
+	// derived objects in a workload cluster; owner references cannot cross
+	// clusters, so the controller deletes them before releasing the object.
+	FinalizerWorkload = "ai.aenix.io/workload"
+
+	// LabelSandboxPool carries the SandboxPool name on sandbox pods.
+	LabelSandboxPool = "ai.aenix.io/sandbox-pool"
+	// LabelGPUPod carries the GPUPod name on its pod and services.
+	LabelGPUPod = "ai.aenix.io/gpupod"
+	// LabelActivation marks gateway activation Leases (docs/contracts.md §7).
+	LabelActivation = "ai.aenix.io/activation"
+	// AnnotationEndpoint on an activation Lease is "<namespace>/<name>" of
+	// the InferenceEndpoint to wake.
+	AnnotationEndpoint = "ai.aenix.io/endpoint"
+
 	// FieldManagerController is the server-side apply field manager of the
 	// platform controller in workload clusters.
 	FieldManagerController = "cozyai-controller"

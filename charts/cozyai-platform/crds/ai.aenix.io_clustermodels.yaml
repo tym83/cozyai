@@ -157,6 +157,24 @@ spec:
                     - repo
                     - revision
                     type: object
+                  oci:
+                    description: |-
+                      OCISource pulls weights packaged as an OCI artifact (for example with
+                      ORAS or as a KServe modelcar) from a registry.
+                    properties:
+                      pullSecretName:
+                        description: PullSecretName names a Secret of type kubernetes.io/dockerconfigjson.
+                        type: string
+                      reference:
+                        description: |-
+                          Reference is "<registry>/<repository>@sha256:<digest>"; tags are
+                          refused so that the download is reproducible.
+                        maxLength: 512
+                        pattern: ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$
+                        type: string
+                    required:
+                    - reference
+                    type: object
                   s3:
                     description: S3Source downloads from an S3 prefix.
                     properties:
@@ -177,8 +195,8 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: exactly one source must be set
-                  rule: '[has(self.huggingFace), has(self.s3)].filter(x, x).size()
-                    == 1'
+                  rule: '[has(self.huggingFace), has(self.s3), has(self.oci)].filter(x,
+                    x).size() == 1'
               task:
                 default: text-generation
                 description: ModelTask is what the model is served for; it selects

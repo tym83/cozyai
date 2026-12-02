@@ -50,13 +50,28 @@ type S3Source struct {
 	CredentialsSecretName string `json:"credentialsSecretName,omitempty"`
 }
 
+// OCISource pulls weights packaged as an OCI artifact (for example with
+// ORAS or as a KServe modelcar) from a registry.
+type OCISource struct {
+	// Reference is "<registry>/<repository>@sha256:<digest>"; tags are
+	// refused so that the download is reproducible.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$`
+	// +kubebuilder:validation:MaxLength=512
+	Reference string `json:"reference"`
+	// PullSecretName names a Secret of type kubernetes.io/dockerconfigjson.
+	// +optional
+	PullSecretName string `json:"pullSecretName,omitempty"`
+}
+
 // ModelSource is where weights come from; exactly one member is set.
-// +kubebuilder:validation:XValidation:rule="[has(self.huggingFace), has(self.s3)].filter(x, x).size() == 1",message="exactly one source must be set"
+// +kubebuilder:validation:XValidation:rule="[has(self.huggingFace), has(self.s3), has(self.oci)].filter(x, x).size() == 1",message="exactly one source must be set"
 type ModelSource struct {
 	// +optional
 	HuggingFace *HuggingFaceSource `json:"huggingFace,omitempty"`
 	// +optional
 	S3 *S3Source `json:"s3,omitempty"`
+	// +optional
+	OCI *OCISource `json:"oci,omitempty"`
 }
 
 // ModelSigning configures OpenSSF model-signing verification.
