@@ -46,6 +46,8 @@ func execTarget(t *testing.T, tenant string) *rest.Config {
 		owner = roleRoot
 	}
 	owner.Cleanup(func() {
+		delete(execTargets, tenant)
+		delete(execAttempts, tenant)
 		if _, err := cp(cluster, nil, "-n", "cozyai-e2e", "delete", "pod", "role-exec", "--ignore-not-found", "--wait=false"); err != nil {
 			t.Error(err)
 		}
@@ -104,7 +106,7 @@ func specialRoleProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, erro
 		}
 		var stdout, stderr bytes.Buffer
 		err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: &stdout, Stderr: &stderr})
-		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) || err != nil && err.Error() == "unable to upgrade connection: Unauthorized" {
 			return false, nil
 		}
 		return err == nil && strings.TrimSpace(stdout.String()) == "cozyai-e2e", err

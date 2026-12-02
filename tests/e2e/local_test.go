@@ -21,6 +21,9 @@ func TestLocalCatalog(t *testing.T) {
 			t.Fatalf("invalid scenario %s", s.ID)
 		}
 		seen[s.ID] = true
+		if drivers[s.ID] == nil {
+			t.Fatalf("scenario %s has no executable driver", s.ID)
+		}
 	}
 }
 func TestLocalNamespaceGuard(t *testing.T) {
