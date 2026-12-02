@@ -190,7 +190,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return fail(api.ReasonQuotaExceeded, response.Reason)
 		}
 	}
-	if err := core.Apply(ctx, cl.Client, NetworkPolicy(&e, cl.TenantNamespace, r.Options)); err != nil {
+	policy := NetworkPolicy(&e, cl.TenantNamespace, r.Options)
+	if err := ConfigureEgress(policy, r.Options); err != nil {
+		return fail(api.ReasonModelLoad, err.Error())
+	}
+	if err := core.Apply(ctx, cl.Client, policy); err != nil {
 		return ctrl.Result{}, err
 	}
 	e.Status.Revisions = nil
@@ -211,6 +215,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 		if err := core.Apply(ctx, cl.Client, svc); err != nil {
 			return ctrl.Result{}, err
+		}
+		if r.Options.ServiceMonitors {
+			if err := core.Apply(ctx, cl.Client, ServiceMonitor(&e, cl.TenantNamespace, rev.Name)); err != nil {
+				return ctrl.Result{}, err
+			}
 		}
 		var current appsv1.Deployment
 		if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(d), &current); err != nil {

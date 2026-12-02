@@ -113,6 +113,12 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	}
 	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: RevisionName(e, revision), Namespace: namespace, Labels: labels}, Spec: appsv1.DeploymentSpec{Replicas: core.Ptr(replicas), Selector: &metav1.LabelSelector{MatchLabels: selector}, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{SecurityContext: &corev1.PodSecurityContext{FSGroup: core.Ptr[int64](65532), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, AutomountServiceAccountToken: core.Ptr(false), Tolerations: compute.Tolerations, InitContainers: init, Containers: []corev1.Container{engine}, Volumes: []corev1.Volume{{Name: "weights", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}}}
 	svc := &corev1.Service{ObjectMeta: d.ObjectMeta, Spec: corev1.ServiceSpec{Selector: selector, Ports: []corev1.ServicePort{{Name: "http", Port: 8000, TargetPort: intstr.FromInt32(8000)}}}}
+	metricsPort := int32(8000)
+	if e.Spec.Backend == api.BackendTriton {
+		metricsPort = 8002
+		d.Spec.Template.Spec.Containers[0].Ports = append(d.Spec.Template.Spec.Containers[0].Ports, corev1.ContainerPort{Name: "metrics", ContainerPort: metricsPort})
+	}
+	svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "metrics", Port: metricsPort + 100, TargetPort: intstr.FromInt32(metricsPort)})
 	return d, svc, nil
 }
 

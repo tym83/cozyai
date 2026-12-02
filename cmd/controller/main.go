@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/approval"
@@ -47,6 +49,18 @@ func run() error {
 	flag.StringVar(&opts.HFEndpoint, "hf-endpoint", "", "Hugging Face mirror endpoint")
 	flag.BoolVar(&opts.AutoApproveModels, "auto-approve-tenant-models", false, "Approve scanned tenant models without remote code")
 	flag.StringVar(&opts.ValkeyURL, "valkey-url", os.Getenv("VALKEY_URL"), "Valkey connection URL; prefer VALKEY_URL Secret environment")
+	flag.Func("model-bucket-cidrs", "Comma-separated fixed destination CIDRs", func(value string) error { opts.ModelBucketCIDRs = strings.Split(value, ","); return nil })
+	flag.StringVar(&opts.DNSNamespace, "dns-namespace", opts.DNSNamespace, "Workload cluster DNS namespace")
+	flag.StringVar(&opts.MonitoringNamespace, "monitoring-namespace", "monitoring", "Workload Prometheus namespace")
+	flag.BoolVar(&opts.ServiceMonitors, "service-monitors", false, "Create ServiceMonitor resources")
+	flag.Func("model-bucket-port", "Destination model bucket TCP port", func(value string) error {
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			return err
+		}
+		opts.ModelBucketPort = int32(n)
+		return nil
+	})
 	flag.Parse()
 	if showVersion {
 		fmt.Println(version.Version)

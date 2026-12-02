@@ -37,6 +37,11 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	MonitoringNamespace string
+	ModelBucketCIDRs    []string
+	ModelBucketPort     int32
+	DNSNamespace        string
+	ServiceMonitors     bool
 	// ValkeyURL configures shared endpoint drain counters.
 	ValkeyURL string
 	// AutoApproveModels applies only to tenant-owned models without executable code.
@@ -71,6 +76,12 @@ type Images struct {
 
 // WithDefaults fills empty fields.
 func (o Options) WithDefaults() Options {
+	if o.ModelBucketPort == 0 {
+		o.ModelBucketPort = 443
+	}
+	if o.DNSNamespace == "" {
+		o.DNSNamespace = "kube-system"
+	}
 	if o.ControllerNamespace == "" {
 		o.ControllerNamespace = DefaultControllerNamespace
 	}
