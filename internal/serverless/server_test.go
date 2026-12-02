@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,9 +193,9 @@ func TestPrivateWebhookAllowlist(t *testing.T) {
 		{"169.254.169.254", "169.254.169.254", 0},
 	} {
 		t.Run(tc.host+"/"+tc.allowed, func(t *testing.T) {
-			calls := 0
+			var calls atomic.Int64
 			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
+				calls.Add(1)
 				http.Error(w, "fixture refuses tunnel", http.StatusForbidden)
 			}))
 			defer proxy.Close()
@@ -205,8 +206,8 @@ func TestPrivateWebhookAllowlist(t *testing.T) {
 				response.Body.Close()
 				t.Fatal("fixture unexpectedly succeeded")
 			}
-			if calls != tc.wantCalls {
-				t.Fatalf("proxy calls=%d want=%d: %v", calls, tc.wantCalls, err)
+			if calls.Load() != int64(tc.wantCalls) {
+				t.Fatalf("proxy calls=%d want=%d: %v", calls.Load(), tc.wantCalls, err)
 			}
 		})
 	}
