@@ -1,0 +1,300 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: apikeys.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: APIKey
+    listKind: APIKeyList
+    plural: apikeys
+    shortNames:
+    - aikey
+    singular: apikey
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.owner.name
+      name: Owner
+      type: string
+    - jsonPath: .status.prefix
+      name: Prefix
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.expiresAt
+      name: Expires
+      type: date
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          APIKey declares a gateway key from Git. The controller syncs it into the
+          key store and writes generated material only into spec.secretTarget.
+          Keys created through the API or portal stay in the key store only and
+          can be exported as APIKey manifests without material.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: APIKeySpec declares a gateway key. The tenant is the namespace.
+            properties:
+              aisystem:
+                description: |-
+                  AISystem registers the key under an AEP AISystem; keys outside any
+                  AI system show up as shadow AI.
+                maxLength: 253
+                type: string
+              allowedCIDRs:
+                description: AllowedCIDRs restricts source addresses; empty allows
+                  any.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: set
+              allowedModels:
+                description: |-
+                  AllowedModels are gateway model names; empty allows every model
+                  visible to the tenant.
+                items:
+                  type: string
+                maxItems: 256
+                type: array
+                x-kubernetes-list-type: set
+              budget:
+                description: Budget caps spending per period regardless of balance.
+                properties:
+                  amount:
+                    description: |-
+                      Amount is a non-negative decimal money amount in the currency of the
+                      enclosing object, with up to 9 fractional digits, for example "12.50".
+                      Money is never a float.
+                    pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                    type: string
+                  period:
+                    default: month
+                    description: BudgetPeriod is the window a budget applies to.
+                    enum:
+                    - day
+                    - month
+                    - total
+                    type: string
+                required:
+                - amount
+                type: object
+              component:
+                maxLength: 63
+                type: string
+              expiresAt:
+                format: date-time
+                type: string
+              externalSecretRef:
+                description: |-
+                  ExternalSecretRef points at a Secret in the APIKey namespace whose value
+                  is the key material, provisioned by an external secret store (External
+                  Secrets Operator, OpenBao). The controller reads it, stores only the
+                  HMAC, and re-hashes when the Secret changes (rotation).
+                properties:
+                  key:
+                    minLength: 1
+                    type: string
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - key
+                - name
+                type: object
+              limits:
+                description: APIKeyLimits are per-key gateway limits; unset means
+                  the tenant default.
+                properties:
+                  maxConcurrency:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  requestsPerMinute:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  tokensPerMinute:
+                    format: int64
+                    minimum: 1
+                    type: integer
+                type: object
+              owner:
+                description: APIKeyOwner is who the key acts for. Usage is attributed
+                  to it.
+                properties:
+                  kind:
+                    default: service
+                    enum:
+                    - user
+                    - service
+                    type: string
+                  name:
+                    description: |-
+                      Name is the Keycloak subject of a user or the name of a service
+                      client.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              project:
+                maxLength: 63
+                type: string
+              secretTarget:
+                description: |-
+                  SecretTarget is where the controller writes generated key material. The
+                  material is written once, only there, and never appears in status, logs
+                  or the database.
+                properties:
+                  cluster:
+                    default: management
+                    description: |-
+                      Cluster selects the management cluster or the tenant's workload
+                      cluster (ComputePlane or AEP app cluster).
+                    enum:
+                    - management
+                    - workload
+                    type: string
+                  key:
+                    default: OPENAI_API_KEY
+                    description: Key in the Secret's data.
+                    type: string
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  namespace:
+                    description: |-
+                      Namespace defaults to the APIKey namespace on the management cluster.
+                      On the management cluster only the APIKey namespace is allowed.
+                    maxLength: 63
+                    type: string
+                required:
+                - name
+                type: object
+            required:
+            - owner
+            type: object
+            x-kubernetes-validations:
+            - message: exactly one of secretTarget or externalSecretRef must be set
+              rule: has(self.secretTarget) != has(self.externalSecretRef)
+            - message: the key material source is immutable; create a new APIKey
+              rule: has(self.secretTarget) == has(oldSelf.secretTarget)
+          status:
+            description: APIKeyStatus is written by the controller. It never contains
+              material.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              keyID:
+                description: KeyID is the key store id; usage events carry it.
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                description: APIKeyPhase is the lifecycle of a declared key.
+                enum:
+                - Pending
+                - Active
+                - Expired
+                - Failed
+                type: string
+              prefix:
+                description: Prefix is the public start of the key, for recognising
+                  it.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

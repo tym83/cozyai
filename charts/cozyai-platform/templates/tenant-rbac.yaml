@@ -1,0 +1,33 @@
+{{- /*
+Tenant roles aggregated into Cozystack's tenant roles. Tenants never write
+UsagePolicy, RateCard, GPUClass, GPUPodTemplate or ModelApproval (DESIGN §4.1),
+and read Secrets only through the ApplicationDefinition allow-list. Plain
+tenant users act through Cozystack applications (apps.cozystack.io), so
+cozy:tenant gets no direct ai.aenix.io write rights.
+*/ -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozy:tenant:view:ai
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+    rbac.cozystack.io/aggregate-to-tenant-view: "true"
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["models", "modelapprovals", "inferenceendpoints", "serverlessendpoints", "gpupods", "networkvolumes", "sandboxpools", "apikeys", "usagepolicies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["clustermodels", "gpuclasses", "gpupodtemplates", "ratecards"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozy:tenant:admin:ai
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+    rbac.cozystack.io/aggregate-to-tenant-admin: "true"
+rules:
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["models", "inferenceendpoints", "serverlessendpoints", "gpupods", "networkvolumes", "sandboxpools", "apikeys"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

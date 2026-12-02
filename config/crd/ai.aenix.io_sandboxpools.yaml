@@ -1,0 +1,231 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: sandboxpools.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: SandboxPool
+    listKind: SandboxPoolList
+    plural: sandboxpools
+    shortNames:
+    - aisbx
+    singular: sandboxpool
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.warm
+      name: Warm
+      type: integer
+    - jsonPath: .status.active
+      name: Active
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: SandboxPool is a pool of isolated code-execution sandboxes for
+          agents.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              SandboxPoolSpec describes agent sandboxes built on
+              kubernetes-sigs/agent-sandbox in the tenant's workload cluster.
+            properties:
+              egress:
+                description: |-
+                  SandboxEgress lists the only destinations sandboxes may reach. Gateway,
+                  Kubernetes API, metadata addresses and other sandboxes are always denied.
+                properties:
+                  allowedDomains:
+                    description: AllowedDomains are FQDNs or "*.domain" patterns.
+                    items:
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
+              idleTimeout:
+                default: 15m
+                description: IdleTimeout deletes a sandbox without API calls for this
+                  long.
+                type: string
+              image:
+                maxLength: 512
+                minLength: 1
+                type: string
+              maxLifetime:
+                default: 24h
+                description: MaxLifetime deletes a sandbox this long after it was
+                  handed out.
+                type: string
+              resources:
+                default:
+                  cpu: "1"
+                  memory: 2Gi
+                description: CPURequest runs a workload without GPUs.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: "2"
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 8Gi
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
+              runtime:
+                default: runc
+                description: |-
+                  Runtime gvisor is accepted only once the node image ships the gVisor
+                  extension; until then the controller reports it in a condition.
+                enum:
+                - runc
+                - gvisor
+                type: string
+              suspended:
+                type: boolean
+              warmPool:
+                description: |-
+                  WarmPool keeps ready sandboxes. It counts against the tenant quota and
+                  is billed at the reserve rate; it never grows beyond the quota.
+                properties:
+                  replenishPerMinute:
+                    default: 10
+                    description: ReplenishPerMinute limits how fast the pool refills.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  size:
+                    default: 0
+                    format: int32
+                    minimum: 0
+                    type: integer
+                required:
+                - size
+                type: object
+                x-kubernetes-validations:
+                - message: warm pool size is at most 256
+                  rule: self.size <= 256
+            required:
+            - image
+            type: object
+          status:
+            description: SandboxPoolStatus is written by the controller.
+            properties:
+              active:
+                format: int32
+                type: integer
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+              warm:
+                format: int32
+                type: integer
+              workload:
+                description: WorkloadRef is where the controller placed an object
+                  in a workload cluster.
+                properties:
+                  cluster:
+                    description: Cluster is the workload cluster name (ComputePlane
+                      or AEP app cluster).
+                    type: string
+                  namespace:
+                    description: Namespace in the workload cluster.
+                    type: string
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

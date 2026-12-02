@@ -1,0 +1,153 @@
+# Component contracts
+
+This document fixes the boundaries between the components of cozyai: which binary does what, who owns which Kubernetes fields and database tables, how components talk to each other, and how everything is declared from Git. Implementations follow it; a change to a contract changes this document in the same pull request. The design rationale is in DESIGN.md (sections in parentheses).
+
+## 1. Placement and principles
+
+- The management cluster runs only platform services in the namespace `cozy-ai`: controller, gateway, serverless API, meter, sandbox API, the platform Postgres (CNPG, synchronous replica) and Valkey. Customer code, models, adapters and documents never run there (§3.2). The only workloads outside `cozy-ai` on the management cluster are provider model endpoints in the provider tenant (`tenant-aiprov`).
+- Everything that executes customer input runs in a **workload cluster**: the tenant's ComputePlane (GPU cloud) or an AEP application cluster (enterprise). Code obtains a workload cluster only through `internal/workload.ClusterResolver`; there is no fallback to the management cluster.
+- Every setting is a Kubernetes object; Postgres holds only runtime state (section 4).
+- Every reconciler and every scaler runs with leader election; HTTP services run several replicas and keep shared state in Postgres or Valkey, never in process memory beyond caches.
+- Money is a decimal string in APIs and CRDs and `numeric(24,9)` in Postgres, never a float. Times are RFC 3339 UTC.
+
+## 2. Binaries and packages
+
+| Binary | Package root | Runs in | Responsibility |
+|---|---|---|---|
+| `cmd/controller` | `internal/controller/...` | management cluster, `cozy-ai`, leader-elected | Reconcilers for `Model`/`ClusterModel` (download, scan, digest, AI-BOM jobs in the workload cluster or provider tenant), `ModelApproval` validity, `InferenceEndpoint`, `ServerlessEndpoint`, `GPUPod`, `GPUPodTemplate` resolution, `NetworkVolume`, `SandboxPool`, `APIKey` (projection into the key store), `GPUClass` shim → Kueue objects; installs the workload service set (Kueue, meter agent, GPU simulation on the stand) into workload clusters through remote Flux HelmReleases; the **scaler** (endpoint activation and scale to zero, serverless worker sizing). |
+| `cmd/gateway` | `internal/gateway/...` | management cluster, several replicas | OpenAI-compatible API at `https://ai.<domain>/v1`; key authentication from a Postgres-backed cache; rate limits, concurrency and budget reservation in Valkey; routing by revision weights; activation requests; token accounting into a local journal and `usage_events`; key admin API. |
+| `cmd/serverless` | `internal/serverless/...` | management cluster, several replicas | RunPod-compatible client API (`/v2/<id>/run`, `/runsync`, `/status`, `/stream`, `/cancel`, `/retry`, `/health`, `/purge-queue`) and worker protocol (job take, output, stream, ping); owns `serverless_jobs`; lease expiry and timeouts; webhooks; queue depth for the scaler. |
+| `cmd/meter` | `internal/meter/...` | management cluster, leader-elected for evaluation, several replicas for ingest | Interval ingest from agents; pricing by `RateCard`; balances and the ledger; `UsagePolicy` evaluation and suspension; admission checks; export (CloudEvents, REST) with watermarks; daily reconciliation. |
+| `cmd/meter-agent` | `internal/meteragent/...` | every workload cluster, installed by the controller | Puts finalizer `ai.aenix.io/meter` on billable pods, captures interval start, checkpoints and end, pushes them to the meter; removes the finalizer only after the end is acknowledged, or after 10 minutes of meter unavailability with an alert. |
+| `cmd/sandbox-api` | `internal/sandboxapi/...` | management cluster, several replicas | Sandbox API (create, exec, write and read files, delete) authenticated by API key, per-sandbox tokens, claims against agent-sandbox warm pools in the workload cluster. |
+
+Shared packages; any binary may import them, they import no `cmd`/component package:
+
+| Package | Content |
+|---|---|
+| `api/v1alpha1` | CRD types, well-known labels, annotations, finalizers, condition types and reasons. |
+| `internal/store` | Schema migrations, migration runner, repository interfaces and their Postgres implementations (each implementation lives next to the interface it implements and is written by the owning component's agent). |
+| `internal/usage` | Usage-event types and CloudEvents envelope; JSON Schema in `docs/usage-events.schema.json`. |
+| `internal/workload` | `ClusterResolver` and its fake. |
+| `internal/version`, `internal/stub` | Build version; placeholder main used until a binary is implemented. |
+
+Components never import each other's `internal/<component>` packages. Cross-component calls go through the HTTP APIs in section 6, Kubernetes objects, or tables the caller is allowed to read (section 4).
+
+## 3. Kubernetes ownership (§3.6)
+
+Flux (or Argo CD) owns every `ai.aenix.io` object and its `spec`, either rendered by a thin Cozystack application chart or applied from a Git repository. Nobody else writes `spec`, with the exceptions in the table. Everything the controller creates in workload clusters is applied with server-side apply, field manager `cozyai-controller` (`v1alpha1.FieldManagerController`), and is a derived object: manual edits are overwritten, not treated as drift.
+
+| Object / field | Writer | Notes |
+|---|---|---|
+| `spec` of all kinds | Flux / Argo CD / the public API for objects without `ai.aenix.io/managed-by: gitops` | Public API writes Kubernetes objects, not tables. |
+| `spec.suspended` | the customer (form, API, Git) | User switch; never set by the platform. |
+| `status` of all kinds except `UsagePolicy` | controller | `observedGeneration` and `conditions` always set. |
+| `UsagePolicy.status` | meter (field manager `cozyai-meter`) | |
+| annotation `ai.aenix.io/usage-suspended` on `InferenceEndpoint`, `ServerlessEndpoint`, `GPUPod`, `SandboxPool` | meter | Value `Blocked` or `Suspended`; removed on resume. The controller acts on it exactly as on `spec.suspended`, with condition `Suspended` reason `UsagePolicy`. |
+| `ModelApproval` objects | AEP change service (enterprise); controller from the provider policy (GPU cloud) | Spec immutable; tenants cannot write. |
+| `UsagePolicy`, `RateCard`, `GPUClass`, `GPUPodTemplate` | provider, billing, AEP operator | Tenants read only. |
+| Finalizer `ai.aenix.io/meter` on billable pods in workload clusters | meter agent | Pods carry label `ai.aenix.io/billable=true`, set by the controller. |
+| Finalizer `ai.aenix.io/apikey` on `APIKey` | controller | Deletion revokes the key first. |
+| Replica counts, pod deletion, endpoint wake and sleep | controller (scaler) only | The chart never sets replicas, so an upgrade neither wakes sleeping endpoints nor stops running ones. |
+| Leases `cozyai-activate-*` in `cozy-ai` | gateway creates, controller deletes | Section 7. |
+
+Labels set by the controller on every workload object: `ai.aenix.io/managed=true`, `ai.aenix.io/tenant=<tenant namespace>`, `ai.aenix.io/product=<usage product>`, and where applicable `ai.aenix.io/endpoint`, `ai.aenix.io/revision`, `ai.aenix.io/template-id`, `ai.aenix.io/template-version`. The meter agent copies them into intervals.
+
+Endpoint states follow §4.3 exactly: `Pending → Loading → Ready ↔ Scaling → Idle → Activating → Ready`, `Failed` with reason `NoCapacity | QuotaExceeded | ImagePull | ModelLoad | Unapproved`. Suspension does not add a state: a suspended endpoint is `Idle` with condition `Suspended=True`.
+
+## 4. Database ownership
+
+The platform database contains runtime state only: usage, intervals, the job queue, balances, key hashes and export progress. No setting lives only in the database. Where a row mirrors configuration (a GitOps key, a credit limit), the Kubernetes object is the source and the row is a projection rewritten from it.
+
+| Table | Writer | Readers | Notes |
+|---|---|---|---|
+| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
+| `usage_events` | gateway | meter | Batch insert from the gateway journal, `ON CONFLICT (request_id) DO NOTHING`. |
+| `usage_intervals` | meter (ingest from agents) | meter | Upsert by `id`; ignore lower `sequence`; never reopen a closed interval; writers set `updated_at = now()` on every change. |
+| `serverless_jobs`, `serverless_job_stream` | serverless API | serverless API | `cozyai_ensure_job_partition(endpoint_id)` before the first job of an endpoint. |
+| `balances`, `balance_updates` | meter | meter | `credit_limit` is a projection of `UsagePolicy.spec.creditLimit`. Ledger keys: caller-supplied for top-ups; `charge/<interval id>/<period end RFC 3339>` and `charge/tokens/<request id>` for charges. |
+| `export_watermarks` | meter exporters | meter | Forward only. |
+
+Schema changes are new numbered migrations in `internal/store/migrations` (`NNNN_name.sql`), never edits of released ones (checksummed). Expand first, contract in a later release. A migration that cannot run in a transaction starts with `-- cozyai:no-transaction` and must be idempotent. Every binary that uses the database calls `store.Migrate` at start; `ErrDatabaseAhead` is logged and ignored, because older binaries work against an expanded schema.
+
+## 5. GitOps (§3.7)
+
+- **Read-only marker.** An object with annotation `ai.aenix.io/managed-by: gitops` (`v1alpha1.AnnotationManagedBy`, value `ManagedByGitOps`) is shown read-only by the portal and the public API. Any write through the public API returns `409 Conflict` with body `{"error":{"code":"managed_by_gitops","message":"<kind> <ns>/<name> is managed from Git; change it in the repository"}}`. Objects without the annotation are writable from the UI.
+- **Export.** Every object created in the UI can be exported as a manifest (`cozyai export`, public API `GET .../<kind>/<name>?format=manifest`) stripped of `status`, `uid`, `resourceVersion` and managed fields; applying it from Git and adding the annotation hands the object to Git.
+- **Keys.** `APIKey` declares a key without material. With `secretTarget` the controller generates the key once, writes it only into the target Secret (management cluster: the APIKey namespace only; `cluster: workload`: the tenant's workload cluster), stores the HMAC and sets `status.keyID` and `status.prefix`. If the target Secret is lost, a new key is generated and the old one revoked. With `externalSecretRef` the controller hashes the material from that Secret and re-hashes on change. Keys created through the API exist only in `api_keys` and export as `APIKey` manifests without material (with `secretTarget` left for the user to fill).
+- **Reproducibility.** Deleting a tenant namespace and re-applying its manifests restores every object; `secretTarget` keys are issued anew.
+
+## 6. Internal and external APIs
+
+Ports in every binary: `:8080` public API (behind ingress), `:8090` internal API (NetworkPolicy: only from `cozy-ai`, and from workload clusters where stated), `:8081` `/healthz`, `/readyz`, `/metrics`. Internal calls authenticate with the caller's ServiceAccount token (TokenReview) unless stated otherwise. JSON bodies, errors as `{"error":{"code":"...","message":"..."}}`.
+
+### 6.1 Gateway
+
+- Public: `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`, `/v1/models`, `/v1/files`, `/v1/batches`. Keys: `Authorization: Bearer sk-cozy-<prefix>_<secret>`; `prefix` is 8 characters `[a-z0-9]`, the secret 32 random bytes in base62; the database stores `HMAC-SHA-256(hmac_secret[hmac_key_id], full key)`.
+- Key admin (public API surface, `:8080/admin/v1/keys`): `POST` creates a `source='api'` key and returns it once; `GET` lists without material; `DELETE` revokes; `GET /admin/v1/keys/{id}?format=manifest` exports. Writes to `gitops` keys return 409 `managed_by_gitops`.
+- Error mapping (stable codes, the gateway owns it):
+
+| Condition | HTTP | `error.code` |
+|---|---|---|
+| unknown or revoked key | 401 | `invalid_api_key` |
+| model not allowed for the key, or not visible | 403 / 404 | `model_not_allowed` / `model_not_found` |
+| endpoint `Failed/Unapproved` | 403 | `model_not_approved` |
+| rate or token limit | 429 + `Retry-After` | `rate_limit_exceeded` |
+| endpoint `Failed/QuotaExceeded` | 429 | `quota_exceeded` |
+| endpoint `Failed/NoCapacity` | 503 + `Retry-After` | `no_capacity` |
+| activation not finished within the wait (default 120 s) | 503 + `Retry-After` | `model_activating` |
+| endpoint `Failed/ImagePull` or `ModelLoad` | 502 | `model_unavailable` |
+| endpoint suspended by the user | 409 | `endpoint_suspended` |
+| tenant `Blocked` or `Suspended` by its UsagePolicy, or key budget exhausted | 402 | `insufficient_balance` / `budget_exceeded` |
+
+### 6.2 Serverless
+
+- Client API on `:8080` under `/v2/{endpointID}/...`, RunPod-compatible. `endpointID` is `ServerlessEndpoint.status.endpointID` (assigned once by the controller: 14 characters `[a-z0-9]`, globally unique).
+- Worker protocol: the controller injects into each worker pod `RUNPOD_ENDPOINT_ID`, `RUNPOD_POD_ID` (the pod name, used as worker id), `RUNPOD_AI_API_KEY` (a per-endpoint worker token, from a Secret in the workload cluster; the serverless API stores only its HMAC), `RUNPOD_WEBHOOK_GET_JOB`, `RUNPOD_WEBHOOK_POST_OUTPUT`, `RUNPOD_WEBHOOK_POST_STREAM`, `RUNPOD_WEBHOOK_PING` pointing at the serverless API. The worker endpoints are reachable from workload clusters.
+- Internal, for the scaler: `GET :8090/internal/v1/endpoints/{endpointID}/queue` → `{"inQueue":12,"inProgress":3,"busyWorkers":["pod-a","pod-b","pod-c"],"oldestQueuedAt":"..."}`. The scaler deletes only worker pods not listed in `busyWorkers`.
+- Internal, for the controller: `PUT :8090/internal/v1/endpoints/{endpointID}` with `{"tenant":"...","maxAttempts":3,"executionTimeout":"10m","ttl":"30m","suspended":false}` registers or updates an endpoint and creates its partition; `DELETE` removes it after the queue is purged. Suspended endpoints refuse `/run` with 402 or 409 as in 6.1.
+
+### 6.3 Meter
+
+- Agent ingest, from workload clusters: `POST :8090/internal/v1/intervals` with a JSON array of `usage.IntervalUsage` → `{"acked":["<intervalId>#<sequence>", ...]}`. Authenticated by a per-cluster bearer token that the controller creates in the workload cluster (Secret `cozyai-meter-agent` in namespace `cozy-ai-system`) and whose HMAC it registers with the meter. The agent removes a finalizer only after the closing state is acked.
+- Admission, for controller, serverless and sandbox API: `POST :8090/internal/v1/admission` with `{"tenant":"...","product":"gpu-pod","gpuClass":"h100","gpuCount":1,"capacityClass":"on-demand","cpuMillis":0,"memoryBytes":0}` → `{"allowed":false,"reason":"MinStartBalance","pricePerHour":"2.400000000","available":"1.100000000"}`. Reasons: `MinStartBalance`, `Blocked`, `Suspended`, `NoRateCard`.
+- Balance API for external billing (public, `:8080/v1/billing`, OIDC client credentials with role `billing`): `POST /balance-updates` `{"idempotencyKey","tenant","kind","amount","currency","source","reference"}` → the new balance; the same key with the same body returns 200, with a different body 409. `GET /balances/{tenant}`. There is no credit-limit endpoint: credit limits come from `UsagePolicy`.
+- Export (public, role `billing`): `GET /v1/usage/export?consumer=<c>&stream=tokens|intervals&limit=1000` returns `{"events":[CloudEvent...],"next":{"at":"...","id":"..."}}` priced with `pricing`; `POST /v1/usage/export/ack` `{"consumer","stream","at","id"}` advances the watermark. Exports only return rows older than 60 seconds, so that transactions committing out of order are never skipped.
+
+### 6.4 Sandbox API
+
+Public `:8080/v1/sandboxes`, authenticated with an API key; each created sandbox gets its own token accepted only for that sandbox. It claims sandboxes from the tenant's `SandboxPool` in the workload cluster through the resolver and calls admission (6.3) before claiming.
+
+## 7. Activation and scale to zero
+
+1. A gateway replica receiving a request for an `Idle` endpoint (or one whose routing is drained) creates the Lease `cozyai-activate-<first 16 hex of sha256("<ns>/<name>")>` in `cozy-ai` with label `ai.aenix.io/activation=true`, annotation `ai.aenix.io/endpoint=<ns>/<name>`, `holderIdentity=<gateway pod>`, `leaseDurationSeconds=30`, and renews it while it has waiting requests. `AlreadyExists` means another replica already asked; it just waits. An expired Lease (renewTime + duration in the past) is taken over with an optimistic update.
+2. The controller watches activation Leases. It moves the endpoint to `Activating`, sets replicas to `max(1, minReplicas)` (or refuses with `Failed/NoCapacity` or `Failed/QuotaExceeded`, which the gateway maps per 6.1), and deletes the Lease once the endpoint is `Ready` or `Failed`.
+3. Waiting requests sit in a bounded per-endpoint queue in each gateway replica (default 120 s); the gateway learns readiness by watching `InferenceEndpoint.status`.
+4. Scale to zero: the scaler reads `last` and `inflight` from Valkey (section 8). When `now - last > idleTimeout` and in-flight is 0, it sets `draining`, waits until in-flight stays 0 for one probe interval, sets replicas to 0 and moves the endpoint to `Idle`. A request arriving while draining triggers activation, which cancels the scale-down.
+5. Serverless workers: `desired = clamp(ceil((inQueue + inProgress) / jobsPerWorker), minWorkers, maxWorkers)`; workers idle longer than `idleTimeout` and not busy are deleted by name.
+
+## 8. Valkey key layout
+
+All keys start with `cozyai:` and use hash tags so that one entity's keys live in one slot. Valkey holds counters and short-lived coordination only; losing it degrades limits to per-replica `limit/N` and never loses usage.
+
+| Key | Type | TTL | Writer | Meaning |
+|---|---|---|---|---|
+| `cozyai:rl:{k:<keyID>}:rpm:<unix minute>` | int | 120 s | gateway | Requests in the minute (`INCR`). |
+| `cozyai:rl:{k:<keyID>}:tpm:<unix minute>` | int | 120 s | gateway | Tokens reserved in the minute: `INCRBY input + max_tokens` on admission, `DECRBY` the unused remainder on completion. |
+| `cozyai:rl:{t:<tenant>}:rpm:<unix minute>` / `:tpm:<unix minute>` | int | 120 s | gateway | Same, tenant-wide. |
+| `cozyai:cc:{k:<keyID>}` | hash replica → count | none | gateway | In-flight requests per key; a replica's field is dropped when its heartbeat expires. |
+| `cozyai:gw:<replica>:alive` | string | 15 s | gateway | Replica heartbeat, refreshed every 5 s. |
+| `cozyai:budget:{k:<keyID>}:<period start>` | int, nano currency units | period + 1 day | meter `SET` from Postgres on each evaluation; gateway `INCRBY` priced cost on completion | Spend in the period. |
+| `cozyai:budget:{k:<keyID>}:reserved` | hash replica → nano units | none | gateway | Outstanding reservations of running requests. |
+| `cozyai:ep:{e:<ns>/<name>}:last` | int, unix ms | none | gateway | Last request start or finish. |
+| `cozyai:ep:{e:<ns>/<name>}:inflight` | hash replica → count | none | gateway | Requests in flight per replica. |
+| `cozyai:ep:{e:<ns>/<name>}:draining` | string | 5 min | scaler | Gateway stops routing new requests and activates instead. |
+
+The documented overshoot: at most one request per gateway replica beyond a limit, and budget overspend bounded by one request per replica plus events still in gateway journals.
+
+## 9. Usage pipeline
+
+- Gateway: one `usage.TokenUsage` per request that reached a model, written to a local journal (emptyDir with a spare PVC) and batch-inserted into `usage_events`; the journal is replayed after a crash. Refused requests are not usage.
+- Meter agent: `usage.IntervalUsage` states on start, every 60 s (configurable) and at the end, with ids `<podUID>/<restartCount>`; pushed through 6.3.
+- Meter: prices every second with the `RateCard` of the series in effect at that second (greatest `effectiveFrom <= t`), charges the ledger idempotently, evaluates `UsagePolicy` (thresholds, hysteresis), writes its status and the suspension annotation, and exports events matching `docs/usage-events.schema.json`.
+- Suspension order (§9.5): first admission is refused (gateway, serverless `/run`, admission API), then the controller stops workloads; resume in reverse.

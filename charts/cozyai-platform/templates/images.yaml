@@ -1,0 +1,14 @@
+# Resolved image references. The controller reads meterAgent from here to
+# install the meter agent into workload clusters with the same version and
+# mirror as the platform.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-images
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+data:
+{{- range $key := list "controller" "gateway" "serverless" "meter" "meterAgent" "sandboxApi" }}
+  {{ $key }}: {{ include "cozyai.image" (dict "root" $ "image" (index $.Values.images $key)) | quote }}
+{{- end }}
