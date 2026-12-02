@@ -55,6 +55,7 @@ spec:
         clusterIssuer: letsencrypt-prod
         tlsSecretName: ai-workshop-tls
     meter:
+      billingGroup: system:serviceaccounts:tenant-aiprov
       ingress:
         enabled: false
         host: ai.workshop.aenix.io

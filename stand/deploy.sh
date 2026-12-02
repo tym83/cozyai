@@ -16,6 +16,7 @@ import pathlib, sys
 print(pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]))
 PY
 "${K[@]}" apply --validate=false -f "$DIR/platform/health.yaml"
+"${K[@]}" apply --validate=false -f "$DIR/platform/billing.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/fixtures.yaml"
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
