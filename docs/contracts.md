@@ -30,6 +30,8 @@ Shared packages; any binary may import them, they import no `cmd`/component pack
 | `internal/store` | Schema migrations, migration runner, repository interfaces and their Postgres implementations (each implementation lives next to the interface it implements and is written by the owning component's agent). |
 | `internal/usage` | Usage-event types and CloudEvents envelope; JSON Schema in `docs/usage-events.schema.json`. |
 | `internal/workload` | `ClusterResolver` and its fake. |
+| `internal/sandbox` | Shared agent-sandbox GVKs, runtime annotation names and resource accounting used by controller and sandbox API. |
+| `internal/controller/core` | Shared controller options, object helpers and meter admission client; sandbox API may reuse the admission protocol and suspension rule. |
 | `internal/version`, `internal/stub` | Build version; placeholder main used until a binary is implemented. |
 
 Components never import each other's `internal/<component>` packages. Cross-component calls go through the HTTP APIs in section 6, Kubernetes objects, or tables the caller is allowed to read (section 4).
@@ -72,7 +74,7 @@ The platform database contains runtime state only: usage, intervals, the job que
 
 | Table | Writer | Readers | Notes |
 |---|---|---|---|
-| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway, serverless API | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
+| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway, serverless API, sandbox API (read-only authentication) | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
 | `usage_events` | gateway | meter | Batch insert from the gateway journal, `ON CONFLICT (request_id) DO NOTHING`. |
 | `usage_intervals` | meter (ingest from agents) | meter | Upsert by `id`; ignore lower `sequence`; never reopen a closed interval; writers set `updated_at = now()` on every change. |
 | `serverless_jobs`, `serverless_job_stream`, `serverless_workers`, `serverless_endpoints` | serverless API | serverless API | `cozyai_ensure_job_partition(endpoint_id)` before the first job of an endpoint. |
@@ -128,6 +130,8 @@ Ports in every binary: `:8080` public API (behind ingress), `:8090` internal API
 ### 6.4 Sandbox API
 
 Public `:8080/v1/sandboxes`, authenticated with an API key; each created sandbox gets its own token accepted only for that sandbox. It claims sandboxes from the tenant's `SandboxPool` in the workload cluster through the resolver and calls admission (6.3) before claiming.
+
+See [Sandbox API and operations](sandbox.md) for request/response schemas. Runtime sessions are agent-sandbox v1beta1 SandboxClaims (`spec.warmPoolRef`); only token hashes are persisted. The public HTTPS path `/internal/sandbox/admission/{tenant}/{token}` receives workload API server AdmissionReviews and enforces per-pool pod creation rate using management Leases. It requires a generated per-tenant webhook token; no pod-network access is used. This path and `/v1/sandboxes` route to sandbox-api port 8080. Bootstrap must install agent-sandbox v1.0.12 core and extensions.
 
 ## 7. Activation and scale to zero
 
