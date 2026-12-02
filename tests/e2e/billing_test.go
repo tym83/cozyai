@@ -31,7 +31,24 @@ func topUp(t *testing.T, token, tenant, amount string) {
 }
 func billingBalance(t *testing.T, token, tenant string) string {
 	t.Helper()
-	raw := billingCall(t, token, "GET", "/v1/billing/balances/"+tenant, nil)
+	ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+	code, raw, err := tenantRequest(ctx, "tenant-aiprov", token, "GET", "/v1/billing/balances/"+tenant, nil)
+	c()
+	if err != nil {
+		t.Fatal("balance lookup transport failed")
+	}
+	if code == 404 {
+		var failure struct {
+			Error struct{ Code, Message string }
+		}
+		if json.Unmarshal(raw, &failure) != nil || failure.Error.Code != "request_failed" || failure.Error.Message != "not found" {
+			t.Fatal("balance endpoint unavailable")
+		}
+		// Materialize the initial zero balance through the real public ledger API.
+		raw = billingCall(t, token, "POST", "/v1/billing/balance-updates", map[string]any{"idempotencyKey": "e2e-initial-zero/" + tenant, "tenant": tenant, "kind": "adjustment", "amount": "0", "currency": "USD", "source": "e2e-acceptance"})
+	} else if code != 200 {
+		t.Fatalf("balance lookup HTTP %d", code)
+	}
 	var balance struct{ Balance string }
 	if json.Unmarshal(raw, &balance) != nil {
 		t.Fatal("invalid balance response")

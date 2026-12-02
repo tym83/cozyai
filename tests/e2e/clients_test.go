@@ -98,6 +98,36 @@ func realIdentity(t *testing.T, ns, role string) *rest.Config {
 	// Do not inherit the management client certificate or exec credential plugin.
 	return &rest.Config{Host: admin.Host, TLSClientConfig: rest.TLSClientConfig{CAFile: admin.CAFile, CAData: admin.CAData, ServerName: admin.ServerName}, BearerToken: token.Status.Token, Timeout: 20 * time.Second}
 }
+
+// Provider HTTP probes retain a provider-namespace identity. Existing product
+// admin rights are bound only in the two explicitly authorized customer scopes.
+func providerPublicToken(t *testing.T, tenant string) string {
+	t.Helper()
+	if tenant != "tenant-aicust1" && tenant != "tenant-aicust2" {
+		t.Fatal("provider probe target outside allowlist")
+	}
+	cfg := realIdentity(t, "tenant-aiprov", "tenant-admin")
+	k, err := kubernetes.NewForConfig(managementConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+	defer c()
+	name := fmt.Sprintf("e2e-provider-%d", time.Now().UnixNano())
+	binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}, RoleRef: rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "ClusterRole", Name: "cozy:tenant:admin"}, Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Name: "cozyai-e2e-tenant-admin", Namespace: "tenant-aiprov"}}}
+	if _, err = k.RbacV1().RoleBindings(tenant).Create(ctx, binding, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+		defer c()
+		if err := k.RbacV1().RoleBindings(tenant).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			t.Error("provider identity binding cleanup failed")
+		}
+	})
+	return cfg.BearerToken
+}
+
 func resourceClient(t *testing.T, cfg *rest.Config, ns, resource string) dynamic.ResourceInterface {
 	t.Helper()
 	c, err := dynamic.NewForConfig(cfg)

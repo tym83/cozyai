@@ -72,5 +72,7 @@ func gpuJourney(t *testing.T, r *result) {
 	r.Measured["billedGPUCharge"] = invoice
 	r.Measured["differenceAtCentPrecision"] = decimal(t, reported).Sub(decimal(t, reported), decimal(t, invoice)).FloatString(2)
 	r.Measured["volumeRetained"] = true
+	r.Status = "partial"
+	r.Reason = "Existing customer and ledger settlement verified; provider registration and external invoice source unavailable"
 }
 func init() { drivers["J1"] = gpuJourney }
