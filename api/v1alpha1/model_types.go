@@ -93,6 +93,10 @@ type ModelSigning struct {
 // weights is a new Model.
 // +kubebuilder:validation:XValidation:rule="self.type == 'lora-adapter' ? has(self.baseModel) : !has(self.baseModel)",message="baseModel is required for lora-adapter and forbidden for model"
 // +kubebuilder:validation:XValidation:rule="self.source == oldSelf.source && self.format == oldSelf.format && self.type == oldSelf.type",message="source, format and type are immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="has(self.signing) == has(oldSelf.signing) && (!has(self.signing) || self.signing == oldSelf.signing)",message="signing policy is immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="has(self.baseModel) == has(oldSelf.baseModel) && (!has(self.baseModel) || self.baseModel == oldSelf.baseModel)",message="baseModel is immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="(has(self.trustRemoteCode) ? self.trustRemoteCode : false) == (has(oldSelf.trustRemoteCode) ? oldSelf.trustRemoteCode : false)",message="trustRemoteCode is immutable; create a new Model"
+// +kubebuilder:validation:XValidation:rule="self.task == oldSelf.task && (has(self.license) ? self.license : \"\") == (has(oldSelf.license) ? oldSelf.license : \"\") && (has(self.datasets) ? self.datasets : []) == (has(oldSelf.datasets) ? oldSelf.datasets : [])",message="task and provenance are immutable; create a new Model"
 type ModelSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=256

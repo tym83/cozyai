@@ -236,6 +236,20 @@ spec:
             - message: source, format and type are immutable; create a new Model
               rule: self.source == oldSelf.source && self.format == oldSelf.format
                 && self.type == oldSelf.type
+            - message: signing policy is immutable; create a new Model
+              rule: has(self.signing) == has(oldSelf.signing) && (!has(self.signing)
+                || self.signing == oldSelf.signing)
+            - message: baseModel is immutable; create a new Model
+              rule: has(self.baseModel) == has(oldSelf.baseModel) && (!has(self.baseModel)
+                || self.baseModel == oldSelf.baseModel)
+            - message: trustRemoteCode is immutable; create a new Model
+              rule: '(has(self.trustRemoteCode) ? self.trustRemoteCode : false) ==
+                (has(oldSelf.trustRemoteCode) ? oldSelf.trustRemoteCode : false)'
+            - message: task and provenance are immutable; create a new Model
+              rule: 'self.task == oldSelf.task && (has(self.license) ? self.license
+                : "") == (has(oldSelf.license) ? oldSelf.license : "") && (has(self.datasets)
+                ? self.datasets : []) == (has(oldSelf.datasets) ? oldSelf.datasets
+                : [])'
           status:
             description: ModelStatus is written by the catalog controller.
             properties:
