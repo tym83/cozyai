@@ -2,6 +2,7 @@ package aisystem
 
 import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -120,5 +121,22 @@ func TestJudgeNameMustResolveUnambiguously(t *testing.T) {
 	}
 	if _, _, err := r.target(t.Context(), e); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTargetUsesWorkloadRevisionService(t *testing.T) {
+	e := evaluation()
+	e.Spec.Suite.Kind = "general"
+	ep := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: e.Spec.Endpoint, Namespace: e.Namespace, UID: "endpoint-uid"},
+		Spec:   api.InferenceEndpointSpec{Revisions: []api.EndpointRevision{{Name: e.Spec.Revision, Digest: e.Spec.Digest}}},
+		Status: api.InferenceEndpointStatus{State: api.EndpointReady, Revisions: []api.RevisionStatus{{Name: e.Spec.Revision, Digest: e.Spec.Digest, ServiceURL: "https://authenticated.example/v1"}}}}
+	r := &EvaluationReconciler{Client: fake.NewClientBuilder().WithScheme(scheme()).WithObjects(ep).Build()}
+	target, _, err := r.target(t.Context(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "http://" + inference.RevisionName(ep, e.Spec.Revision) + "." + e.Namespace + ".svc:8000/v1"
+	if target != want {
+		t.Fatalf("target = %s, want %s", target, want)
 	}
 }

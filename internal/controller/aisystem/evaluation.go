@@ -12,6 +12,7 @@ import (
 	"time"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -296,6 +297,9 @@ func (r *EvaluationReconciler) target(ctx context.Context, e *api.Evaluation) (s
 			return "", "", fmt.Errorf("judge must be a ready, single-revision, digest-pinned gateway endpoint: %w", errRevisionNotReady)
 		}
 	}
+	// Jobs share the workload namespace with the engine. The status URL is
+	// the authenticated external proxy; never send evaluation credentials there.
+	target = fmt.Sprintf("http://%s.%s.svc:8000/v1", inference.RevisionName(&ep, e.Spec.Revision), e.Namespace)
 	return target, model, nil
 }
 

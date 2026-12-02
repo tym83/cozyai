@@ -110,6 +110,11 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		return nil, nil, fmt.Errorf("serving and downloader images must be digest-pinned")
 	}
 	labels := core.Labels(e.Namespace, usage.ProductInferenceEndpoint, map[string]string{api.LabelEndpoint: e.Name, api.LabelRevision: revision, api.LabelBillable: "true"})
+	for _, key := range []string{"ai.aenix.io/aisystem", "aep.aenix.io/project"} {
+		if value := e.Labels[key]; value != "" {
+			labels[key] = value
+		}
+	}
 	selector := map[string]string{"ai.aenix.io/revision-id": RevisionName(e, revision)}
 	labels["ai.aenix.io/revision-id"] = RevisionName(e, revision)
 	init := []corev1.Container{syncContainer("weights", "/models/base", a, opts)}

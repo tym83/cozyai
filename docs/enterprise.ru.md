@@ -108,3 +108,10 @@ Go-тесты проверяют CRD, удалённые Job, сравнение
 `ai.aenix.io/aisystem` и `aep.aenix.io/project`. Meter-agent сохраняет их и
 относит GPU-секунды к имени эндпоинта, а не к временному имени пода. Образ runner
 проверяется CI на amd64 и arm64, включая запуск с read-only filesystem.
+
+Образ runner задаётся через `images.evaluation.digest` в Helm chart и передаётся
+контроллеру флагом `--evaluation-image`. Job обращается к Service конкретной
+ревизии на порту 8000 внутри workload namespace; судья вызывается через публичный
+шлюз. Контроллеры APIKey и AISystem используют общий пул БД. Метки
+`ai.aenix.io/aisystem` и `aep.aenix.io/project` endpoint передаются его workload
+Pod для распределения GPU-затрат.

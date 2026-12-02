@@ -26,7 +26,9 @@ versioning on the model bucket. Never use a mutable `latest` suite reference.
 includes `/v1`. The target revision is reached inside its workload cluster.
 
 The runner image is `cozyai-evaluation`, built and signed by `images.yml`.
-Configure its digest in the controller. Jobs run without a Kubernetes token,
+Set `images.evaluation.digest` in the platform chart; it supplies the controller's
+`--evaluation-image` flag. Jobs address the revision Service on port 8000 inside
+the tier workload namespace, while the judge uses the public gateway. Jobs run without a Kubernetes token,
 as a non-root user, with a read-only root filesystem, bounded resources, a
 one-hour deadline and no automatic retries. A local temporary volume holds
 samples and tool reports. Only finite numeric scores (at most 32, 4 KiB total)
