@@ -119,7 +119,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 // NetworkPolicy denies all egress and admits only gateway pods in the platform
 // namespace. Remote gateway connectivity requires an explicitly configured relay.
 func NetworkPolicy(e *api.InferenceEndpoint, namespace string, opts core.Options) *networkingv1.NetworkPolicy {
-	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "inference-" + string(e.UID), Namespace: namespace, Labels: core.Labels(e.Namespace, usage.ProductInferenceEndpoint, nil)}, Spec: networkingv1.NetworkPolicySpec{
+	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "inference-" + string(e.UID), Namespace: namespace, Labels: core.Labels(e.Namespace, usage.ProductInferenceEndpoint, map[string]string{api.LabelEndpoint: e.Name})}, Spec: networkingv1.NetworkPolicySpec{
 		PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{api.LabelEndpoint: e.Name}}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
 		Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": opts.ControllerNamespace}}, PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "cozyai-gateway"}}}}, Ports: []networkingv1.NetworkPolicyPort{{Port: core.Ptr(intstr.FromInt32(8000))}}}},
 	}}

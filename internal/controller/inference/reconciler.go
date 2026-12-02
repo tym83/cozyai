@@ -1,0 +1,225 @@
+package inference
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"strings"
+	"time"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	appsv1 "k8s.io/api/apps/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+)
+
+type Reconciler struct {
+	client.Client
+	Options core.Options
+}
+
+func Setup(mgr ctrl.Manager, opts core.Options) error {
+	r := &Reconciler{Client: mgr.GetClient(), Options: opts}
+	return ctrl.NewControllerManagedBy(mgr).For(&api.InferenceEndpoint{}).Watches(&coordinationv1.Lease{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+		if obj.GetNamespace() != opts.ControllerNamespace || obj.GetLabels()[api.LabelActivation] != "true" {
+			return nil
+		}
+		parts := strings.Split(obj.GetAnnotations()[api.AnnotationEndpoint], "/")
+		if len(parts) != 2 {
+			return nil
+		}
+		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: parts[0], Name: parts[1]}}}
+	})).Complete(r)
+}
+func LeaseName(namespace, name string) string {
+	sum := sha256.Sum256([]byte(namespace + "/" + name))
+	return fmt.Sprintf("cozyai-activate-%x", sum[:8])
+}
+
+func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var e api.InferenceEndpoint
+	if err := r.Get(ctx, req.NamespacedName, &e); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	before := e.DeepCopy()
+	resolver := &core.Resolver{Workload: r.Options.Resolver, Management: r.Client, ProviderNamespace: r.Options.ProviderNamespace}
+	cl, err := resolver.Resolve(ctx, e.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if _, err := core.EnsureNamespace(ctx, cl); err != nil {
+		return ctrl.Result{}, err
+	}
+	selector := map[string]string{api.LabelEndpoint: e.Name, api.LabelTenant: e.Namespace, api.LabelManaged: "true"}
+	if e.DeletionTimestamp != nil {
+		remaining := 0
+		for _, list := range []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}, &networkingv1.NetworkPolicyList{}} {
+			count, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, nil)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			remaining += count
+		}
+		if remaining > 0 {
+			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+		}
+		controllerutil.RemoveFinalizer(&e, api.FinalizerWorkload)
+		return ctrl.Result{}, r.Patch(ctx, &e, client.MergeFrom(before))
+	}
+	if !controllerutil.ContainsFinalizer(&e, api.FinalizerWorkload) {
+		controllerutil.AddFinalizer(&e, api.FinalizerWorkload)
+		if err := r.Patch(ctx, &e, client.MergeFrom(before)); err != nil {
+			return ctrl.Result{}, err
+		}
+		before = e.DeepCopy()
+	}
+	e.Status.ObservedGeneration = e.Generation
+	e.Status.Workload = api.WorkloadRef{Cluster: cl.Name, Namespace: cl.TenantNamespace}
+	finish := func() (ctrl.Result, error) {
+		core.SetCondition(&e.Status.Conditions, e.Generation, api.ConditionReady, e.Status.State == api.EndpointReady, string(e.Status.State), e.Status.Message)
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, r.Status().Patch(ctx, &e, client.MergeFrom(before))
+	}
+	fail := func(reason api.EndpointFailureReason, message string) (ctrl.Result, error) {
+		// Revoke all running revisions when the catalog or approval is no longer valid.
+		var deployments appsv1.DeploymentList
+		if err := cl.Client.List(ctx, &deployments, client.InNamespace(cl.TenantNamespace), client.MatchingLabels{api.LabelEndpoint: e.Name, api.LabelTenant: e.Namespace}); err != nil {
+			return ctrl.Result{}, err
+		}
+		for i := range deployments.Items {
+			d := &deployments.Items[i]
+			old := d.DeepCopy()
+			d.Spec.Replicas = core.Ptr[int32](0)
+			if err := cl.Client.Patch(ctx, d, client.MergeFrom(old), client.FieldOwner(api.FieldManagerController)); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		e.Status.State = api.EndpointFailed
+		e.Status.Reason = reason
+		e.Status.Message = message
+		return finish()
+	}
+	if e.Spec.Publish != nil && e.Spec.Publish.Visibility == api.VisibilityPublic && e.Namespace != r.Options.ProviderNamespace {
+		return fail(api.ReasonUnapproved, "Only provider endpoints may be public")
+	}
+	compute, err := core.ResolveCompute(ctx, r.Client, e.Spec.GPU, e.Spec.CPU)
+	if err != nil {
+		return fail(api.ReasonNoCapacity, err.Error())
+	}
+	artifacts := make([]Artifact, len(e.Spec.Revisions))
+	for i, rev := range e.Spec.Revisions {
+		pinned := rev.Digest
+		if pinned == "" {
+			for _, old := range before.Status.Revisions {
+				if old.Name == rev.Name {
+					pinned = old.Digest
+				}
+			}
+		}
+		artifacts[i], err = ResolveArtifact(ctx, r.Client, e.Namespace, r.Options.ProviderNamespace, rev.Model, pinned)
+		if err != nil {
+			return fail(api.ReasonUnapproved, err.Error())
+		}
+	}
+	adapters := make([]Adapter, 0, len(e.Spec.LoRAAdapters))
+	for _, a := range e.Spec.LoRAAdapters {
+		artifact, err := ResolveArtifact(ctx, r.Client, e.Namespace, r.Options.ProviderNamespace, a.Model, "")
+		if err != nil {
+			return fail(api.ReasonUnapproved, err.Error())
+		}
+		adapters = append(adapters, Adapter{Name: a.Name, Artifact: artifact})
+	}
+	var lease coordinationv1.Lease
+	err = r.Get(ctx, client.ObjectKey{Namespace: r.Options.ControllerNamespace, Name: LeaseName(e.Namespace, e.Name)}, &lease)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return ctrl.Result{}, err
+	}
+	active := err == nil && lease.Spec.RenewTime != nil && lease.Spec.LeaseDurationSeconds != nil && time.Now().Before(lease.Spec.RenewTime.Add(time.Duration(*lease.Spec.LeaseDurationSeconds)*time.Second))
+	desired := e.Spec.Scaling.MinReplicas
+	if before.Status.State != api.EndpointIdle && before.Status.Replicas > 0 {
+		desired = max(desired, 1)
+	}
+	if active {
+		desired = max(desired, 1)
+	}
+	suspended, reason := core.Suspension(&e, e.Spec.Suspended)
+	core.SetSuspended(&e.Status.Conditions, e.Generation, suspended, reason)
+	if suspended {
+		desired = 0
+	}
+	if desired > 0 && before.Status.Replicas == 0 {
+		if r.Options.Admitter == nil {
+			return fail(api.ReasonQuotaExceeded, "Meter admission is not configured")
+		}
+		response, err := r.Options.Admitter.Admit(ctx, core.AdmissionRequest{Tenant: e.Namespace, Product: "inference-endpoint", GPUCount: compute.GPUCount, CPUMillis: compute.Resources.Requests.Cpu().MilliValue(), MemoryBytes: compute.Resources.Requests.Memory().Value()})
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if !response.Allowed {
+			return fail(api.ReasonQuotaExceeded, response.Reason)
+		}
+	}
+	if err := core.Apply(ctx, cl.Client, NetworkPolicy(&e, cl.TenantNamespace, r.Options)); err != nil {
+		return ctrl.Result{}, err
+	}
+	e.Status.Revisions = nil
+	e.Status.Replicas = 0
+	e.Status.ReadyReplicas = 0
+	e.Status.Reason = ""
+	e.Status.Message = ""
+	for i, rev := range e.Spec.Revisions {
+		d, svc, err := RenderRevision(&e, rev.Name, cl.TenantNamespace, artifacts[i], adapters, compute, desired, r.Options)
+		if err != nil {
+			return fail(api.ReasonModelLoad, err.Error())
+		}
+		if err := core.Apply(ctx, cl.Client, d); err != nil {
+			if apierrors.IsForbidden(err) {
+				return fail(api.ReasonQuotaExceeded, err.Error())
+			}
+			return ctrl.Result{}, err
+		}
+		if err := core.Apply(ctx, cl.Client, svc); err != nil {
+			return ctrl.Result{}, err
+		}
+		var current appsv1.Deployment
+		if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(d), &current); err != nil {
+			return ctrl.Result{}, err
+		}
+		url := fmt.Sprintf("http://%s.%s.svc:8000", svc.Name, svc.Namespace)
+		e.Status.Revisions = append(e.Status.Revisions, api.RevisionStatus{Name: rev.Name, Digest: artifacts[i].Digest, Weight: rev.Weight, Mirror: rev.Mirror, Replicas: desired, ReadyReplicas: current.Status.ReadyReplicas, URL: url})
+		e.Status.Replicas += desired
+		e.Status.ReadyReplicas += current.Status.ReadyReplicas
+	}
+	e.Status.State = api.EndpointLoading
+	if desired == 0 {
+		e.Status.State = api.EndpointIdle
+	} else if e.Status.ReadyReplicas == e.Status.Replicas {
+		e.Status.State = api.EndpointReady
+	} else if active {
+		e.Status.State = api.EndpointActivating
+	} else if before.Status.State == api.EndpointReady {
+		e.Status.State = api.EndpointScaling
+	}
+	if active {
+		now := metav1.Now()
+		e.Status.LastActivationTime = &now
+	}
+	if e.Status.State == api.EndpointReady && lease.Name != "" {
+		if err := core.DeleteIgnoreNotFound(ctx, r.Client, &lease); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if e.Spec.Publish != nil {
+		e.Status.PublishedName = e.Spec.Publish.Name
+	}
+	return finish()
+}
