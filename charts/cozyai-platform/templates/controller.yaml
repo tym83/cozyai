@@ -31,9 +31,29 @@ spec:
             - --provider-namespace={{ .Values.controller.providerNamespace }}
             - --domain={{ .Values.controller.domain }}
             - --meter-url={{ .Values.controller.meterURL }}
+            - --vllm-gpu-image={{ .Values.controller.runtimeImages.vllmGPU }}
+            - --vllm-cpu-image={{ .Values.controller.runtimeImages.vllmCPU }}
+            - --triton-image={{ .Values.controller.runtimeImages.triton }}
+            - --downloader-image={{ .Values.controller.runtimeImages.downloader }}
+            - --model-bucket={{ .Values.controller.modelBucket }}
+            - --model-bucket-endpoint={{ .Values.controller.modelBucketEndpoint }}
+            - --model-bucket-secret={{ .Values.controller.modelBucketSecret }}
+            - --model-bucket-cidrs={{ join "," .Values.controller.modelBucketCIDRs }}
+            - --model-bucket-port={{ .Values.controller.modelBucketPort }}
+            - --hf-endpoint={{ .Values.controller.hfEndpoint }}
+            - --auto-approve-models={{ .Values.controller.autoApproveModels }}
+            - --service-monitors={{ .Values.controller.serviceMonitors }}
+            - --monitoring-namespace={{ .Values.controller.monitoringNamespace }}
+            - --dns-namespace={{ .Values.controller.dnsNamespace }}
             {{- range .Values.controller.extraArgs }}
             - {{ . | quote }}
             {{- end }}
+          env:
+            - name: VALKEY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.gateway.credentialsSecret }}
+                  key: valkey-url
           volumeMounts:
             - {name: credentials, mountPath: /etc/cozyai/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}

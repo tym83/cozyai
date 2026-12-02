@@ -1,5 +1,12 @@
 name: images
 on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Image to publish from the selected ref
+        type: choice
+        options: [downloader, controller]
+        default: downloader
   push:
     branches: [main]
     tags: ["v*"]
@@ -13,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        name: [controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader]
+        name: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
