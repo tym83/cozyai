@@ -51,7 +51,7 @@ func TestMonitorSelectsOnlyRevision(t *testing.T) {
 
 func TestMonitoringCannotReachServingPort(t *testing.T) {
 	pin := "image@sha256:" + strings.Repeat("a", 64)
-	opts := core.Options{ProviderNamespace: "provider", ServiceMonitors: true, MonitoringNamespace: "monitoring", ModelBucketCIDRs: []string{"192.0.2.1/32"}, ModelBucketPort: 443, Images: core.Images{VLLMCPU: pin, Downloader: pin, BackendProxy: pin}}
+	opts := core.Options{WorkloadTelemetrySecret: "otel", WorkloadTelemetryCIDRs: []string{"192.0.2.2/32"}, ProviderNamespace: "provider", ServiceMonitors: true, MonitoringNamespace: "monitoring", ModelBucketCIDRs: []string{"192.0.2.1/32"}, ModelBucketPort: 443, Images: core.Images{VLLMCPU: pin, Downloader: pin, BackendProxy: pin}}
 	e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "e", Namespace: "provider", UID: "uid"}}
 	d, svc, err := RenderRevision(e, "r", "provider", Artifact{Digest: "sha256:" + strings.Repeat("b", 64), Format: "safetensors"}, nil, core.Compute{}, 1, opts)
 	if err != nil {
@@ -59,6 +59,9 @@ func TestMonitoringCannotReachServingPort(t *testing.T) {
 	}
 	if len(d.Spec.Template.Spec.Containers) != 2 || d.Spec.Template.Spec.Containers[1].Args[0] != "--metrics-proxy" {
 		t.Fatal("missing metrics-only sidecar")
+	}
+	if len(d.Spec.Template.Spec.Containers[1].EnvFrom) != 1 || d.Spec.Template.Spec.Containers[1].EnvFrom[0].SecretRef.Name != "otel" {
+		t.Fatal("metrics proxy missing telemetry Secret")
 	}
 	if svc.Spec.Ports[1].Port != 8085 || svc.Spec.Ports[1].TargetPort.IntVal != 8085 {
 		t.Fatal("metrics Service exposes the engine")

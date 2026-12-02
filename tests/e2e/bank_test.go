@@ -166,10 +166,10 @@ func TestBankControlsAPI(t *testing.T) {
 	auditor, err := client.New(user.Config(), client.Options{Scheme: scheme})
 	must(err)
 	must(c.Create(ctx, &core.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tenant-bank"}}))
-	approved := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
 	change := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "aep.aenix.io/v1alpha1", "kind": "ChangeRequest", "metadata": map[string]any{"name": "promote", "namespace": "tenant-bank"}, "spec": map[string]any{"organization": "bank", "operation": "model-promote", "requester": "developer", "target": map[string]any{"environment": "prod"}, "desired": map[string]any{"digest": digest}}}}
 	must(c.Create(ctx, change))
-	change.Object["status"] = map[string]any{"phase": "Applied", "approvals": []any{map[string]any{"user": "validator", "time": approved.Format(time.RFC3339)}}}
+	approved := time.Now().UTC()
+	change.Object["status"] = map[string]any{"phase": "Applied", "approvals": []any{map[string]any{"user": "validator", "time": approved.Format(time.RFC3339Nano)}}}
 	must(c.Status().Update(ctx, change))
 	version := change.GetResourceVersion()
 	changes, err := enterprise.ChangeEvidenceForPeriod(ctx, auditor, "bank", approved, approved.Add(time.Hour))
