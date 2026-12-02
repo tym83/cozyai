@@ -9,6 +9,7 @@ import (
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -111,6 +112,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if err != nil {
 			return ctrl.Result{}, err
 		}
+		approved, err := r.approvedCodeDigest(ctx, tenant, obj.GetName(), status.Digest)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if approved != "" {
+			job.Spec.Template.Spec.Containers[0].Env = append(job.Spec.Template.Spec.Containers[0].Env, corev1.EnvVar{Name: "APPROVED_CODE_DIGEST", Value: approved})
+		}
 		ConfigureJob(job, r.Options)
 		if err = core.Apply(ctx, cl.Client, job); err != nil {
 			return ctrl.Result{}, err
@@ -123,6 +131,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if job.Status.Failed > 0 {
 		status.Phase = api.ModelFailed
 		reason = "DownloadFailed"
+		digest, err := pendingCodeDigest(ctx, cl.Client, job)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if digest != "" {
+			status.Digest = digest
+			status.Phase = api.ModelRejected
+			reason = "RemoteCodeApprovalRequired"
+			approved, err := r.approvedCodeDigest(ctx, tenant, obj.GetName(), digest)
+			if err != nil {
+				return ctrl.Result{}, err
+			}
+			if approved != "" {
+				if err := core.DeleteIgnoreNotFound(ctx, cl.Client, job); err != nil {
+					return ctrl.Result{}, err
+				}
+			}
+		}
 	}
 	if job.Status.Succeeded > 0 {
 		status.Phase = api.ModelScanning

@@ -30,7 +30,9 @@ def s3_client(endpoint=None, destination=False):
 
 def fetch_s3(source, root):
     parsed = urlparse(source['url'])
-    prefix = parsed.path.lstrip('/').rstrip('/') + '/'
+    prefix = parsed.path.strip('/')
+    if prefix:
+        prefix += '/'
     client = s3_client(source.get('endpoint'))
     count = 0
     for page in client.get_paginator('list_objects_v2').paginate(Bucket=parsed.netloc, Prefix=prefix):
@@ -92,6 +94,13 @@ def acquire():
               '--format', spec.get('format', 'safetensors')]
     # Permission comes from a controller-supplied digest, not model spec alone.
     trust = os.environ.get('APPROVED_CODE_DIGEST') == digest
+    if not trust and any(f['path'].endswith('.py') for f in json.loads(manifest)['files']):
+        # Validate the complete format policy without importing code. Approval
+        # authorizes a second acquisition of these exact bytes, never execution here.
+        artifact(*verify, '--trust-remote-code')
+        Path('/dev/termination-log').write_text(json.dumps({
+            'approvalRequired': True, 'digest': digest}, separators=(',', ':')))
+        raise ValueError('digest-bound remote-code approval required')
     if trust:
         verify.append('--trust-remote-code')
     artifact(*verify)
