@@ -107,6 +107,8 @@ def acquire():
     digest = 'sha256:' + hashlib.sha256(manifest).hexdigest()
     manifest_path = Path('/work/manifest.json')
     manifest_path.write_bytes(manifest)
+    from templates import validate_chat_templates
+    validate_chat_templates(root)
     from modelscan.modelscan import ModelScan
     scan = ModelScan().scan(str(root))
     if scan.get('errors') or scan.get('issues'):

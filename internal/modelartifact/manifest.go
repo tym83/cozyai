@@ -168,7 +168,7 @@ func (m Manifest) ValidatePolicy(format string, trustRemoteCode bool) error {
 				return fmt.Errorf("unexpected ONNX file")
 			}
 			weights++
-		case ".json", ".txt", ".md", ".model", ".tiktoken", ".sig":
+		case ".json", ".txt", ".md", ".model", ".tiktoken", ".sig", ".jinja", ".jinja2":
 		case ".py":
 			if !trustRemoteCode {
 				return fmt.Errorf("unapproved executable code: %s", f.Path)
