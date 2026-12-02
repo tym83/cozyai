@@ -37,6 +37,13 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	// AutoApproveModels applies only to tenant-owned models without executable code.
+	AutoApproveModels bool
+	// ModelBucket is the destination bucket shared by acquisition and serving.
+	ModelBucket         string
+	ModelBucketEndpoint string
+	ModelBucketSecret   string
+	HFEndpoint          string
 	// Resolver never falls back to the management cluster for tenant workloads.
 	Resolver workload.ClusterResolver
 	// Images contains digest-pinned runtime and helper images.

@@ -45,3 +45,14 @@ func RenderJob(name, namespace, tenant, image string, spec api.ModelSpec) (*batc
 		Containers:      []corev1.Container{container}, Volumes: []corev1.Volume{{Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}},
 	}}}}, nil
 }
+
+// ConfigureJob injects destination configuration; credential values remain in Secrets.
+func ConfigureJob(job *batchv1.Job, opts core.Options) {
+	c := &job.Spec.Template.Spec.Containers[0]
+	c.Env = append(c.Env, corev1.EnvVar{Name: "MODEL_BUCKET", Value: opts.ModelBucket}, corev1.EnvVar{Name: "MODEL_BUCKET_ENDPOINT", Value: opts.ModelBucketEndpoint}, corev1.EnvVar{Name: "HF_ENDPOINT", Value: opts.HFEndpoint})
+	if opts.ModelBucketSecret != "" {
+		for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
+			c.Env = append(c.Env, corev1.EnvVar{Name: "MODEL_BUCKET_" + key, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: opts.ModelBucketSecret}, Key: key}}})
+		}
+	}
+}

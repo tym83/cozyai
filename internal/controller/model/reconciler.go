@@ -106,6 +106,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if err != nil {
 			return ctrl.Result{}, err
 		}
+		ConfigureJob(job, r.Options)
 		if err = core.Apply(ctx, cl.Client, job); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -124,5 +125,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	core.SetCondition(&status.Conditions, obj.GetGeneration(), api.ConditionDownloaded, job.Status.Succeeded > 0, reason, fmt.Sprintf("Download job %s/%s", key.Namespace, key.Name))
 	core.SetCondition(&status.Conditions, obj.GetGeneration(), api.ConditionReady, false, reason, "Model is not approved for serving")
+	if job.Status.Succeeded > 0 {
+		if err := r.applyResult(ctx, cl.Client, job, obj, *spec, status, tenant); err != nil {
+			status.Phase = api.ModelFailed
+			core.SetCondition(&status.Conditions, obj.GetGeneration(), api.ConditionReady, false, "InvalidPipelineResult", err.Error())
+		}
+	}
 	return ctrl.Result{RequeueAfter: 15 * time.Second}, r.Status().Patch(ctx, obj, client.MergeFrom(before))
 }

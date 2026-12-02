@@ -9,6 +9,7 @@ import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/approval"
 	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/controller/model"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
@@ -40,6 +41,11 @@ func run() error {
 	flag.StringVar(&opts.Images.Triton, "triton-image", "", "Digest-pinned Triton image")
 	var meterURL string
 	flag.StringVar(&meterURL, "meter-url", "http://cozyai-meter:8090", "Meter admission API")
+	flag.StringVar(&opts.ModelBucket, "model-bucket", "", "Destination model bucket")
+	flag.StringVar(&opts.ModelBucketEndpoint, "model-bucket-endpoint", "", "S3-compatible destination endpoint")
+	flag.StringVar(&opts.ModelBucketSecret, "model-bucket-secret", "cozyai-model-bucket", "Credential Secret in workload namespace")
+	flag.StringVar(&opts.HFEndpoint, "hf-endpoint", "", "Hugging Face mirror endpoint")
+	flag.BoolVar(&opts.AutoApproveModels, "auto-approve-tenant-models", false, "Approve scanned tenant models without remote code")
 	flag.Parse()
 	if showVersion {
 		fmt.Println(version.Version)
@@ -70,6 +76,7 @@ func run() error {
 	setups := []func(ctrl.Manager, core.Options) error{
 		volume.Setup,
 		setupAPIKeys,
+		model.Setup,
 		approval.Setup,
 	}
 	for _, setup := range setups {

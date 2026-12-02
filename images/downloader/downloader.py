@@ -49,10 +49,10 @@ def fetch(source, root):
     if 'huggingFace' in source:
         from huggingface_hub import HfApi, hf_hub_download
         hf = source['huggingFace']
-        api = HfApi(endpoint=os.environ.get('HF_ENDPOINT'), token=os.environ.get('HF_TOKEN'))
+        api = HfApi(endpoint=(os.environ.get('HF_ENDPOINT') or None), token=os.environ.get('HF_TOKEN'))
         for name in api.list_repo_files(hf['repo'], revision=hf['revision']):
             cached = hf_hub_download(hf['repo'], name, revision=hf['revision'],
-                                     endpoint=os.environ.get('HF_ENDPOINT'), token=os.environ.get('HF_TOKEN'))
+                                     endpoint=(os.environ.get('HF_ENDPOINT') or None), token=os.environ.get('HF_TOKEN'))
             shutil.copyfile(cached, safe_path(root, name))
     elif 's3' in source:
         fetch_s3(source['s3'], root)
@@ -99,7 +99,7 @@ def acquire():
                    '--license', spec.get('license', ''))
     bucket = os.environ['MODEL_BUCKET']
     prefix = 'models/sha256/' + digest[7:] + '/'
-    client = s3_client(os.environ.get('MODEL_BUCKET_ENDPOINT'), destination=True)
+    client = s3_client((os.environ.get('MODEL_BUCKET_ENDPOINT') or None), destination=True)
     entries = json.loads(manifest)['files']
     for entry in entries:
         client.upload_file(str(safe_path(root, entry['path'])), bucket, prefix + 'weights/' + entry['path'])
