@@ -365,3 +365,18 @@ func testPublicKey(t *testing.T) string {
 	}
 	return string(ssh.MarshalAuthorizedKey(key))
 }
+
+func TestSSHKeyRotationDoesNotRestartMainContainer(t *testing.T) {
+	h := newHarness(t)
+	h.p.Spec.SSHPublicKeys = []string{testPublicKey(t)}
+	h.update(t)
+	h.step(t)
+	h.step(t)
+	hash := h.pod(t).Annotations[specHash]
+	h.p.Spec.SSHPublicKeys = []string{testPublicKey(t)}
+	h.update(t)
+	h.step(t)
+	if h.a.calls != 1 || h.pod(t).Annotations[specHash] != hash {
+		t.Fatal("key rotation restarted compute instead of changing gateway authorization")
+	}
+}

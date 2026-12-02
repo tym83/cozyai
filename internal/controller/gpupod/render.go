@@ -181,9 +181,8 @@ func Render(p *api.GPUPod, s api.GPUPodSpec, compute core.Compute, claim, namesp
 	objects = append(objects, policy)
 	b, _ := json.Marshal(struct {
 		Spec   corev1.PodSpec
-		Keys   []string
 		Labels map[string]string
-	}{pod.Spec, s.SSHPublicKeys, pod.Labels})
+	}{pod.Spec, pod.Labels})
 	sum := sha256.Sum256(b)
 	pod.Annotations = map[string]string{specHash: hex.EncodeToString(sum[:])}
 	return pod, objects, nil

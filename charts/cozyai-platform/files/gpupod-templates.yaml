@@ -56,7 +56,7 @@
 - id: cuda
   version: "12.8.1"
   displayName: Base CUDA
-  description: CUDA 12.8 base environment with a persistent workspace and optional SSH sidecar.
+  description: CUDA 12.8 base environment with a persistent workspace and shared-gateway SSH access.
   image: docker.io/nvidia/cuda@sha256:001469ea0f3dec85a1ca929aeea3b58ae369d4c11228b10aec1f642bb6ca7a6f
   command: [sleep, infinity]
   volumeMountPath: /workspace

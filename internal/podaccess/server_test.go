@@ -309,3 +309,41 @@ func TestSharedTCPSNI(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSSHRevocationClosesActiveExec(t *testing.T) {
+	s, key, targets, _ := testServer(t)
+	host := signer(t)
+	l := listener(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	s.Executor = execFunc(func(ctx context.Context, _ Target, _ []string, _ bool, _ io.Reader, _ io.Writer, _ io.Writer, _ remotecommand.TerminalSizeQueue) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	go func() { _ = s.ServeSSH(ctx, l, host) }()
+	conn, err := ssh.Dial("tcp", l.Addr().String(), &ssh.ClientConfig{User: "tenant-a/demo", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	session, err := conn.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	done := make(chan error, 1)
+	go func() { done <- session.Run("sleep 60") }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("exec did not start")
+	}
+	targets.revoked.Store(true)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("SSH session survived revoked key/target")
+	}
+}
