@@ -11,15 +11,30 @@ printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai
 "${K[@]}" apply --validate=false -f "$DIR/platform/ingress-egress.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/gateway-egress.yaml"
 "$DIR/platform/secrets.sh"
-python3 - "$DIR/platform/release.yaml" "$REV" <<'PY' | "${K[@]}" apply --validate=false -f -
+apply_release_document() {
+  python3 - "$DIR/platform/release.yaml" "$REV" "$1" <<'PYDOC' | "${K[@]}" apply --validate=false -f -
 import pathlib, sys
-print(pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]))
-PY
+text = pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2])
+print(text.split('\n---\n')[int(sys.argv[3])])
+PYDOC
+}
+# A values update can otherwise start an upgrade using the previous chart.
+apply_release_document 0
+"${K[@]}" -n cozy-ai wait gitrepository/cozyai --for="jsonpath={.status.artifact.revision}=sha1:$REV" --timeout=180s
+CHART_VERSION="$(git -C "$DIR" show "$REV:charts/cozyai-platform/Chart.yaml" | sed -n 's/^version: *//p')"
+CHART_REVISION="$CHART_VERSION+${REV:0:12}"
+if [[ -n "$("${K[@]}" -n cozy-ai get helmchart cozy-ai-cozyai --ignore-not-found -o name)" ]]; then
+  "${K[@]}" -n cozy-ai wait helmchart/cozy-ai-cozyai --for="jsonpath={.status.artifact.revision}=$CHART_REVISION" --timeout=300s
+fi
+apply_release_document 1
+GENERATION="$("${K[@]}" -n cozy-ai get helmrelease cozyai -o jsonpath='{.metadata.generation}')"
+
 "${K[@]}" apply --validate=false -f "$DIR/platform/health.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/billing.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/fixtures.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/customer-workload.yaml"
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
+"${K[@]}" -n cozy-ai wait helmrelease/cozyai --for="jsonpath={.status.observedGeneration}=$GENERATION" --timeout=900s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
 "${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
 for component in serverless meter gateway controller; do
