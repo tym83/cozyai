@@ -147,6 +147,29 @@ func componentState(component string) string {
 	if state, ok := suite.components[component]; ok {
 		return state
 	}
+	if base, feature, ok := strings.Cut(component, "/"); ok {
+		state := componentState(base)
+		if state != "ready" {
+			return state
+		}
+		raw, err := kube("cozy-ai", "get", "deployment", "cozyai-"+base, "-o", "jsonpath={.spec.template.spec.containers[0].image}")
+		image := string(raw)
+		_, revision, tagged := strings.Cut(image, ":sha-")
+		if err != nil || !tagged || len(revision) != 40 {
+			return "deployed source revision unavailable for capability check"
+		}
+		ctx, c := context.WithTimeout(context.Background(), 10*time.Second)
+		defer c()
+		source, err := exec.CommandContext(ctx, "git", "show", revision+":cmd/controller/main.go").Output()
+		if err != nil {
+			return "deployed controller source unavailable locally"
+		}
+		if !strings.Contains(string(source), "/internal/controller/"+feature+"\"") || !strings.Contains(string(source), feature+".Setup") {
+			state = "reconciler absent in deployed revision " + revision[:12]
+		}
+		suite.components[component] = state
+		return state
+	}
 	b, err := kube("cozy-ai", "get", "deployment", "cozyai-"+component, "--ignore-not-found", "-o", "json")
 	state := "deployment absent"
 	if err != nil {
