@@ -273,11 +273,13 @@ func (s *PGJobs) Lease(ctx context.Context, endpointID, workerID string, n int, 
 			return err
 		}
 		rows, err := tx.Query(ctx, `
+WITH q AS MATERIALIZED (
+ SELECT id FROM serverless_jobs
+ WHERE endpoint_id = $1 AND state = 'IN_QUEUE' AND (queue_deadline IS NULL OR queue_deadline > now())
+ ORDER BY low_priority, created_at LIMIT $3 FOR UPDATE SKIP LOCKED)
 UPDATE serverless_jobs j SET state = 'IN_PROGRESS', worker_id = $2, attempts = j.attempts + 1,
-	lease_token = gen_random_uuid(), lease_until = now() + $4 `+usInterval+`, started_at = now(), cancel_requested = false
-FROM (SELECT id FROM serverless_jobs
-	WHERE endpoint_id = $1 AND state = 'IN_QUEUE' AND (queue_deadline IS NULL OR queue_deadline > now())
-	ORDER BY low_priority, created_at LIMIT $3 FOR UPDATE SKIP LOCKED) q
+ lease_token = gen_random_uuid(), lease_until = now() + $4 `+usInterval+`, started_at = now(), cancel_requested = false
+FROM q
 WHERE j.endpoint_id = $1 AND j.id = q.id
 RETURNING `+prefixed("j.", jobColumns), endpointID, workerID, n, us(leaseFor))
 		if err != nil {
@@ -791,11 +793,12 @@ WHERE endpoint_id = $1 AND worker_id = $2`, endpointID, workerID)
 // ClaimWebhooks implements Jobs.
 func (s *PGJobs) ClaimWebhooks(ctx context.Context, limit int, claimFor time.Duration) ([]WebhookDelivery, error) {
 	rows, err := s.pool.Query(ctx, `
+WITH x AS MATERIALIZED (SELECT endpoint_id, id FROM serverless_jobs
+ WHERE webhook_state = 'pending' AND webhook_next_at <= now()
+ ORDER BY webhook_next_at LIMIT $1 FOR UPDATE SKIP LOCKED)
 UPDATE serverless_jobs j SET webhook_attempts = j.webhook_attempts + 1, webhook_claim_token = gen_random_uuid(),
-	webhook_next_at = now() + $2 `+usInterval+`
-FROM (SELECT endpoint_id, id FROM serverless_jobs
-	WHERE webhook_state = 'pending' AND webhook_next_at <= now()
-	ORDER BY webhook_next_at LIMIT $1 FOR UPDATE SKIP LOCKED) x
+ webhook_next_at = now() + $2 `+usInterval+`
+FROM x
 WHERE j.endpoint_id = x.endpoint_id AND j.id = x.id
 RETURNING `+prefixed("j.", jobColumns)+`, j.webhook_attempts, j.webhook_claim_token::text`, limit, us(claimFor))
 	if err != nil {

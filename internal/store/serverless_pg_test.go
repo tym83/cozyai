@@ -45,6 +45,10 @@ func TestServerlessPostgres(t *testing.T) {
 						t.Error(err)
 						return
 					}
+					if len(jobs) > 3 {
+						t.Errorf("batch limit exceeded: got %d, requested 3", len(jobs))
+						return
+					}
 					if len(jobs) == 0 {
 						return
 					}
