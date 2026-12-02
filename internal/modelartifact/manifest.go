@@ -131,14 +131,38 @@ func (m Manifest) ValidatePolicy(format string, trustRemoteCode bool) error {
 		return err
 	}
 	weights := 0
+	classical := format == "onnx" || format == "xgboost" || format == "sklearn"
 	for _, f := range m.Files {
+		if path.Base(f.Path) == "LICENSE" || path.Base(f.Path) == ".gitattributes" {
+			continue
+		}
 		ext := strings.ToLower(path.Ext(f.Path))
+		if format == "xgboost" && path.Base(f.Path) == "xgboost.json" {
+			weights++
+			continue
+		}
+		if format == "sklearn" && path.Base(f.Path) == "checkpoint.tl" {
+			weights++
+			continue
+		}
 		switch ext {
 		case ".safetensors", ".gguf":
+			if format == "gguf" && f.Path != "model.gguf" {
+				return fmt.Errorf("GGUF weights must be named model.gguf")
+			}
 			if ext != "."+format {
 				return fmt.Errorf("weight format mismatch: %s", f.Path)
 			}
 			weights++
+		case ".ubj":
+			if format != "xgboost" {
+				return fmt.Errorf("unexpected XGBoost file")
+			}
+			weights++
+		case ".pbtxt":
+			if !classical || path.Base(f.Path) != "config.pbtxt" {
+				return fmt.Errorf("unexpected Triton configuration")
+			}
 		case ".onnx":
 			if format != "onnx" {
 				return fmt.Errorf("unexpected ONNX file")

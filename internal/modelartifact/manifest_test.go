@@ -94,3 +94,30 @@ func TestDigestIsOrderIndependent(t *testing.T) {
 		t.Fatal("duplicate accepted")
 	}
 }
+
+func TestClassicalSerializationPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		format, file string
+		valid        bool
+	}{
+		{"onnx", "model/1/model.onnx", true},
+		{"xgboost", "model/1/xgboost.json", true},
+		{"xgboost", "model/1/xgboost.ubj", true},
+		{"sklearn", "model/1/checkpoint.tl", true},
+		{"sklearn", "model/1/model.pkl", false},
+		{"xgboost", "model/1/model.pkl", false},
+		{"safetensors", "model/1/model.onnx", false},
+		{"gguf", "model.gguf", true},
+		{"gguf", "arbitrary.gguf", false},
+	} {
+		t.Run(tc.format+tc.file, func(t *testing.T) {
+			m := Manifest{Files: []File{{Path: tc.file, SHA256: strings.Repeat("a", 64)}}}
+			if tc.format == "onnx" || tc.format == "xgboost" || tc.format == "sklearn" {
+				m.Files = append(m.Files, File{Path: "model/config.pbtxt", SHA256: strings.Repeat("b", 64)})
+			}
+			if got := m.ValidatePolicy(tc.format, false) == nil; got != tc.valid {
+				t.Fatalf("accepted=%v", got)
+			}
+		})
+	}
+}

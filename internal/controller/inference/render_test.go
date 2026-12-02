@@ -24,6 +24,9 @@ func TestRevisionRendering(t *testing.T) {
 				e.Spec.GPU = &api.GPURequest{Class: "gpu", Count: 1}
 			}
 			a := Artifact{Digest: "sha256:" + strings.Repeat("b", 64), Format: "safetensors"}
+			if tc.backend == api.BackendTriton {
+				a.Format = "onnx"
+			}
 			d, svc, err := RenderRevision(e, "blue", "tenant-a", a, nil, core.Compute{}, 0, opts)
 			if err != nil {
 				t.Fatal(err)

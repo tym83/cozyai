@@ -92,7 +92,7 @@ access to the HTTP port; this is not path-level isolation.
 Inference Setup is not registered while cross-cluster gateway transport remains
 unresolved. A Service DNS name inside a workload cluster is not a reachable
 management gateway route. Production deployment also requires runtime image pins,
-complete GGUF/Triton repository preparation, and the remaining pipeline policy
+Triton gateway protocol integration, and the remaining pipeline policy
 and provenance work. These gaps must be closed before this PR is ready to merge.
 
 ## Validation
@@ -112,3 +112,19 @@ isolated to its persistence interceptor; Deployment and Service use fake SSA.
 Miniredis tests execute the actual drain Lua script. These tests do not substitute
 for GPU model loading or real cross-cluster networking tests. Docker image builds
 and repository-wide checks run in GitHub Actions.
+
+## Artifact layout
+
+GGUF bundles contain a single `model.gguf` plus local tokenizer configuration;
+vLLM receives that file and the local tokenizer directory. Safetensors bundles
+use the usual Hugging Face directory layout. Unsafe pickle files are rejected,
+including when Python remote code is approved.
+
+For Triton, package a complete model repository with `<name>/config.pbtxt` and
+`<name>/<version>/` weights. ONNX uses `.onnx`; XGBoost uses `xgboost.json` or
+UBJSON; sklearn tree models must be exported to `checkpoint.tl` with Treelite.
+Non-tree sklearn models can be exported to ONNX and declared as `format: onnx`.
+The controller does not run pickle conversion. Configure CPU instances in the
+repository's config when using CPU compute. See the upstream
+[FIL model formats](https://github.com/triton-inference-server/fil_backend/blob/main/docs/model_support.md)
+and [repository configuration](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/fil_backend/docs/model_config.html).

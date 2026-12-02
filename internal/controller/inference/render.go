@@ -66,6 +66,18 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	probe := "/health"
 	switch e.Spec.Backend {
 	case "", api.BackendVLLM:
+		if a.Format != "" && a.Format != "safetensors" && a.Format != "gguf" {
+			return nil, nil, fmt.Errorf("vLLM requires safetensors or GGUF")
+		}
+		if a.Format == "gguf" {
+			args[1] = "/models/base/model.gguf"
+			args = append(args, "--tokenizer", "/models/base")
+		}
+		served := e.Name
+		if e.Spec.Publish != nil {
+			served = e.Spec.Publish.Name
+		}
+		args = append(args, "--served-model-name", served, e.Namespace+"/"+e.Name)
 		if a.TrustRemoteCode {
 			args = append(args, "--trust-remote-code")
 		}
@@ -79,6 +91,9 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 			args = append(args, "--quantization", e.Spec.Engine.Quantization)
 		}
 	case api.BackendTriton:
+		if a.Format != "onnx" && a.Format != "xgboost" && a.Format != "sklearn" {
+			return nil, nil, fmt.Errorf("Triton requires ONNX, XGBoost or exported sklearn weights")
+		}
 		if len(adapters) > 0 {
 			return nil, nil, fmt.Errorf("Triton does not support vLLM LoRA adapters")
 		}
