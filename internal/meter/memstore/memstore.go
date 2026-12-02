@@ -220,7 +220,9 @@ func after(at time.Time, id string, w store.Watermark) bool {
 func (s *Store) ListIntervalsAfter(_ context.Context, w store.Watermark, before time.Time, limit int) ([]store.IntervalRecord, store.Watermark, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.sorted(func(r store.IntervalRecord) bool { return after(r.UpdatedAt, r.IntervalID, w) && r.UpdatedAt.Before(before) },
+	out := s.sorted(func(r store.IntervalRecord) bool {
+		return after(r.UpdatedAt, r.IntervalID, w) && r.UpdatedAt.Before(before)
+	},
 		func(a, b store.IntervalRecord) int {
 			if c := a.UpdatedAt.Compare(b.UpdatedAt); c != 0 {
 				return c
