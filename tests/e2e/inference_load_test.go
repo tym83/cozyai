@@ -124,6 +124,9 @@ func singleActivation(t *testing.T, r *result) {
 		t.Errorf("activation watch closed=%t; activations=%d, want 1", closed, activations)
 	}
 	for _, v := range result.Requests {
+		if v.Seconds > 120 {
+			t.Errorf("activation request took %.3fs, threshold 120s", v.Seconds)
+		}
 		if !(v.Status == 200 && v.Complete || v.Status == 503 && v.RetryAfter) {
 			t.Errorf("activation request status=%d retryAfter=%t complete=%t", v.Status, v.RetryAfter, v.Complete)
 		}
@@ -133,10 +136,11 @@ func singleActivation(t *testing.T, r *result) {
 			if quota {
 				zeroGPUQuota(t)
 			}
-			_, model := inferenceFixture(t, "a3-capacity", func(spec map[string]any) {
+			api, model := inferenceFixture(t, "a3-capacity", func(spec map[string]any) {
 				delete(spec, "cpu")
 				spec["gpu"] = map[string]any{"class": "h100-sim", "count": int64(8)}
 			})
+			endpointState(t, api, model, "Idle", 3*time.Minute)
 			ctx, c := context.WithTimeout(context.Background(), 150*time.Second)
 			defer c()
 			code, body, err := tenantRequest(ctx, "tenant-aicust1", key, "POST", "/v1/chat/completions", map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "hello"}}})
