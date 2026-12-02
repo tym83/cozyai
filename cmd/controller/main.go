@@ -15,13 +15,13 @@ import (
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/controller/model"
 	"github.com/tym83/cozyai/internal/controller/volume"
+	"github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
@@ -98,7 +98,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}})
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: ":8082"}})
 	if err != nil {
 		return err
 	}
@@ -123,11 +123,9 @@ func run() error {
 			return err
 		}
 	}
-	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
+	if err := mgr.Add(&health.Server{Address: ":8081", Component: "controller"}); err != nil {
 		return err
 	}
-	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
-		return err
-	}
+
 	return mgr.Start(ctrl.SetupSignalHandler())
 }
