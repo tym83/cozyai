@@ -20,6 +20,8 @@ import (
 )
 
 const ownerLabel = "ai.aenix.io/gpupod-uid"
+const labelGPUClass = "ai.aenix.io/gpu-class"
+const labelCapacityClass = "ai.aenix.io/capacity-class"
 const specHash = "ai.aenix.io/pod-spec-hash"
 
 // Config controls exposure in the workload cluster. TLSSecret must exist there.
@@ -38,6 +40,14 @@ func selector(p *api.GPUPod) map[string]string {
 }
 func labels(p *api.GPUPod) map[string]string {
 	l := core.Labels(p.Namespace, usage.ProductGPUPod, map[string]string{ownerLabel: string(p.UID), api.LabelGPUPod: p.Name})
+	capacity := p.Spec.CapacityClass
+	if capacity == "" {
+		capacity = api.CapacityOnDemand
+	}
+	l[labelCapacityClass] = string(capacity)
+	if p.Spec.GPU != nil {
+		l[labelGPUClass] = p.Spec.GPU.Class
+	}
 	if p.Status.Template != nil {
 		l[api.LabelTemplateID] = p.Status.Template.ID
 		l[api.LabelTemplateVersion] = strings.ReplaceAll(p.Status.Template.Version, "+", "_")
@@ -172,9 +182,10 @@ func Render(p *api.GPUPod, s api.GPUPodSpec, compute core.Compute, claim, namesp
 	}
 	objects = append(objects, policy)
 	b, _ := json.Marshal(struct {
-		Spec corev1.PodSpec
-		Keys []string
-	}{pod.Spec, s.SSHPublicKeys})
+		Spec   corev1.PodSpec
+		Keys   []string
+		Labels map[string]string
+	}{pod.Spec, s.SSHPublicKeys, pod.Labels})
 	sum := sha256.Sum256(b)
 	pod.Annotations = map[string]string{specHash: hex.EncodeToString(sum[:])}
 	return pod, objects, nil

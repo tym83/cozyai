@@ -187,7 +187,7 @@ func TestExposureAndPruning(t *testing.T) {
 	if err := h.remote.Get(ctx, client.ObjectKey{Namespace: h.p.Namespace, Name: Name(h.p) + "-2222"}, &svc); err != nil {
 		t.Fatal(err)
 	}
-	if svc.Spec.Type != corev1.ServiceTypeLoadBalancer {
+	if svc.Spec.Type != corev1.ServiceTypeLoadBalancer || h.a.request.CPUMillis != 2050 {
 		t.Fatal(svc.Spec)
 	}
 	svc.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: "2001:db8::1"}}
@@ -304,7 +304,7 @@ func TestGPUAndTemplatePinning(t *testing.T) {
 	h.step(t)
 	p := h.pod(t)
 	gpu := p.Spec.Containers[0].Resources.Limits["nvidia.com/gpu"]
-	if gpu.Value() != 2 || p.Labels[api.LabelTemplateVersion] != "1.0.0" || len(p.Spec.SchedulingGates) != 1 || h.a.request.GPUCount != 2 {
+	if gpu.Value() != 2 || p.Labels[api.LabelTemplateVersion] != "1.0.0" || len(p.Spec.SchedulingGates) != 1 || h.a.request.GPUCount != 2 || p.Labels[labelGPUClass] != "test" || p.Labels[labelCapacityClass] != "interruptible" {
 		t.Fatal(p.Spec, h.a.request)
 	}
 	template.Labels = map[string]string{api.LabelDeprecated: "true"}
@@ -330,5 +330,21 @@ func TestGPUAndTemplatePinning(t *testing.T) {
 	h.step(t)
 	if h.pod(t).Spec.Containers[0].Image != pinnedImage || h.p.Status.Template.Version != "1.0.0" {
 		t.Fatal("template changed on restart")
+	}
+}
+
+func TestMeteringLabelDrift(t *testing.T) {
+	h := newHarness(t)
+	h.step(t)
+	h.step(t)
+	p := h.pod(t)
+	p.Labels[labelCapacityClass] = "interruptible"
+	if err := h.remote.Update(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	h.step(t)
+	h.step(t)
+	if h.pod(t).Labels[labelCapacityClass] != "on-demand" {
+		t.Fatal("metering label drift not repaired")
 	}
 }

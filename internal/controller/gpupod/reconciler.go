@@ -204,7 +204,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil && !apierrors.IsNotFound(err) {
 		return ctrl.Result{}, err
 	}
-	if exists && (current.DeletionTimestamp != nil || current.Annotations[specHash] != pod.Annotations[specHash] || imageDrift(&current, pod)) {
+	if exists && (current.DeletionTimestamp != nil || current.Annotations[specHash] != pod.Annotations[specHash] || podDrift(&current, pod)) {
 		if current.DeletionTimestamp == nil {
 			if err := core.DeleteIgnoreNotFound(ctx, cl.Client, &current); err != nil {
 				return ctrl.Result{}, err
@@ -226,10 +226,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if s.GPU != nil {
 			ar.GPUClass = s.GPU.Class
 		}
-		cpu := compute.Resources.Requests[corev1.ResourceCPU]
-		mem := compute.Resources.Requests[corev1.ResourceMemory]
-		ar.CPUMillis = cpu.MilliValue()
-		ar.MemoryBytes = mem.Value()
+		for _, container := range pod.Spec.Containers {
+			cpu := container.Resources.Requests[corev1.ResourceCPU]
+			mem := container.Resources.Requests[corev1.ResourceMemory]
+			ar.CPUMillis += cpu.MilliValue()
+			ar.MemoryBytes += mem.Value()
+		}
 		admission, err := r.Admitter.Admit(ctx, ar)
 		if err != nil {
 			return ctrl.Result{}, err
@@ -331,9 +333,14 @@ func podState(p *corev1.Pod) (api.GPUPodPhase, string, string) {
 	return api.GPUPodStarting, "Starting", "waiting for pod readiness"
 }
 
-// Images are one of the few Pod spec fields mutable outside the controller.
+// Images and metering labels are mutable outside the controller.
 // Replace a drifted pod through the same metering-safe path as a spec update.
-func imageDrift(current, desired *corev1.Pod) bool {
+func podDrift(current, desired *corev1.Pod) bool {
+	for key, value := range desired.Labels {
+		if current.Labels[key] != value {
+			return true
+		}
+	}
 	if len(current.Spec.Containers) != len(desired.Spec.Containers) {
 		return true
 	}
