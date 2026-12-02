@@ -108,7 +108,7 @@ rules:
     verbs: ["get", "list", "watch"]
   # Usage suspension is an annotation on the suspended objects (DESIGN §3.6).
   - apiGroups: ["ai.aenix.io"]
-    resources: ["inferenceendpoints", "serverlessendpoints", "gpupods", "sandboxpools"]
+    resources: ["inferenceendpoints", "serverlessendpoints", "gpupods", "sandboxpools", "aitrainingjobs"]
     verbs: ["patch"]
   - apiGroups: ["ai.aenix.io"]
     resources: ["usagepolicies/status"]

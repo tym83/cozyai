@@ -1,0 +1,6 @@
+FROM python:3.13-slim
+RUN pip install --no-cache-dir boto3==1.42.0
+COPY images/training/checkpoints.py /opt/cozyai/checkpoints.py
+COPY images/training/smoke.py /opt/cozyai/train.py
+USER 1000:1000
+ENTRYPOINT ["python", "/opt/cozyai/train.py"]

@@ -1,0 +1,23 @@
+# Select per GPU node pool using the GPU Operator's devicePlugin.config mechanism.
+# Do not use a time-slicing node for mutually untrusted tenants.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-gpu-modes
+  namespace: gpu-operator
+data:
+  mig: |-
+    version: v1
+    flags:
+      migStrategy: mixed
+  time-slicing: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        renameByDefault: true
+        failRequestsGreaterThanOne: true
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 4

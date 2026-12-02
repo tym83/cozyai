@@ -42,7 +42,7 @@ func (k *Kubernetes) Rates(ctx context.Context) (*rating.Book, error) {
 // Specs, including GitOps-owned specs, are never edited. The controller owns
 // product-specific draining/deletion and reports Suspended=True on completion.
 func (k *Kubernetes) Workloads(ctx context.Context, tenant string, state api.UsageState) (bool, error) {
-	lists := []client.ObjectList{&api.GPUPodList{}, &api.ServerlessEndpointList{}, &api.InferenceEndpointList{}, &api.SandboxPoolList{}}
+	lists := []client.ObjectList{&api.GPUPodList{}, &api.ServerlessEndpointList{}, &api.InferenceEndpointList{}, &api.SandboxPoolList{}, &api.AITrainingJobList{}}
 	complete := true
 	for _, list := range lists {
 		if err := k.Client.List(ctx, list, client.InNamespace(tenant)); err != nil {
@@ -88,6 +88,8 @@ func (k *Kubernetes) Workloads(ctx context.Context, tenant string, state api.Usa
 				case *api.ServerlessEndpoint:
 					conditions = v.Status.Conditions
 				case *api.InferenceEndpoint:
+					conditions = v.Status.Conditions
+				case *api.AITrainingJob:
 					conditions = v.Status.Conditions
 				case *api.SandboxPool:
 					conditions = v.Status.Conditions

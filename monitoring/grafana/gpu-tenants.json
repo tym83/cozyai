@@ -1,0 +1,183 @@
+{
+  "uid": "cozyai-gpu-tenants",
+  "title": "CozyAI tenant GPU utilization and idle",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "cozyai",
+    "K14"
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "tenant",
+        "label": "Tenant",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "query": "label_values(kube_pod_labels, label_ai_aenix_io_tenant)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "GPU utilization (dedicated / MIG only)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (DCGM_FI_DEV_GPU_UTIL{namespace!=\"\",pod!=\"\"} * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
+          "legendFormat": "{{label_ai_aenix_io_tenant}} {{label_ai_aenix_io_gpu_class}} {{Hostname}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Idle GPU fraction over 15 minutes (dedicated / MIG only)",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * avg by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) ((avg_over_time(DCGM_FI_DEV_GPU_UTIL{namespace!=\"\",pod!=\"\"}[15m]) < bool 5) * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
+          "legendFormat": "{{label_ai_aenix_io_tenant}} {{label_ai_aenix_io_gpu_class}} {{Hostname}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Allocated GPU / MIG / time-slicing units",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_container_resource_limits{resource=~\"nvidia_com_(gpu|gpu_shared|mig_.*)\"} * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
+          "legendFormat": "{{label_ai_aenix_io_tenant}} {{label_ai_aenix_io_gpu_class}} {{Hostname}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Time-slicing physical device utilization (node aggregate; not tenant billing)",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg by (Hostname,UUID) (DCGM_FI_DEV_GPU_UTIL{pod=\"\"})",
+          "legendFormat": "{{label_ai_aenix_io_tenant}} {{label_ai_aenix_io_gpu_class}} {{Hostname}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    }
+  ]
+}

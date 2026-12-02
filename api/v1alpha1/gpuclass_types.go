@@ -19,7 +19,8 @@ limitations under the License.
 // a temporary shim: once the upstream API merges and ships in the supported
 // Cozystack versions, the chart stops installing this CRD (values
 // gpuClassShim.enabled=false) and the controller reads cozystack.io GPUClass.
-// Keep the schema identical to upstream; do not add fields here.
+// Bank workload extension: mig and time-slicing are container-only offers.
+// Their additional fields must be preserved when migrating to the upstream API.
 
 package v1alpha1
 
@@ -30,12 +31,14 @@ import (
 )
 
 // GPUMode is how a class's GPUs reach a VM.
-// +kubebuilder:validation:Enum=passthrough;vgpu
+// +kubebuilder:validation:Enum=passthrough;vgpu;mig;time-slicing
 type GPUMode string
 
 const (
 	GPUModePassthrough GPUMode = "passthrough"
 	GPUModeVGPU        GPUMode = "vgpu"
+	GPUModeMIG         GPUMode = "mig"
+	GPUModeTimeSlicing GPUMode = "time-slicing"
 )
 
 // GPUClass condition types.
@@ -137,10 +140,21 @@ type GPUClassLicense struct {
 // GPUClassSpec defines one GPU offer of the hoster's catalog. What makes
 // the offer never changes, so a class name stands for one offer for its
 // lifetime.
-// +kubebuilder:validation:XValidation:rule="self.mode == 'vgpu' ? has(self.profile) : !has(self.profile)",message="profile is required for mode vgpu and not allowed for mode passthrough"
+// +kubebuilder:validation:XValidation:rule="self.mode in ['vgpu', 'mig'] ? has(self.profile) : !has(self.profile)",message="profile is required for vgpu or mig and forbidden otherwise"
 // +kubebuilder:validation:XValidation:rule="!has(self.license) || self.mode == 'vgpu'",message="license is allowed only for mode vgpu"
 // +kubebuilder:validation:XValidation:rule="has(self.memory) == has(oldSelf.memory) && (!has(self.memory) || quantity(string(self.memory)).compareTo(quantity(string(oldSelf.memory))) == 0)",message="memory is immutable; create a new GPUClass instead"
+// +kubebuilder:validation:XValidation:rule="(self.mode == 'time-slicing') == has(self.sharingReplicas)",message="sharingReplicas is required only for time-slicing"
+// +kubebuilder:validation:XValidation:rule="self.mode != 'time-slicing' || self.source.devicePlugin.resourceName == 'nvidia.com/gpu.shared'",message="time-slicing requires renamed shared resources"
+// +kubebuilder:validation:XValidation:rule="self.mode != 'mig' || self.source.devicePlugin.resourceName == 'nvidia.com/mig-' + self.profile",message="MIG resource must match profile"
 type GPUClassSpec struct {
+	// SharingReplicas must equal the NVIDIA device-plugin sharing configuration.
+	// This is a scheduling share, not a memory or compute isolation guarantee.
+	// +optional
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=64
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="sharingReplicas is immutable"
+	SharingReplicas *int32 `json:"sharingReplicas,omitempty"`
+
 	// DisplayName is the human-readable name of the offer.
 	// +optional
 	// +kubebuilder:validation:MaxLength=256

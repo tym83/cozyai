@@ -59,6 +59,9 @@ func ResolveCompute(ctx context.Context, mgmt client.Reader, gpu *api.GPURequest
 		if gc.Spec.Source.DevicePlugin == nil {
 			return Compute{}, fmt.Errorf("GPUClass %q has no device plugin source", gpu.Class)
 		}
+		if gc.Spec.Mode == api.GPUModeTimeSlicing && gpu.Count > 1 {
+			return Compute{}, fmt.Errorf("time-slicing permits only one share per pod; multiple shares do not guarantee more compute")
+		}
 		n := gpu.Count
 		if n == 0 {
 			n = 1

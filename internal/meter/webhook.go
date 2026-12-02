@@ -32,6 +32,7 @@ func (h Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Spec struct {
+			Task          api.TrainingTask    `json:"task"`
 			GPU           *api.GPURequest     `json:"gpu"`
 			CPU           *api.CPURequest     `json:"cpu"`
 			Resources     api.CPURequest      `json:"resources"`
@@ -65,6 +66,11 @@ func (h Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		input.CapacityClass = usage.CapacityOnDemand
 	}
 	switch req.Kind.Kind {
+	case "AITrainingJob":
+		input.Product = usage.ProductGPUPod
+		input.CapacityClass = usage.CapacityInterruptible
+		input.GPUClass = body.Spec.Task.GPU.Class
+		input.GPUCount = max(1, body.Spec.Task.GPU.Count) * body.Spec.Task.Nodes
 	case "GPUPod":
 		input.Product = usage.ProductGPUPod
 	case "ServerlessEndpoint":

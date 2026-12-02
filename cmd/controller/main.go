@@ -17,6 +17,7 @@ import (
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/controller/model"
 	"github.com/tym83/cozyai/internal/controller/sandbox"
+	"github.com/tym83/cozyai/internal/controller/training"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/gitops"
 	"github.com/tym83/cozyai/internal/version"
@@ -132,6 +133,7 @@ func run() error {
 	// Each component adds its Setup here; keep this registration point shared.
 	setups := []func(ctrl.Manager, core.Options) error{
 		volume.Setup,
+		training.Setup,
 		setupAPIKeys,
 		model.Setup,
 		inference.Setup,

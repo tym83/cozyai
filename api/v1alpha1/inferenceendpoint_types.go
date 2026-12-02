@@ -5,10 +5,11 @@ import (
 )
 
 // InferenceBackend is the serving runtime of an endpoint.
-// +kubebuilder:validation:Enum=vllm;triton;dynamo;kserve
+// +kubebuilder:validation:Enum=vllm;triton;dynamo;kserve;nim
 type InferenceBackend string
 
 const (
+	BackendNIM    InferenceBackend = "nim"
 	BackendVLLM   InferenceBackend = "vllm"
 	BackendTriton InferenceBackend = "triton"
 	BackendDynamo InferenceBackend = "dynamo"
@@ -108,7 +109,12 @@ type Publish struct {
 // InferenceEndpointSpec is owned by Flux through the application chart.
 // +kubebuilder:validation:XValidation:rule="has(self.gpu) != has(self.cpu)",message="exactly one of gpu or cpu must be set"
 // +kubebuilder:validation:XValidation:rule="self.revisions.map(r, r.weight).sum() == 100",message="revision weights must sum to 100"
+// +kubebuilder:validation:XValidation:rule="(self.backend == 'nim') == has(self.nim)",message="nim configuration is required only for backend nim"
+// +kubebuilder:validation:XValidation:rule="self.backend != 'nim' || (has(self.gpu) && (!has(self.loraAdapters) || size(self.loraAdapters) == 0))",message="NIM requires GPU and does not accept vLLM adapters"
 type InferenceEndpointSpec struct {
+	// +optional
+	NIM *NIMOptions `json:"nim,omitempty"`
+
 	// +kubebuilder:default=vllm
 	Backend InferenceBackend `json:"backend,omitempty"`
 	// +kubebuilder:validation:MinItems=1
@@ -257,4 +263,20 @@ type InferenceEndpointList struct {
 
 func init() {
 	SchemeBuilder.Register(&InferenceEndpoint{}, &InferenceEndpointList{})
+}
+
+// NIMOptions selects a licensed NVIDIA runtime. Credentials must exist in the
+// workload namespace; the controller never copies tenant credentials across clusters.
+type NIMOptions struct {
+	// Image must be an approved mirror or NGC image pinned by digest.
+	// +kubebuilder:validation:Pattern=`^[^@\s]+@sha256:[0-9a-f]{64}$`
+	Image string `json:"image"`
+	// Profile pins the runtime profile; automatic profile selection is forbidden.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	Profile      string       `json:"profile"`
+	NGCSecretRef SecretKeyRef `json:"ngcSecretRef"`
+	// ImagePullSecret names a kubernetes.io/dockerconfigjson Secret in the workload namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ImagePullSecret string `json:"imagePullSecret"`
 }

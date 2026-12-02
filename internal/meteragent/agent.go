@@ -230,8 +230,11 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 		iv.CapacityClass = usage.CapacityReserve
 	}
 	for _, c := range p.Spec.Containers {
-		gpu := c.Resources.Limits[core.ResourceName("nvidia.com/gpu")]
-		iv.GPUCount += int32(gpu.Value())
+		for name, quantity := range c.Resources.Limits {
+			if name == "nvidia.com/gpu" || name == "nvidia.com/gpu.shared" || strings.HasPrefix(string(name), "nvidia.com/mig-") {
+				iv.GPUCount += int32(quantity.Value())
+			}
+		}
 		iv.CPUMillis += c.Resources.Requests.Cpu().MilliValue()
 		iv.MemoryBytes += c.Resources.Requests.Memory().Value()
 	}
