@@ -21,9 +21,9 @@ PY
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
 "${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
-for component in serverless meter gateway; do
+for component in serverless meter gateway controller; do
   "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$REV" --timeout=300s
   "${K[@]}" -n cozy-ai rollout status "deployment/cozyai-$component" --timeout=180s
 done
-python3 "$DIR/platform/smoke.py"
+python3 "$DIR/platform/smoke.py" --components serverless meter gateway controller
 printf '\nDeployed revision %s; public component health passed\n' "$REV"
