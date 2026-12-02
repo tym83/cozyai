@@ -17,5 +17,6 @@ fi
 # The shared controller must receive the mirrored, digest-pinned runner.
 rendered=$(helm template agents "$chart" -n cozy-ai -f "$values" \
   --set images.redteam.repository=registry.bank/cozyai-redteam \
+  --set images.redteam.tag=bank-test \
   --set images.redteam.digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
-[[ "$rendered" == *'--redteam-image=registry.bank/cozyai-redteam@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* ]]
+[[ "$rendered" == *'--redteam-image=registry.bank/cozyai-redteam:bank-test@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* ]]
