@@ -37,3 +37,19 @@ func TestGatewayKeyGrantsReadOnlyAndTenantScoped(t *testing.T) {
 		t.Fatal("insecure URL accepted")
 	}
 }
+
+func TestGatewayKeyGrantsNeverFollowsRedirects(t *testing.T) {
+	called := false
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(200) }))
+	defer target.Close()
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer source.Close()
+	if _, err := GatewayKeyGrants(t.Context(), source.Client(), source.URL, "sensitive-token", "tenant-bank"); err == nil {
+		t.Fatal("redirect accepted")
+	}
+	if called {
+		t.Fatal("bearer token forwarded to redirect target")
+	}
+}

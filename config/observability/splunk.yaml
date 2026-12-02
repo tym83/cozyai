@@ -3,12 +3,16 @@ exporters:
   signalfx:
     access_token: ${env:SPLUNK_ACCESS_TOKEN}
     realm: ${env:SPLUNK_REALM}
+    retry_on_failure:
+      max_elapsed_time: 0s
     sending_queue:
       storage: file_storage
   otlp_http/splunk:
     traces_endpoint: https://ingest.${env:SPLUNK_REALM}.observability.splunkcloud.com/v2/trace/otlp
     headers:
       X-SF-Token: ${env:SPLUNK_ACCESS_TOKEN}
+    retry_on_failure:
+      max_elapsed_time: 0s
     sending_queue:
       storage: file_storage
   splunk_hec:
@@ -17,6 +21,8 @@ exporters:
     index: ${env:SPLUNK_INDEX}
     source: cozyai
     sourcetype: _json
+    retry_on_failure:
+      max_elapsed_time: 0s
     sending_queue:
       storage: file_storage
 service:

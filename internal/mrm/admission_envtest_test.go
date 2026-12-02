@@ -116,8 +116,7 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("risk admission did not become effective")
 		}
-		// Use a new name; do not delete through the test writer's restricted RBAC.
-		s.Labels = map[string]string{"probe": "waiting"}
+		// Cleanup uses the administrator, not the writer's restricted RBAC.
 		if err == nil {
 			if err := admin.Delete(t.Context(), probe); err != nil {
 				t.Fatal(err)
