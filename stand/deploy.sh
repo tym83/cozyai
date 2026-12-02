@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Resolve a published Git ref to the exact image revision used by images.yml.
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REF="${1:?Usage: stand/deploy.sh <git-ref>}"
+REV="$(git -C "$DIR" rev-parse --verify "$REF^{commit}")"
+[[ "$REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
+K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
+# Namespace creation is the only direct cluster-scoped bootstrap operation.
+printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply -f -
+"$DIR/platform/secrets.sh"
+python3 - "$DIR/platform/release.yaml" "$REV" <<'PY' | "${K[@]}" apply -f -
+import pathlib, sys
+print(pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]))
+PY
+"${K[@]}" apply -f "$DIR/platform/health.yaml"
+"${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
+"${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
+"${K[@]}" -n cozy-ai rollout status deployment/cozyai-serverless --timeout=180s
+curl --fail --silent --show-error --max-time 30 --retry 12 --retry-delay 5 https://ai.workshop.aenix.io/healthz/serverless
+printf '\nDeployed revision %s; serverless public health passed\n' "$REV"

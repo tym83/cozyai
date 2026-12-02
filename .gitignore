@@ -3,3 +3,5 @@
 *.kubeconfig
 .DS_Store
 __pycache__/
+/tests/e2e/out/
+/stand/.state/
