@@ -131,7 +131,11 @@ func specialRoleProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, erro
 		key, _ := v["key"].(string)
 		return key != "", nil
 	case "usage/billing":
-		code, _, err := tenantRequest(ctx, cell.Target, cfg.BearerToken, "GET", "/v1/billing/balances/"+cell.Target, nil)
+		token := cfg.BearerToken
+		if cell.Role == "provider-admin" {
+			token = billingToken(t)
+		}
+		code, _, err := tenantRequest(ctx, cell.Target, token, "GET", "/v1/billing/balances/"+cell.Target, nil)
 		if err != nil {
 			return false, err
 		}
