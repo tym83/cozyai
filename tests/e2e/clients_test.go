@@ -42,7 +42,7 @@ func realIdentity(t *testing.T, ns, role string) *rest.Config {
 		return admin
 	}
 	switch ns {
-	case "tenant-aicust1", "tenant-aicust2":
+	case "tenant-aicust1", "tenant-aicust2", "tenant-aiprov":
 	default:
 		t.Fatal("identity namespace outside allowlist")
 	}

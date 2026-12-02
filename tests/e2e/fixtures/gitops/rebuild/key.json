@@ -1,0 +1,23 @@
+{
+  "apiVersion": "ai.aenix.io/v1alpha1",
+  "kind": "APIKey",
+  "metadata": {
+    "name": "e2e-g6-consumer",
+    "namespace": "tenant-aicust1",
+    "annotations": {
+      "ai.aenix.io/managed-by": "gitops"
+    }
+  },
+  "spec": {
+    "owner": {
+      "kind": "service",
+      "name": "e2e"
+    },
+    "secretTarget": {
+      "cluster": "workload",
+      "namespace": "cozyai-e2e-rebuild",
+      "name": "consumer-key",
+      "key": "OPENAI_API_KEY"
+    }
+  }
+}
