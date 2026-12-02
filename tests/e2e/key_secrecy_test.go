@@ -98,5 +98,7 @@ func keySecrecy(t *testing.T, r *result) {
 	check(t, raw)
 	prefix, _, _ := unstructured.NestedString(obj.Object, "status", "prefix")
 	r.Measured["publicPrefixLength"] = len(prefix)
+	r.Status = "partial"
+	r.Reason = "Cozystack application and rendered portal paths are not yet available; API/CR/Secret coverage only"
 }
 func init() { drivers["S1"] = keySecrecy }
