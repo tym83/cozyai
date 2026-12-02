@@ -69,6 +69,7 @@ spec:
             - {name: http, containerPort: 8080}
             - {name: health, containerPort: 8081}
           env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
             - name: POD_NAME
               valueFrom:
                 fieldRef: {fieldPath: metadata.name}
@@ -104,6 +105,7 @@ spec:
             {{- if .Values.guardrails.enabled }}
             - {name: guardrails-tls, mountPath: /etc/gateway/guardrails-tls, readOnly: true}
             {{- end }}
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: config, mountPath: /etc/gateway/config, readOnly: true}
             - {name: credentials, mountPath: /etc/gateway/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/gateway/pepper, readOnly: true}
@@ -123,6 +125,7 @@ spec:
         - name: guardrails-tls
           secret: {secretName: {{ .Values.guardrails.gatewayTLSSecret }}, defaultMode: 288}
         {{- end }}
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: config
           configMap: {name: cozyai-{{ $instance }}}
         - name: credentials
@@ -198,12 +201,12 @@ metadata:
   name: cozyai-{{ $instance }}
   annotations: {{ .Values.gateway.ingress.annotations | toJson }}
 spec:
-  ingressClassName: {{ .Values.gateway.ingress.className }}
+  ingressClassName: {{ include "cozyai.ingressClass" (dict "root" . "class" .Values.gateway.ingress.className) | quote }}
   tls:
-    - hosts: [{{ printf "ai.%s" .Values.gateway.ingress.domain | quote }}]
+    - hosts: [{{ (.Values.gateway.ingress.host | default (printf "ai.%s" .Values.gateway.ingress.domain)) | quote }}]
       secretName: {{ .Values.gateway.ingress.tlsSecret }}
   rules:
-    - host: {{ printf "ai.%s" .Values.gateway.ingress.domain | quote }}
+    - host: {{ (.Values.gateway.ingress.host | default (printf "ai.%s" .Values.gateway.ingress.domain)) | quote }}
       http:
         paths:
           - path: /v1

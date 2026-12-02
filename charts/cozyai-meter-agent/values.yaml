@@ -22,3 +22,12 @@ resources:
 telemetry:
   enabled: false
   secretName: cozyai-telemetry
+
+# Shared corporate network policy. The bundle must include all required roots.
+hardening:
+  caBundleConfigMap: ""
+  httpProxy: ""
+  httpsProxy: ""
+  noProxy: "localhost,127.0.0.1,.svc,.cluster.local"
+  privateOnly: false
+  internalIngressClass: ""

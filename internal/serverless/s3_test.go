@@ -29,7 +29,7 @@ func TestS3RoundTrip(t *testing.T) {
 		}
 	}))
 	defer ts.Close()
-	s := &S3{Endpoint: ts.URL, Bucket: "bucket", Region: "us-east-1", AccessKey: "test", SecretKey: "secret", Client: ts.Client()}
+	s := &S3{Endpoint: ts.URL, Bucket: "bucket", Region: "us-east-1", AccessKey: "test", SecretKey: "test-secret-at-least-32-bytes-long", Client: ts.Client()}
 	if e := s.Put(t.Context(), "endpoint/object", []byte(`{"test":1}`)); e != nil {
 		t.Fatal(e)
 	}

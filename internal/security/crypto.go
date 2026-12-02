@@ -1,0 +1,56 @@
+// Package security defines the process cryptographic policy.
+package security
+
+import (
+	"crypto/fips140"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"os"
+)
+
+// RequiredModule is set by the FIPS image build. Runtime environment variables
+// cannot disable the startup check in a FIPS binary.
+var RequiredModule string
+
+// TLSConfig restricts TLS 1.2 to forward-secret AES-GCM suites. In FIPS builds,
+// the Go module also restricts TLS 1.3 algorithms and key exchange groups.
+func TLSConfig() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: []uint16{
+		tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	}, CurvePreferences: []tls.CurveID{tls.CurveP256, tls.CurveP384}}
+}
+
+// Check runs before opening listeners. The module itself performs integrity and
+// algorithm self-tests; this additionally checks the required build identity and
+// the HMAC-SHA256 path used for platform credentials (RFC 4231 test case 1).
+func Check() error {
+	if RequiredModule != "" && (!fips140.Enabled() || fips140.Version() != RequiredModule) {
+		return fmt.Errorf("required FIPS module %s is not active (enabled=%v, version=%s)", RequiredModule, fips140.Enabled(), fips140.Version())
+	}
+	key := make([]byte, 20)
+	for i := range key {
+		key[i] = 0x0b
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte("Hi There"))
+	if hex.EncodeToString(mac.Sum(nil)) != "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7" {
+		return fmt.Errorf("HMAC-SHA256 self-check failed")
+	}
+	return nil
+}
+
+// Startup is called once, before clients or goroutines are created.
+func Startup() {
+	if err := Check(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = TLSConfig()
+	http.DefaultTransport = transport
+}

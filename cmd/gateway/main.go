@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("gateway")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

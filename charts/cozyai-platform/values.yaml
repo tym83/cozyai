@@ -151,6 +151,7 @@ gateway:
     bodyLimits: {}
   ingress:
     enabled: true
+    host: ""
     domain: workshop.aenix.io
     className: tenant-root
     annotations:
@@ -378,3 +379,12 @@ modelRisk:
   writerGroups: [cozyai-model-risk]
   # Explicitly approved GitOps service accounts, if used by the risk function.
   writerUsers: []
+
+# Shared corporate network policy. The bundle must include all required roots.
+hardening:
+  caBundleConfigMap: ""
+  httpProxy: ""
+  httpsProxy: ""
+  noProxy: "localhost,127.0.0.1,.svc,.cluster.local"
+  privateOnly: false
+  internalIngressClass: ""

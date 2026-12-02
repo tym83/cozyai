@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -30,6 +31,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("serverless")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

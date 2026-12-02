@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"github.com/tym83/cozyai/internal/security"
 	"os"
 	"strconv"
 	"strings"
@@ -42,6 +43,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

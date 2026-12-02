@@ -5,7 +5,9 @@ RUN go mod download
 COPY . .
 ARG COZYAI_VERSION=dev
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-X github.com/tym83/cozyai/internal/version.Version=${COZYAI_VERSION}" -trimpath -o /gateway ./cmd/gateway
+ARG GOFIPS140=off
+ARG FIPS_MODULE=
+RUN GOFIPS140=$GOFIPS140 CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-X github.com/tym83/cozyai/internal/security.RequiredModule=${FIPS_MODULE} -X github.com/tym83/cozyai/internal/version.Version=${COZYAI_VERSION}" -trimpath -o /gateway ./cmd/gateway
 FROM gcr.io/distroless/static:nonroot
 COPY --from=build /gateway /gateway
 USER 65532:65532

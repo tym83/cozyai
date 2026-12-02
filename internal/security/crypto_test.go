@@ -1,0 +1,72 @@
+package security
+
+import (
+	"crypto/fips140"
+	"crypto/tls"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestCheck(t *testing.T) {
+	if err := Check(); err != nil {
+		t.Fatal(err)
+	}
+	old := RequiredModule
+	defer func() { RequiredModule = old }()
+	RequiredModule = "invalid-module"
+	if Check() == nil {
+		t.Fatal("accepted wrong module")
+	}
+	if fips140.Enabled() {
+		RequiredModule = fips140.Version()
+		if err := Check(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func TestTLSPolicy(t *testing.T) {
+	c := TLSConfig()
+	if c.MinVersion != tls.VersionTLS12 || len(c.CipherSuites) != 4 {
+		t.Fatal(c)
+	}
+	for _, s := range c.CipherSuites {
+		if !strings.Contains(tls.CipherSuiteName(s), "GCM") {
+			t.Fatal(s)
+		}
+	}
+}
+
+// Deny cryptographic primitives outside the reviewed platform allow-list. This
+// complements execution under GODEBUG=fips140=only, which catches dependencies.
+func TestApprovedAlgorithms(t *testing.T) {
+	approved := map[string]bool{"crypto/hmac": true, "crypto/sha256": true, "crypto/sha512": true, "crypto/rand": true, "crypto/tls": true, "crypto/x509": true, "crypto/fips140": true, "crypto/subtle": true, "crypto": true, "crypto/rsa": true, "crypto/ecdsa": true, "crypto/elliptic": true, "crypto/aes": true, "crypto/cipher": true}
+	for _, root := range []string{"../../internal", "../../cmd"} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, i := range f.Imports {
+				v, _ := strconv.Unquote(i.Path.Value)
+				if (strings.HasPrefix(v, "crypto/") && !approved[v]) || strings.HasPrefix(v, "golang.org/x/crypto/") {
+					t.Errorf("unreviewed crypto import %s in %s", v, path)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -2,9 +2,11 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +33,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("meter")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)
@@ -88,7 +91,12 @@ func run() error {
 	}
 	options := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: *probe, Metrics: metrics.Options{BindAddress: *metricsAddr}}
 	if *webhookCert != "" {
-		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert})
+		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert, TLSOpts: []func(*tls.Config){func(c *tls.Config) {
+			policy := security.TLSConfig()
+			c.MinVersion = policy.MinVersion
+			c.CipherSuites = policy.CipherSuites
+			c.CurvePreferences = policy.CurvePreferences
+		}}})
 	}
 	mgr, err := ctrl.NewManager(cfg, options)
 	if err != nil {

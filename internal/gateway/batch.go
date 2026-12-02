@@ -451,7 +451,7 @@ func (b *BatchAPI) recordResults(ctx context.Context, v store.Batch, output, fai
 				return fmt.Errorf("invalid batch result custom_id")
 			}
 			seen[result.ID] = true
-			r := store.BatchResult{BatchID: v.ID, Line: line, CustomID: result.ID, StatusCode: 500, Error: result.Error, RequestID: uuid.NewSHA1(uuid.NameSpaceOID, []byte(v.ID+"/"+result.ID)).String()}
+			r := store.BatchResult{BatchID: v.ID, Line: line, CustomID: result.ID, StatusCode: 500, Error: result.Error, RequestID: uuid.NewHash(sha256.New(), uuid.NameSpaceOID, []byte(v.ID+"/"+result.ID), 8).String()}
 			if result.Response != nil {
 				r.StatusCode = result.Response.Status
 				r.Body = result.Response.Body

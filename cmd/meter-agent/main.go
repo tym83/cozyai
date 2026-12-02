@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"os"
 	"time"
@@ -28,6 +29,7 @@ type leaderRun struct{ run func(context.Context) error }
 func (l leaderRun) NeedLeaderElection() bool        { return true }
 func (l leaderRun) Start(ctx context.Context) error { return l.run(ctx) }
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("meter-agent")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

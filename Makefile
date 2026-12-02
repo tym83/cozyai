@@ -35,3 +35,12 @@ charts-lint:
 binaries-start:
 	@mkdir -p bin && go build -o bin/ ./cmd/...
 	@for b in $(BINARIES); do out=$$(bin/$$b -h 2>&1 || true); if echo "$$out" | grep -q '^panic: '; then echo "$$b: $$out"; exit 1; fi; done
+
+# RUN_DIR contains run.json and the artifacts produced by tests/e2e.
+.PHONY: evidence hardening-test
+EVIDENCE_OUTPUT ?= evidence.tar.gz
+evidence:
+	python3 tools/evidence.py --run-dir "$(RUN_DIR)" --output "$(EVIDENCE_OUTPUT)" $(if $(COSIGN_KEY),--key "$(COSIGN_KEY)")
+hardening-test:
+	go test ./internal/security ./internal/posture
+	python3 -m unittest discover -s tools -p 'test_*.py'

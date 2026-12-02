@@ -5,8 +5,8 @@ on:
       component:
         description: Image to publish from the selected ref
         type: choice
-        options: [downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, sandbox-api, gateway, serverless, meter, meter-agent, runtime-audit]
-        default: downloader
+        options: [all, downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, sandbox-api, gateway, serverless, meter, meter-agent, runtime-audit]
+        default: all
   push:
     branches: [main]
     tags: ["v*"]
@@ -17,11 +17,18 @@ permissions:
   id-token: write
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.component != 'runtime-audit'
+    if: inputs.component != 'runtime-audit'
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        name: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        variant: [standard, fips]
+        exclude:
+          - {name: evaluation, variant: fips}
+          - {name: redteam, variant: fips}
+          - {name: training-smoke, variant: fips}
+          - {name: training, variant: fips}
+          - {name: guardrails-worker, variant: fips}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -36,7 +43,9 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
-          flavor: latest=false
+          flavor: |
+            latest=false
+            suffix=${{ matrix.variant == 'fips' && '-fips' || '' }}
           tags: |
             type=sha,format=long,enable=${{ github.ref_type != 'tag' }}
             type=semver,pattern={{version}},enable=${{ github.ref_type == 'tag' }}
@@ -54,7 +63,12 @@ jobs:
         with:
           context: .
           file: Dockerfile.${{ matrix.name }}
-          build-args: COZYAI_VERSION=${{ steps.version.outputs.value }}
+          build-args: |
+            COZYAI_VERSION=${{ steps.version.outputs.value }}
+            GOFIPS140=${{ matrix.variant == 'fips' && 'v1.0.0' || 'off' }}
+            FIPS_MODULE=${{ matrix.variant == 'fips' && 'v1.0.0' || '' }}
+          provenance: mode=max
+          sbom: true
           push: true
           platforms: ${{ matrix.name == 'training' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -65,6 +79,92 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE,,}@${DIGEST}"
+
+      - name: Record immutable image subject
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          NAME: ${{ matrix.name }}-${{ matrix.variant }}
+        run: |
+          mkdir -p subjects
+          jq -n --arg image "${IMAGE,,}" --arg digest "$DIGEST" --arg name "$NAME" '{image:$image,digest:$digest,name:$name}' > "subjects/$NAME.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: subject-${{ matrix.name }}-${{ matrix.variant }}
+          path: subjects/*.json
+          if-no-files-found: error
+  subjects:
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.collect.outputs.matrix }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: subject-*
+          path: subjects
+          merge-multiple: true
+      - id: collect
+        run: echo "matrix=$(jq -cs '{include:.}' subjects/*.json)" >> "$GITHUB_OUTPUT"
+  provenance:
+    needs: subjects
+    strategy:
+      matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      packages: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
+    with:
+      image: ${{ matrix.image }}
+      digest: ${{ matrix.digest }}
+      registry-username: ${{ github.actor }}
+    secrets:
+      registry-password: ${{ secrets.GITHUB_TOKEN }}
+  release-materials:
+    needs: [subjects, provenance]
+    strategy:
+      matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anchore/sbom-action/download-syft@v0
+      - uses: sigstore/cosign-installer@v3
+      - name: SBOM in both bank intake formats
+        env:
+          IMAGE: ${{ matrix.image }}@${{ matrix.digest }}
+        run: |
+          mkdir -p materials
+          for arch in amd64 arm64; do
+            syft scan "registry:$IMAGE" --platform "linux/$arch" -o "cyclonedx-json=materials/$arch.cdx.json" -o "spdx-json=materials/$arch.spdx.json"
+          done
+      - uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: ${{ matrix.image }}@${{ matrix.digest }}
+          format: json
+          output: materials/scan.json
+          exit-code: '0'
+      - name: Conservative VEX and signed attestations
+        env:
+          IMAGE: ${{ matrix.image }}@${{ matrix.digest }}
+        run: |
+          python3 tools/release_vex.py materials/scan.json "$IMAGE" > materials/vex.json
+          cosign attest --yes --type openvex --predicate materials/vex.json "$IMAGE"
+          for arch in amd64 arm64; do
+            cosign attest --yes --type cyclonedx --predicate "materials/$arch.cdx.json" "$IMAGE"
+            cosign attest --yes --type spdxjson --predicate "materials/$arch.spdx.json" "$IMAGE"
+          done
+          cosign download attestation "$IMAGE" > materials/attestations.jsonl
+          printf '%s\n' "$IMAGE" > materials/image.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: materials-${{ matrix.name }}
+          path: materials/
+          if-no-files-found: error
+      - name: Reject unresolved critical findings
+        run: jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length == 0' materials/scan.json
+
   runtime-audit:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'runtime-audit'
     runs-on: ubuntu-latest
