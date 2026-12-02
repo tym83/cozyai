@@ -22,6 +22,11 @@ def vex(report, image, timestamp):
                                 "products": [{"@id": image}],
                                 "status": "under_investigation",
                                 "status_notes": "Scanner observation; no non-exploitability assertion has been approved."}
+    if not statements:
+        # OpenVEX requires at least one real vulnerability statement.
+        return {"schema": "cozyai.vex-disposition/v1", "status": "no_findings",
+                "image": image, "timestamp": timestamp,
+                "note": "No scanner findings; no VEX statement is applicable. This is not an immunity assertion."}
     return {"@context": "https://openvex.dev/ns/v0.2.0",
             "@id": "https://github.com/tym83/cozyai/vex/" + hashlib.sha256((image + timestamp).encode()).hexdigest(),
             "author": "https://github.com/tym83/cozyai", "timestamp": timestamp,

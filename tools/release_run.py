@@ -23,13 +23,21 @@ def generate(root, commit, run_id):
             if cdx.get("bomFormat") != "CycloneDX" or not cdx.get("components") or not spdx.get("spdxVersion", "").startswith("SPDX-") or not spdx.get("packages"):
                 raise ValueError("invalid SBOM format")
             vex = json.loads((folder / f"{arch}.vex.json").read_text())
-            if vex.get("@context") != "https://openvex.dev/ns/v0.2.0":
-                raise ValueError("invalid VEX format")
             scan = json.loads((folder / f"{arch}.scan.json").read_text())
             if scan.get("SchemaVersion") != 2 or not scan.get("Results"):
                 raise ValueError("missing scan coverage")
             if any(v["Severity"] == "CRITICAL" for r in scan.get("Results", []) for v in r.get("Vulnerabilities", [])):
                 raise ValueError("critical vulnerability remains unresolved")
+            findings = {v["VulnerabilityID"] for r in scan["Results"] for v in r.get("Vulnerabilities", [])}
+            if findings:
+                statements = vex.get("statements", [])
+                if (vex.get("@context") != "https://openvex.dev/ns/v0.2.0"
+                        or {v.get("vulnerability", {}).get("name") for v in statements} != findings
+                        or any(v.get("status") != "under_investigation" for v in statements)):
+                    raise ValueError("invalid or incomplete VEX findings")
+            elif (vex.get("schema") != "cozyai.vex-disposition/v1" or vex.get("status") != "no_findings"
+                  or vex.get("image") != subject["image"] + "@" + subject["digest"]):
+                raise ValueError("missing clean-scan VEX disposition")
         for name in ("signature-verification.json", "provenance-verification.json", "attestations.jsonl"):
             if not (folder / name).read_text().strip():
                 raise ValueError("missing cryptographic verification result")

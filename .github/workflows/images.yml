@@ -182,7 +182,11 @@ jobs:
           trivy image --platform linux/arm64 --format json --output materials/arm64.scan.json "$IMAGE"
           for arch in amd64 arm64; do
             python3 tools/release_vex.py "materials/$arch.scan.json" "$IMAGE" > "materials/$arch.vex.json"
-            cosign attest --yes --type openvex --predicate "materials/$arch.vex.json" "$IMAGE"
+            vex_type=openvex
+            if jq -e '.schema == "cozyai.vex-disposition/v1"' "materials/$arch.vex.json" >/dev/null; then
+              vex_type=custom
+            fi
+            cosign attest --yes --type "$vex_type" --predicate "materials/$arch.vex.json" "$IMAGE"
             cosign attest --yes --type cyclonedx --predicate "materials/$arch.cdx.json" "$IMAGE"
             cosign attest --yes --type spdxjson --predicate "materials/$arch.spdx.json" "$IMAGE"
           done

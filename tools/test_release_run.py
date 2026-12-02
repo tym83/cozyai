@@ -43,7 +43,7 @@ class CompleteRunTests(unittest.TestCase):
                 for arch in ("amd64", "arm64"):
                     self.write(folder + arch + ".cdx.json", {"bomFormat": "CycloneDX", "components": [{}]})
                     self.write(folder + arch + ".spdx.json", {"spdxVersion": "SPDX-2.3", "packages": [{}]})
-                    self.write(folder + arch + ".vex.json", {"@context": "https://openvex.dev/ns/v0.2.0", "statements": []})
+                    self.write(folder + arch + ".vex.json", {"schema": "cozyai.vex-disposition/v1", "status": "no_findings", "image": image + "@" + digest})
                     self.write(folder + arch + ".scan.json", {"SchemaVersion": 2, "Results": [{"Vulnerabilities": []}]})
                 self.write(folder + "signature-verification.json", {})
                 self.write(folder + "attestations.jsonl", {})
@@ -84,4 +84,10 @@ class CompleteRunTests(unittest.TestCase):
         self.write("materials/materials-controller-fips/amd64.scan.json",
                    {"SchemaVersion": 2, "Results": [{"Vulnerabilities": [{"Severity": "CRITICAL"}]}]})
         with self.assertRaisesRegex(ValueError, "critical"):
+            generate(self.root, self.commit, "test-run")
+
+    def test_clean_disposition_cannot_hide_findings(self):
+        self.write("materials/materials-controller-fips/amd64.scan.json",
+                   {"SchemaVersion": 2, "Results": [{"Vulnerabilities": [{"Severity": "HIGH", "VulnerabilityID": "CVE-test"}]}]})
+        with self.assertRaisesRegex(ValueError, "VEX"):
             generate(self.root, self.commit, "test-run")

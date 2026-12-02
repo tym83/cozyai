@@ -10,8 +10,12 @@ See the [generator security boundary](https://github.com/slsa-framework/slsa-git
 
 Each image produces CycloneDX and SPDX JSON, vulnerability scan results and
 OpenVEX. Scanner findings are `under_investigation`; automation never declares
-them `not_affected`. An empty VEX means no statements, not a blanket immunity
-claim. Critical findings block release. The SBOM is also the component/license
+them `not_affected`. When a scan has no findings, its `.vex.json` records an
+explicit `cozyai.vex-disposition/v1` `no_findings` disposition, signed as a custom
+attestation. It is not an OpenVEX document or a blanket immunity claim:
+[OpenVEX requires a nonempty statement list](https://github.com/openvex/spec/blob/main/openvex_json_schema.json).
+The release validator rejects missing findings or a clean disposition paired
+with a nonempty scan. Critical findings block release. The SBOM is also the component/license
 inventory for third-party risk review; license acceptability requires the bank's
 policy. Export models, manifests, chart values, usage data and object-storage
 content in the bank's documented exit procedure; image evidence alone is not an
