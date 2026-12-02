@@ -112,6 +112,9 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 			return nil, price, err
 		}
 		for _, event := range events {
+			if event.StatusCode >= 400 {
+				continue
+			}
 			cost, err := book.TokenCost(series, event)
 			if err != nil {
 				return nil, price, err

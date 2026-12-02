@@ -33,7 +33,9 @@ func TestGatewayMeterPricingParity(t *testing.T) {
 			t.Fatal(err)
 		}
 		amount := store.Decimal("1")
-		p := Policy{Client: cl, History: history{u}}
+		failed := u
+		failed.StatusCode = 500
+		p := Policy{Client: cl, History: history{u, failed}}
 		ls, price, err := p.For(context.Background(), store.APIKey{ID: "key", Tenant: "tenant", Budget: &amount}, "m")
 		if err != nil {
 			t.Fatal(err)

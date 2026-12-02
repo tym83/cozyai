@@ -130,7 +130,7 @@ type UsageHistory interface {
 }
 
 func (s *PGUsageEvents) ListByKey(ctx context.Context, key string, since time.Time) ([]usage.TokenUsage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT model,input_tokens,output_tokens,cached_input_tokens,batch,started_at,finished_at FROM usage_events WHERE key_id=$1 AND finished_at >= $2 ORDER BY finished_at,request_id`, key, since)
+	rows, err := s.pool.Query(ctx, `SELECT model,input_tokens,output_tokens,cached_input_tokens,batch,started_at,finished_at,status_code FROM usage_events WHERE key_id=$1 AND finished_at >= $2 ORDER BY finished_at,request_id`, key, since)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (s *PGUsageEvents) ListByKey(ctx context.Context, key string, since time.Ti
 	out := []usage.TokenUsage{}
 	for rows.Next() {
 		var e usage.TokenUsage
-		if err = rows.Scan(&e.Model, &e.InputTokens, &e.OutputTokens, &e.CachedInputTokens, &e.Batch, &e.StartedAt, &e.FinishedAt); err != nil {
+		if err = rows.Scan(&e.Model, &e.InputTokens, &e.OutputTokens, &e.CachedInputTokens, &e.Batch, &e.StartedAt, &e.FinishedAt, &e.StatusCode); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
