@@ -61,10 +61,10 @@ The platform database contains runtime state only: usage, intervals, the job que
 
 | Table | Writer | Readers | Notes |
 |---|---|---|---|
-| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
+| `api_keys` | gateway admin API (`source='api'`); controller APIKey reconciler (`source='gitops'`, `k8s_ref` set) | gateway, serverless API | HMAC-SHA-256 only. Every change notifies channel `cozyai_api_keys` with the key id. The admin API refuses to modify `gitops` rows (409). |
 | `usage_events` | gateway | meter | Batch insert from the gateway journal, `ON CONFLICT (request_id) DO NOTHING`. |
 | `usage_intervals` | meter (ingest from agents) | meter | Upsert by `id`; ignore lower `sequence`; never reopen a closed interval; writers set `updated_at = now()` on every change. |
-| `serverless_jobs`, `serverless_job_stream` | serverless API | serverless API | `cozyai_ensure_job_partition(endpoint_id)` before the first job of an endpoint. |
+| `serverless_jobs`, `serverless_job_stream`, `serverless_workers`, `serverless_endpoints` | serverless API | serverless API | `cozyai_ensure_job_partition(endpoint_id)` before the first job of an endpoint. |
 | `balances`, `balance_updates` | meter | meter | `credit_limit` is a projection of `UsagePolicy.spec.creditLimit`. Ledger keys: caller-supplied for top-ups; `charge/<interval id>/<period end RFC 3339>` and `charge/tokens/<request id>` for charges. |
 | `export_watermarks` | meter exporters | meter | Forward only. |
 
@@ -103,9 +103,9 @@ Ports in every binary: `:8080` public API (behind ingress), `:8090` internal API
 ### 6.2 Serverless
 
 - Client API on `:8080` under `/v2/{endpointID}/...`, RunPod-compatible. `endpointID` is `ServerlessEndpoint.status.endpointID` (assigned once by the controller: 14 characters `[a-z0-9]`, globally unique).
-- Worker protocol: the controller injects into each worker pod `RUNPOD_ENDPOINT_ID`, `RUNPOD_POD_ID` (the pod name, used as worker id), `RUNPOD_AI_API_KEY` (a per-endpoint worker token, from a Secret in the workload cluster; the serverless API stores only its HMAC), `RUNPOD_WEBHOOK_GET_JOB`, `RUNPOD_WEBHOOK_POST_OUTPUT`, `RUNPOD_WEBHOOK_POST_STREAM`, `RUNPOD_WEBHOOK_PING` pointing at the serverless API. The worker endpoints are reachable from workload clusters.
-- Internal, for the scaler: `GET :8090/internal/v1/endpoints/{endpointID}/queue` → `{"inQueue":12,"inProgress":3,"busyWorkers":["pod-a","pod-b","pod-c"],"oldestQueuedAt":"..."}`. The scaler deletes only worker pods not listed in `busyWorkers`.
-- Internal, for the controller: `PUT :8090/internal/v1/endpoints/{endpointID}` with `{"tenant":"...","maxAttempts":3,"executionTimeout":"10m","ttl":"30m","suspended":false}` registers or updates an endpoint and creates its partition; `DELETE` removes it after the queue is purged. Suspended endpoints refuse `/run` with 402 or 409 as in 6.1.
+- Worker protocol: the controller injects into each worker pod `RUNPOD_ENDPOINT_ID`, `RUNPOD_POD_ID` (the pod name, used as worker id), `RUNPOD_AI_API_KEY` (a per-endpoint worker token, from a Secret in the workload cluster; the serverless API stores only its HMAC), `RUNPOD_WEBHOOK_GET_JOB`, `RUNPOD_WEBHOOK_POST_OUTPUT`, `RUNPOD_WEBHOOK_POST_STREAM`, `RUNPOD_WEBHOOK_PING` pointing at the serverless API. The worker endpoints use public HTTPS at `https://ai.<domain>/v2/{endpointID}/...`, authenticated by the per-endpoint worker token; no cross-cluster pod-network route is assumed. See [runpod-compat.md](runpod-compat.md) for the exact SDK URL templates.
+- Internal, for the scaler: `GET :8090/internal/v1/endpoints/{endpointID}/queue` → `{"inQueue":12,"inProgress":3,"busyWorkers":["pod-a","pod-b","pod-c"],"oldestQueuedAt":"..."}`. The response also includes `scalingQueue`, `workers` and `stopWorkers`. Before idle deletion the scaler calls `POST .../{endpointID}/workers/{workerID}/drain`; 409 means busy, 200 fences future job takes. It deletes specific idle pods only after successful drain. `stopWorkers` requests cancellation/timeout or refresh deletion. Sizing lives in `internal/controller/serverless` and is called by the leader-elected controller.
+- Internal, for the controller: `PUT :8090/internal/v1/endpoints/{endpointID}` with `{"tenant":"...","maxAttempts":3,"executionTimeout":"10m","ttl":"30m","suspended":false}` registers or updates an endpoint and creates its partition; `DELETE` removes it after the queue is purged. Registration additionally requires `workerToken` (at least 32 random bytes), and accepts `queueLimit` and `suspendReason` (`user` or `usage`). Only the controller ServiceAccount may register projections; public clients cannot mutate configuration. Suspended endpoints refuse `/run` and `/retry` with 402 or 409 as in 6.1.
 
 ### 6.3 Meter
 
@@ -124,7 +124,7 @@ Public `:8080/v1/sandboxes`, authenticated with an API key; each created sandbox
 2. The controller watches activation Leases. It moves the endpoint to `Activating`, sets replicas to `max(1, minReplicas)` (or refuses with `Failed/NoCapacity` or `Failed/QuotaExceeded`, which the gateway maps per 6.1), and deletes the Lease once the endpoint is `Ready` or `Failed`.
 3. Waiting requests sit in a bounded per-endpoint queue in each gateway replica (default 120 s); the gateway learns readiness by watching `InferenceEndpoint.status`.
 4. Scale to zero: the scaler reads `last` and `inflight` from Valkey (section 8). When `now - last > idleTimeout` and in-flight is 0, it sets `draining`, waits until in-flight stays 0 for one probe interval, sets replicas to 0 and moves the endpoint to `Idle`. A request arriving while draining triggers activation, which cancels the scale-down.
-5. Serverless workers: `desired = clamp(ceil((inQueue + inProgress) / jobsPerWorker), minWorkers, maxWorkers)`; workers idle longer than `idleTimeout` and not busy are deleted by name.
+5. Serverless workers: `desired = clamp(ceil((scalingQueue + inProgress) / jobsPerWorker), minWorkers, maxWorkers)`; workers idle longer than `idleTimeout` and not busy are deleted by name.
 
 ## 8. Valkey key layout
 

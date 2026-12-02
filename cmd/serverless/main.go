@@ -1,15 +1,123 @@
-// Command serverless runs the RunPod-compatible serverless job API.
-// See docs/contracts.md for its responsibilities and interfaces.
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
-	"github.com/tym83/cozyai/internal/stub"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/tym83/cozyai/internal/serverless"
+	"github.com/tym83/cozyai/internal/store"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
 )
 
 func main() {
-	fs := flag.NewFlagSet("serverless", flag.ContinueOnError)
-	os.Exit(stub.Main("serverless", fs, os.Args[1:]))
+	if e := run(); e != nil {
+		slog.Error("serverless stopped", "error", e)
+		os.Exit(1)
+	}
+}
+func run() error {
+	var listen, internal, health, namespace, kubeconfig string
+	flag.StringVar(&listen, "listen", ":8080", "Public API address")
+	flag.StringVar(&internal, "internal-listen", ":8090", "Controller API address")
+	flag.StringVar(&health, "health-listen", ":8081", "Health and metrics address")
+	flag.StringVar(&namespace, "namespace", "cozy-ai", "Controller ServiceAccount namespace")
+	flag.StringVar(&kubeconfig, "kubeconfig", "", "Management kubeconfig (default in-cluster)")
+	flag.Parse()
+	secret := []byte(os.Getenv("COZYAI_HMAC_SECRET"))
+	workerSecret := []byte(os.Getenv("COZYAI_WORKER_HMAC_SECRET"))
+	webhookSecret := []byte(os.Getenv("COZYAI_WEBHOOK_SECRET"))
+	if len(secret) < 32 || len(workerSecret) < 32 || len(webhookSecret) < 32 {
+		return fmt.Errorf("HMAC, worker and webhook secrets must each be at least 32 bytes")
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	pool, e := pgxpool.New(ctx, os.Getenv("COZYAI_PG_DSN"))
+	if e != nil {
+		return e
+	}
+	defer pool.Close()
+	if _, e = store.Migrate(ctx, pool, 0); e != nil {
+		if !errors.Is(e, store.ErrDatabaseAhead) {
+			return e
+		}
+		slog.Warn("database schema ahead", "error", e)
+	}
+	keyID := os.Getenv("COZYAI_HMAC_KEY_ID")
+	if keyID == "" {
+		keyID = "v1"
+	}
+	s := serverless.New(store.NewPGJobs(pool), serverless.PGAuthenticator{Pool: pool, Secrets: map[string][]byte{keyID: secret}})
+	s.WorkerSecret = workerSecret
+	s.WebhookSecret = webhookSecret
+	cfg, e := rest.InClusterConfig()
+	if kubeconfig != "" {
+		cfg, e = clientcmd.BuildConfigFromFlags("", kubeconfig)
+	}
+	if e != nil {
+		return fmt.Errorf("management cluster config: %w", e)
+	}
+	cfg.ContentType = "application/json"
+	cfg.AcceptContentTypes = "application/json"
+	kube, e := kubernetes.NewForConfig(cfg)
+	if e != nil {
+		return e
+	}
+	s.InternalAuth = serverless.ControllerAuth(kube, namespace)
+	if endpoint := os.Getenv("COZYAI_S3_ENDPOINT"); endpoint != "" {
+		b := &serverless.S3{Endpoint: endpoint, Bucket: os.Getenv("COZYAI_S3_BUCKET"), Region: os.Getenv("COZYAI_S3_REGION"), AccessKey: os.Getenv("AWS_ACCESS_KEY_ID"), SecretKey: os.Getenv("AWS_SECRET_ACCESS_KEY"), SessionToken: os.Getenv("AWS_SESSION_TOKEN")}
+		if b.Bucket == "" || b.Region == "" || b.AccessKey == "" || b.SecretKey == "" {
+			return fmt.Errorf("S3 bucket, region and credentials are required")
+		}
+		s.Blobs = b
+	}
+	hm := http.NewServeMux()
+	hm.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	hm.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		c, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if e := pool.Ping(c); e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(200)
+	})
+	hm.Handle("GET /metrics", promhttp.Handler())
+	servers := []*http.Server{{Addr: listen, Handler: s.Public()}, {Addr: internal, Handler: s.Internal()}, {Addr: health, Handler: hm}}
+	errs := make(chan error, len(servers))
+	for _, srv := range servers {
+		srv.ReadHeaderTimeout = 5 * time.Second
+		srv.ReadTimeout = 30 * time.Second
+		srv.WriteTimeout = 10 * time.Minute
+		srv.IdleTimeout = time.Minute
+		go func() { errs <- srv.ListenAndServe() }()
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); s.Maintain(ctx) }()
+	select {
+	case <-ctx.Done():
+	case e = <-errs:
+		cancel()
+	}
+	stop, c := context.WithTimeout(context.Background(), 15*time.Second)
+	defer c()
+	for _, srv := range servers {
+		_ = srv.Shutdown(stop)
+	}
+	<-done
+	if errors.Is(e, http.ErrServerClosed) {
+		return nil
+	}
+	return e
 }

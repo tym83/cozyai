@@ -1,0 +1,144 @@
+package serverless
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tym83/cozyai/internal/store"
+)
+
+type fakeJobs struct {
+	store.Jobs
+	ep        store.ServerlessEndpoint
+	job       store.Job
+	webhook   []store.WebhookDelivery
+	delivered bool
+	retry     time.Duration
+}
+
+func (f *fakeJobs) GetEndpoint(context.Context, string) (store.ServerlessEndpoint, error) {
+	return f.ep, nil
+}
+func (f *fakeJobs) Enqueue(_ context.Context, j store.Job, _ int) error    { f.job = j; return nil }
+func (f *fakeJobs) Get(context.Context, string, string) (store.Job, error) { return f.job, nil }
+func (f *fakeJobs) ClaimWebhooks(context.Context, int, time.Duration) ([]store.WebhookDelivery, error) {
+	return f.webhook, nil
+}
+func (f *fakeJobs) FinishWebhook(_ context.Context, _, _, _ string, b bool, d time.Duration) error {
+	f.delivered = b
+	f.retry = d
+	return nil
+}
+func testServer() *Server {
+	q := &fakeJobs{ep: store.ServerlessEndpoint{ID: "echoendpoint01", Tenant: "one", MaxAttempts: 3, ExecutionTimeout: time.Minute, ResultTTL: time.Hour}}
+	return New(q, AuthFunc(func(context.Context, string, netip.Addr) (store.APIKey, error) {
+		return store.APIKey{Tenant: "one"}, nil
+	}))
+}
+func TestClientAuthSuspensionAndInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, tenant, body string
+		susp               store.SuspendReason
+		status             int
+	}{
+		{"accepted", "one", `{"input":{"a":1}}`, store.NotSuspended, 200},
+		{"isolation", "two", `{"input":1}`, store.NotSuspended, 404},
+		{"user suspend", "one", `{"input":1}`, store.SuspendedByUser, 409},
+		{"usage suspend", "one", `{"input":1}`, store.SuspendedByUsage, 402},
+		{"missing input", "one", `{}`, store.NotSuspended, 400},
+		{"bad policy", "one", `{"input":1,"policy":{"executionTimeout":-1}}`, store.NotSuspended, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testServer()
+			q := s.Jobs.(*fakeJobs)
+			q.ep.Tenant = tc.tenant
+			q.ep.Suspended = tc.susp
+			w := httptest.NewRecorder()
+			s.Public().ServeHTTP(w, httptest.NewRequest("POST", "/v2/echoendpoint01/run", strings.NewReader(tc.body)))
+			if w.Code != tc.status {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+func TestLargePayloadRoundtrip(t *testing.T) {
+	s := testServer()
+	s.Blobs = &MemoryBlobs{}
+	body := `{"input":"` + strings.Repeat("x", store.InlineLimit) + `"}`
+	w := httptest.NewRecorder()
+	s.Public().ServeHTTP(w, httptest.NewRequest("POST", "/v2/echoendpoint01/run", strings.NewReader(body)))
+	if w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	j := s.Jobs.(*fakeJobs).job
+	if len(j.Input) != 0 || j.InputRef == "" {
+		t.Fatal("payload not offloaded")
+	}
+	b, e := s.load(t.Context(), j.Input, j.InputRef)
+	if e != nil || len(b) != store.InlineLimit+2 {
+		t.Fatalf("load: %d %v", len(b), e)
+	}
+}
+func TestWorkerAndInternalFailClosed(t *testing.T) {
+	s := testServer()
+	for _, x := range []struct {
+		handler http.Handler
+		url     string
+		code    int
+	}{{s.Public(), "/v2/echoendpoint01/job-take/worker", 401}, {s.Internal(), "/internal/v1/endpoints/echoendpoint01/queue", 403}} {
+		w := httptest.NewRecorder()
+		x.handler.ServeHTTP(w, httptest.NewRequest("GET", x.url, nil))
+		if w.Code != x.code {
+			t.Fatalf("%d", w.Code)
+		}
+	}
+}
+func TestWebhookSignatureAndRetry(t *testing.T) {
+	s := testServer()
+	s.WebhookSecret = []byte(strings.Repeat("s", 32))
+	q := s.Jobs.(*fakeJobs)
+	calls := 0
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		b, _ := io.ReadAll(r.Body)
+		var v map[string]any
+		if json.Unmarshal(b, &v) != nil || v["id"] != "job" {
+			t.Error(string(b))
+		}
+		want := "sha256=" + hex.EncodeToString(Digest(Digest(s.WebhookSecret, "one"), r.Header.Get("X-CozyAI-Timestamp")+"."+string(b)))
+		if r.Header.Get("X-CozyAI-Signature") != want || r.Header.Get("X-CozyAI-Timestamp") == "" {
+			t.Error("missing signature")
+		}
+		if calls == 1 {
+			w.WriteHeader(500)
+		}
+	}))
+	defer receiver.Close()
+	s.WebhookClient = receiver.Client()
+	q.webhook = []store.WebhookDelivery{{Job: store.Job{ID: "job", Tenant: "one", State: store.JobCompleted, WebhookURL: receiver.URL}, Attempts: 1}}
+	if e := s.DeliverWebhooks(t.Context()); e != nil || q.delivered || q.retry != 10*time.Second {
+		t.Fatalf("retry %v %v %v", e, q.delivered, q.retry)
+	}
+	q.webhook[0].Attempts = 2
+	if e := s.DeliverWebhooks(t.Context()); e != nil || !q.delivered {
+		t.Fatalf("delivery: %v", e)
+	}
+}
+func TestWebhookAddressRestrictions(t *testing.T) {
+	for _, a := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "fc00::1", "100.100.100.200"} {
+		if publicIP(netip.MustParseAddr(a)) {
+			t.Error(a)
+		}
+	}
+	if !publicIP(netip.MustParseAddr("8.8.8.8")) {
+		t.Fatal("public blocked")
+	}
+}
