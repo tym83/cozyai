@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -52,5 +53,14 @@ func Startup() {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = TLSConfig()
+	if bundleFile := os.Getenv("SSL_CERT_FILE"); bundleFile != "" {
+		bundle, err := os.ReadFile(bundleFile)
+		roots := x509.NewCertPool()
+		if err != nil || !roots.AppendCertsFromPEM(bundle) {
+			fmt.Fprintln(os.Stderr, "configured corporate CA bundle is unreadable or invalid")
+			os.Exit(1)
+		}
+		transport.TLSClientConfig.RootCAs = roots
+	}
 	http.DefaultTransport = transport
 }

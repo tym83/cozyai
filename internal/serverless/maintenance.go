@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 )
@@ -54,7 +55,42 @@ func NewWebhookClient() *http.Client {
 		}
 		return nil, last
 	}
-	return &http.Client{Transport: tr, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var transport http.RoundTripper = tr
+	// A configured corporate proxy is the trusted egress enforcement point.
+	// Validate the requested destination before CONNECT and never silently fall
+	// back to a direct connection when the proxy is unavailable.
+	proxyAddress := os.Getenv("HTTPS_PROXY")
+	if proxyAddress == "" {
+		proxyAddress = os.Getenv("https_proxy")
+	}
+	if proxyAddress != "" {
+		proxyURL, err := url.Parse(proxyAddress)
+		if err != nil || proxyURL.Hostname() == "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
+			transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, fmt.Errorf("invalid corporate webhook proxy") })
+		} else {
+			tr.Proxy = http.ProxyURL(proxyURL)
+			tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+			transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if !validWebhook(r.URL.String()) {
+					return nil, fmt.Errorf("invalid webhook URL")
+				}
+				ips, err := net.DefaultResolver.LookupNetIP(r.Context(), "ip", r.URL.Hostname())
+				if err != nil {
+					return nil, err
+				}
+				if len(ips) == 0 {
+					return nil, fmt.Errorf("webhook target has no addresses")
+				}
+				for _, ip := range ips {
+					if !publicIP(ip.Unmap()) {
+						return nil, fmt.Errorf("webhook target is not public")
+					}
+				}
+				return tr.RoundTrip(r)
+			})
+		}
+	}
+	return &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 func publicIP(ip netip.Addr) bool {
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
@@ -139,3 +175,8 @@ func (s *Server) DeliverWebhooks(ctx context.Context) error {
 	}
 	return nil
 }
+
+// roundTripFunc keeps proxy destination validation outside transport dialing.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

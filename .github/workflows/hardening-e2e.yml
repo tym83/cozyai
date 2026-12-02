@@ -1,0 +1,55 @@
+name: hardening-e2e
+on:
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Kind network configuration
+        run: |
+          cat > /tmp/kind.yaml <<'YAML'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          networking:
+            disableDefaultCNI: true
+            podSubnet: 192.168.0.0/16
+          nodes:
+            - role: control-plane
+          YAML
+      - uses: helm/kind-action@v1.13.0
+        with:
+          version: v0.33.0
+          config: /tmp/kind.yaml
+          wait: 0s
+      - name: Install an enforcing CNI in the disposable CI cluster
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
+          kubectl -n kube-system rollout status daemonset/calico-node --timeout=180s
+          kubectl wait --for=condition=Ready nodes --all --timeout=120s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=120s
+      - name: Build disposable FIPS probe
+        run: |
+          docker build -f tests/e2e/networkprobe/Dockerfile -t cozyai-bank-probe:test .
+          kind load docker-image cozyai-bank-probe:test --name chart-testing
+      - name: Exercise corporate TLS proxy and deny direct egress
+        env:
+          PROBE_IMAGE: cozyai-bank-probe:test
+        run: tests/e2e/network-probe.sh artifacts/bank-run
+      - name: Render all charts and check negative policy cases
+        run: tests/e2e/bank-hardening.sh artifacts/bank-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bank-e2e
+          path: artifacts/bank-run
+          if-no-files-found: error

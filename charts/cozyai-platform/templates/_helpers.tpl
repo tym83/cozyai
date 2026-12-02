@@ -26,10 +26,12 @@ app.kubernetes.io/component: {{ .name }}
   value: {{ $value | quote }}
 {{- end }}
 {{- if .Values.hardening.caBundleConfigMap }}
-{{- range $name := list "SSL_CERT_FILE" "REQUESTS_CA_BUNDLE" "CURL_CA_BUNDLE" "NODE_EXTRA_CA_CERTS" }}
+{{- range $name := list "SSL_CERT_FILE" "REQUESTS_CA_BUNDLE" "CURL_CA_BUNDLE" "NODE_EXTRA_CA_CERTS" "AWS_CA_BUNDLE" }}
 - name: {{ $name }}
   value: /etc/cozyai/corporate-ca/ca-bundle.crt
 {{- end }}
+- name: SSL_CERT_DIR
+  value: /etc/cozyai/corporate-ca
 {{- end }}
 {{- end -}}
 {{- define "cozyai.corporateMount" -}}

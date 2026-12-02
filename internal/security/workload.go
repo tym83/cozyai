@@ -110,7 +110,7 @@ func (p WorkloadPolicy) Mutate(u *unstructured.Unstructured) (bool, error) {
 						}
 					}
 					// Stable ordering avoids spurious SSA updates.
-					for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE"} {
+					for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_DIR", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE"} {
 						if value, ok := env[key]; ok {
 							c["env"] = upsert(c["env"], map[string]any{"name": key, "value": value})
 						}

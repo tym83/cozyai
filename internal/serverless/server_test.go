@@ -168,3 +168,16 @@ func TestTrustedIngressKeyCIDR(t *testing.T) {
 		}
 	}
 }
+
+func TestCorporateWebhookProxyRejectsPrivateTargets(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	client := NewWebhookClient()
+	response, err := client.Get("https://127.0.0.1:8443/private")
+	if err == nil {
+		response.Body.Close()
+		t.Fatal("private webhook target accepted through proxy")
+	}
+	if !strings.Contains(err.Error(), "not public") {
+		t.Fatal("target was not rejected before dialing proxy", err)
+	}
+}

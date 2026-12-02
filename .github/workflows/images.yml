@@ -32,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
-        if: matrix.name == 'evaluation' || matrix.name == 'redteam' || matrix.name == 'guardrails-worker' || matrix.name == 'downloader'
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -67,6 +66,8 @@ jobs:
             COZYAI_VERSION=${{ steps.version.outputs.value }}
             GOFIPS140=${{ matrix.variant == 'fips' && 'v1.0.0' || 'off' }}
             FIPS_MODULE=${{ matrix.variant == 'fips' && 'v1.0.0' || '' }}
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ matrix.variant }}
           provenance: mode=max
           sbom: true
           push: true
@@ -143,15 +144,16 @@ jobs:
         with:
           image-ref: ${{ matrix.image }}@${{ matrix.digest }}
           format: json
-          output: materials/scan.json
+          output: materials/amd64.scan.json
           exit-code: '0'
       - name: Conservative VEX and signed attestations
         env:
           IMAGE: ${{ matrix.image }}@${{ matrix.digest }}
         run: |
-          python3 tools/release_vex.py materials/scan.json "$IMAGE" > materials/vex.json
-          cosign attest --yes --type openvex --predicate materials/vex.json "$IMAGE"
+          trivy image --platform linux/arm64 --format json --output materials/arm64.scan.json "$IMAGE"
           for arch in amd64 arm64; do
+            python3 tools/release_vex.py "materials/$arch.scan.json" "$IMAGE" > "materials/$arch.vex.json"
+            cosign attest --yes --type openvex --predicate "materials/$arch.vex.json" "$IMAGE"
             cosign attest --yes --type cyclonedx --predicate "materials/$arch.cdx.json" "$IMAGE"
             cosign attest --yes --type spdxjson --predicate "materials/$arch.spdx.json" "$IMAGE"
           done
@@ -163,7 +165,10 @@ jobs:
           path: materials/
           if-no-files-found: error
       - name: Reject unresolved critical findings
-        run: jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length == 0' materials/scan.json
+        run: |
+          for report in materials/*.scan.json; do
+            jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length == 0' "$report"
+          done
 
   runtime-audit:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'runtime-audit'
@@ -206,3 +211,111 @@ jobs:
           name: vulnerabilities-${{ matrix.runtime }}
           path: vulnerabilities.json
           retention-days: 90
+
+  bank-e2e:
+    if: inputs.component != 'runtime-audit'
+    uses: ./.github/workflows/hardening-e2e.yml
+  fips-evidence:
+    if: inputs.component != 'runtime-audit'
+    runs-on: ubuntu-latest
+    services:
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Strict approved-algorithm paths
+        env:
+          GOFIPS140: v1.0.0
+          GODEBUG: fips140=only
+          COZYAI_TEST_VALKEY_ADDR: localhost:6379
+        run: |
+          mkdir -p artifacts
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact > artifacts/fips-tests.jsonl
+      - name: Every shipped Go binary rejects FIPS downgrade
+        env:
+          GOFIPS140: v1.0.0
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          go build -ldflags '-X github.com/tym83/cozyai/internal/security.RequiredModule=v1.0.0' -o bin/ ./cmd/...
+          for binary in bin/*; do
+            if GODEBUG=fips140=off "$binary" -h > /tmp/self-check.log 2>&1; then
+              echo "FIPS downgrade accepted: $binary" >&2
+              exit 1
+            fi
+            grep -q 'required FIPS module v1.0.0 is not active' /tmp/self-check.log
+            printf '%s: downgrade refused\n' "$binary" >> artifacts/startup-checks.log
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bank-fips
+          path: artifacts/
+          if-no-files-found: error
+  evidence-release:
+    needs: [release-materials, bank-e2e, fips-evidence]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: sigstore/cosign-installer@v3
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: materials-*
+          path: bank-run/materials
+      - uses: actions/download-artifact@v4
+        with:
+          name: bank-e2e
+          path: bank-run/e2e
+      - uses: actions/download-artifact@v4
+        with:
+          name: bank-fips
+          path: bank-run/fips
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: subject-*
+          path: bank-run/subjects
+          merge-multiple: true
+      - name: Verify immutable release signatures and provenance source
+        run: |
+          go install github.com/slsa-framework/slsa-verifier/v2/cli/slsa-verifier@v2.7.1
+          for subject in bank-run/subjects/*.json; do
+            image=$(jq -r '.image + "@" + .digest' "$subject")
+            name=$(jq -r .name "$subject")
+            cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/images.yml@$GITHUB_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" > "bank-run/materials/materials-$name/signature-verification.json"
+            slsa-verifier verify-image "$image" --source-uri "github.com/$GITHUB_REPOSITORY" --print-provenance > "bank-run/materials/materials-$name/provenance-verification.json"
+          done
+      - name: Generate run manifest from successful executable results
+        run: python3 tools/release_run.py bank-run
+      - name: Package, sign, verify and reject one-byte tampering
+        run: |
+          make evidence RUN_DIR=bank-run EVIDENCE_OUTPUT=dist/evidence.tar.gz
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/images.yml@$GITHUB_REF"
+          cosign verify-blob --bundle dist/evidence.tar.gz.sigstore.json --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/evidence.tar.gz
+          cp dist/evidence.tar.gz /tmp/tampered.tar.gz
+          printf x >> /tmp/tampered.tar.gz
+          if cosign verify-blob --bundle dist/evidence.tar.gz.sigstore.json --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com /tmp/tampered.tar.gz; then
+            echo 'tampered evidence accepted' >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-evidence
+          path: dist/
+          if-no-files-found: error
+      - name: Publish release evidence
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/evidence.tar.gz dist/evidence.tar.gz.sigstore.json
