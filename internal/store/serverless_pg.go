@@ -464,7 +464,7 @@ func (s *PGJobs) ReadStream(ctx context.Context, endpointID, jobID string, limit
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		job, err = scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+` FROM serverless_jobs
-WHERE endpoint_id = $1 AND id = $2::uuid FOR UPDATE`, endpointID, jobID))
+WHERE endpoint_id = $1 AND id = $2::uuid AND (expires_at IS NULL OR expires_at>now()) AND (queue_deadline IS NULL OR queue_deadline>now()) FOR UPDATE`, endpointID, jobID))
 		if err != nil {
 			return err
 		}
