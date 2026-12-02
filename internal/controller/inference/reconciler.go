@@ -221,6 +221,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		e.Status.Replicas += desired
 		e.Status.ReadyReplicas += current.Status.ReadyReplicas
 	}
+	keep := map[string]bool{}
+	for _, rev := range e.Spec.Revisions {
+		keep[RevisionName(&e, rev.Name)] = true
+	}
+	for _, list := range []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}} {
+		if _, err := core.PruneList(ctx, cl.Client, list, cl.TenantNamespace, selector, keep); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	var pods corev1.PodList
+	if desired > 0 {
+		if err := cl.Client.List(ctx, &pods, client.InNamespace(cl.TenantNamespace), client.MatchingLabels(selector)); err != nil {
+			return ctrl.Result{}, err
+		}
+		if reason, message := PodFailure(pods.Items); reason != "" {
+			return fail(reason, message)
+		}
+	}
 	e.Status.State = api.EndpointLoading
 	if desired == 0 {
 		e.Status.State = api.EndpointIdle
