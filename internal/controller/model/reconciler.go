@@ -102,6 +102,20 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		core.SetCondition(&status.Conditions, obj.GetGeneration(), api.ConditionReady, false, "UnsafeProviderModel", "Provider models require safetensors without remote code")
 		return ctrl.Result{}, r.Status().Patch(ctx, obj, client.MergeFrom(before))
 	}
+	if status.StorageURI != "" {
+		result, err := storedResult(*status, r.Options.ModelBucket, *spec)
+		if err != nil {
+			status.Phase = api.ModelFailed
+			core.SetCondition(&status.Conditions, obj.GetGeneration(), api.ConditionReady, false, "InvalidStoredArtifact", err.Error())
+		} else if err := r.approveResult(ctx, obj, *spec, status, tenant, result); err != nil {
+			return ctrl.Result{}, err
+		}
+		err = r.Status().Patch(ctx, obj, client.MergeFrom(before))
+		if err == nil {
+			core.RecordConditions(r.Recorder, obj, oldConditions, status.Conditions)
+		}
+		return ctrl.Result{RequeueAfter: 15 * time.Second}, err
+	}
 	if _, err := core.EnsureNamespace(ctx, cl); err != nil {
 		return ctrl.Result{}, err
 	}

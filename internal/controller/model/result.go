@@ -84,44 +84,59 @@ func (r *Reconciler) applyResult(ctx context.Context, c client.Client, job *batc
 			if err != nil {
 				return err
 			}
-			result.Conditions = status.Conditions
-			result.ObservedGeneration = obj.GetGeneration()
-			result.Phase = api.ModelScanning
-			for _, typ := range []string{api.ConditionDownloaded, api.ConditionScanned, "Verified"} {
-				core.SetCondition(&result.Conditions, obj.GetGeneration(), typ, true, "PipelinePassed", "")
-			}
-			core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionSignatureVerified, result.SignedBy != "", "SignatureChecked", "")
-			ref := api.ModelReference{Kind: "Model", Name: obj.GetName()}
-			if r.ClusterScoped {
-				ref.Kind = "ClusterModel"
-			}
-			var approvals api.ModelApprovalList
-			if err := r.List(ctx, &approvals, client.InNamespace(tenant)); err != nil {
-				return err
-			}
-			trust := spec.TrustRemoteCode || result.Scan.HasExecutableCode
-			for _, a := range approvals.Items {
-				if approval.Matches(&a, ref, result.Digest, trust, time.Now()) {
-					result.ApprovedBy = a.Name
-					break
-				}
-			}
-			if result.ApprovedBy == "" && r.Options.AutoApproveModels && !r.ClusterScoped && !trust {
-				a := &api.ModelApproval{ObjectMeta: metav1.ObjectMeta{Name: "auto-" + string(obj.GetUID()), Namespace: tenant}, Spec: api.ModelApprovalSpec{Model: ref, Digest: result.Digest, ApprovedBy: "policy/tenant-safe-models", Reason: "Scanned tenant-owned model without executable code"}}
-				if err := r.Create(ctx, a); err != nil && !apierrors.IsAlreadyExists(err) {
-					return err
-				}
-				// Re-read on the next reconciliation; an existing name never grants approval.
-			}
-			approved := result.ApprovedBy != ""
-			if approved {
-				result.Phase = api.ModelReady
-			}
-			core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionApproved, approved, "ApprovalEvaluated", "")
-			core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionReady, approved, "ApprovalEvaluated", "")
-			*status = result
-			return nil
+			return r.approveResult(ctx, obj, spec, status, tenant, result)
 		}
 	}
 	return fmt.Errorf("successful Job has no owned successful downloader result")
+}
+
+// approveResult re-evaluates approval over the durable, verified acquisition
+// result. Completed Job pods may be garbage-collected without losing the model.
+func (r *Reconciler) approveResult(ctx context.Context, obj client.Object, spec api.ModelSpec, status *api.ModelStatus, tenant string, result api.ModelStatus) error {
+	result.Conditions = status.Conditions
+	result.ObservedGeneration = obj.GetGeneration()
+	result.Phase = api.ModelScanning
+	result.ApprovedBy = ""
+	for _, typ := range []string{api.ConditionDownloaded, api.ConditionScanned, "Verified"} {
+		core.SetCondition(&result.Conditions, obj.GetGeneration(), typ, true, "PipelinePassed", "")
+	}
+	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionSignatureVerified, result.SignedBy != "", "SignatureChecked", "")
+	ref := api.ModelReference{Kind: "Model", Name: obj.GetName()}
+	if r.ClusterScoped {
+		ref.Kind = "ClusterModel"
+	}
+	var approvals api.ModelApprovalList
+	if err := r.List(ctx, &approvals, client.InNamespace(tenant)); err != nil {
+		return err
+	}
+	trust := spec.TrustRemoteCode || result.Scan.HasExecutableCode
+	for _, a := range approvals.Items {
+		if approval.Matches(&a, ref, result.Digest, trust, time.Now()) {
+			result.ApprovedBy = a.Name
+			break
+		}
+	}
+	if result.ApprovedBy == "" && r.Options.AutoApproveModels && !r.ClusterScoped && !trust {
+		a := &api.ModelApproval{ObjectMeta: metav1.ObjectMeta{Name: "auto-" + string(obj.GetUID()), Namespace: tenant}, Spec: api.ModelApprovalSpec{Model: ref, Digest: result.Digest, ApprovedBy: "policy/tenant-safe-models", Reason: "Scanned tenant-owned model without executable code"}}
+		if err := r.Create(ctx, a); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+		// Re-read on the next reconciliation; an existing name never grants approval.
+	}
+	approved := result.ApprovedBy != ""
+	if approved {
+		result.Phase = api.ModelReady
+	}
+	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionApproved, approved, "ApprovalEvaluated", "")
+	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionReady, approved, "ApprovalEvaluated", "")
+	*status = result
+	return nil
+}
+
+func storedResult(status api.ModelStatus, bucket string, spec api.ModelSpec) (api.ModelStatus, error) {
+	data, err := json.Marshal(map[string]any{"digest": status.Digest, "storageURI": status.StorageURI, "manifestURI": status.ManifestURI, "aibomURI": status.AIBOMURI, "signedBy": status.SignedBy, "sizeBytes": status.SizeBytes, "scan": status.Scan})
+	if err != nil {
+		return api.ModelStatus{}, err
+	}
+	return DecodeResult(string(data), bucket, spec)
 }

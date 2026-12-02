@@ -133,6 +133,24 @@ func TestAcquisitionApprovalLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			reconcile(api.ModelReady)
+			destination := client.Client(remote)
+			if cluster {
+				destination = mgmt
+			}
+			if err := destination.Delete(ctx, pod); err != nil {
+				t.Fatal(err)
+			}
+			if err := destination.Delete(ctx, job); err != nil {
+				t.Fatal(err)
+			}
+			reconcile(api.ModelReady)
+			var jobs batchv1.JobList
+			if err := destination.List(ctx, &jobs); err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs.Items) != 0 {
+				t.Fatal("completed model was downloaded again after Job GC")
+			}
 			if err := mgmt.Delete(ctx, approval); err != nil {
 				t.Fatal(err)
 			}
