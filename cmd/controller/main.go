@@ -18,7 +18,6 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -37,6 +36,7 @@ import (
 	"github.com/tym83/cozyai/internal/controller/training"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/gitops"
+	"github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
 )
@@ -142,7 +142,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	managerOptions := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}}
+	managerOptions := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: ":8082"}}
 	if *certs != "" {
 		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs})
 	}
@@ -198,10 +198,7 @@ func run() error {
 		}
 		mgr.GetWebhookServer().Register("/validate-gitops", telemetry.HTTP("gitops.admission", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}}))
 	}
-	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
-		return err
-	}
-	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+	if err := mgr.Add(&health.Server{Address: ":8081", Component: "controller"}); err != nil {
 		return err
 	}
 	return mgr.Start(ctx)
