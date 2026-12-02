@@ -134,7 +134,9 @@ func (r *SecretResolver) fromSecret(ns string, src Source, s *corev1.Secret) (*C
 	}
 	newClient := r.NewClient
 	if newClient == nil {
-		newClient = func(cfg *rest.Config) (client.Client, error) { return client.New(cfg, client.Options{Scheme: r.Scheme}) }
+		newClient = func(cfg *rest.Config) (client.Client, error) {
+			return client.New(cfg, client.Options{Scheme: r.Scheme})
+		}
 	}
 	cl, err := newClient(cfg)
 	if err != nil {
