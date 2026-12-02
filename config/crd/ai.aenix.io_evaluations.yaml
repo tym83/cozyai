@@ -66,6 +66,13 @@ spec:
                 properties:
                   bucket:
                     type: string
+                  engine:
+                    description: Engine selects a dedicated safety runner. Empty keeps
+                      the standard evaluator.
+                    enum:
+                    - garak
+                    - pyrit
+                    type: string
                   judge:
                     description: Judge is a gateway model name pinned by digest, required
                       for golden and RAG suites.
@@ -95,6 +102,8 @@ spec:
                 - versionID
                 type: object
                 x-kubernetes-validations:
+                - message: red-team engines require a safety suite
+                  rule: '!has(self.engine) || self.kind == ''safety'''
                 - message: golden and rag suites require a pinned judge
                   rule: '!(self.kind in [''golden'',''rag'']) || (has(self.judge)
                     && has(self.judgeDigest))'

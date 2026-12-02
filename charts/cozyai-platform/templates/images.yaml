@@ -9,6 +9,6 @@ metadata:
   labels:
     {{- include "cozyai.labels" . | nindent 4 }}
 data:
-{{- range $key := list "controller" "gateway" "serverless" "meter" "meterAgent" "sandboxApi" "evaluation" }}
+{{- range $key := list "controller" "gateway" "serverless" "meter" "meterAgent" "sandboxApi" "evaluation" "redteam" }}
   {{ $key }}: {{ include "cozyai.image" (dict "root" $ "image" (index $.Values.images $key)) | quote }}
 {{- end }}

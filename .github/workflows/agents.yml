@@ -1,0 +1,41 @@
+name: agents
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  redteam:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s images/redteam
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.redteam
+          load: true
+          tags: cozyai-redteam:test
+          cache-from: type=gha,scope=redteam
+          cache-to: type=gha,mode=max,scope=redteam
+      - name: Execute actual red-team engines without GPUs
+        run: docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 -v "$PWD/images/redteam/smoke.py:/opt/cozyai/smoke.py:ro" --entrypoint python cozyai-redteam:test /opt/cozyai/smoke.py
+  governance:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: valkey/valkey:8
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=1 ./internal/gateway/agents
+        env:
+          COZYAI_TEST_REDIS: 127.0.0.1:6379

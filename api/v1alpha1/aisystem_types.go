@@ -99,8 +99,14 @@ type AISystemList struct {
 }
 
 // EvaluationSuite pins an immutable object version in the model bucket.
+// +kubebuilder:validation:XValidation:rule="!has(self.engine) || self.kind == 'safety'",message="red-team engines require a safety suite"
 // +kubebuilder:validation:XValidation:rule="!(self.kind in ['golden','rag']) || (has(self.judge) && has(self.judgeDigest))",message="golden and rag suites require a pinned judge"
 type EvaluationSuite struct {
+	// Engine selects a dedicated safety runner. Empty keeps the standard evaluator.
+	// +optional
+	// +kubebuilder:validation:Enum=garak;pyrit
+	Engine string `json:"engine,omitempty"`
+
 	// +kubebuilder:validation:Enum=general;golden;rag;safety
 	Kind      string `json:"kind"`
 	Bucket    string `json:"bucket"`

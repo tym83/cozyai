@@ -15,7 +15,7 @@ func Setup(mgr ctrl.Manager, opts core.Options) error {
 	if err := ctrl.NewControllerManagedBy(mgr).Named("aisystem-inventory").For(&api.AISystem{}).Complete(&InventoryReconciler{Client: mgr.GetClient(), Pool: opts.InventoryPool}); err != nil {
 		return err
 	}
-	if err := ctrl.NewControllerManagedBy(mgr).Named("evaluation").For(&api.Evaluation{}).Complete(&EvaluationReconciler{Client: mgr.GetClient(), Resolver: opts.Resolver, Image: opts.Images.Evaluation}); err != nil {
+	if err := ctrl.NewControllerManagedBy(mgr).Named("evaluation").For(&api.Evaluation{}).Complete(&EvaluationReconciler{Client: mgr.GetClient(), Resolver: opts.Resolver, Image: opts.Images.Evaluation, RedTeamImage: opts.Images.RedTeam}); err != nil {
 		return err
 	}
 	return ctrl.NewControllerManagedBy(mgr).Named("evaluation-schedule").For(&api.EvaluationSchedule{}).Complete(&ScheduleReconciler{Client: mgr.GetClient()})

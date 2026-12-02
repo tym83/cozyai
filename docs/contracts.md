@@ -309,3 +309,27 @@ Remote evaluation NetworkPolicies grant only the evaluation pod selector
 access to the chosen endpoint/revision in the same namespace; endpoint policies
 otherwise remain gateway-only. Evaluation deletion removes this policy with
 the Job. Runner pods themselves satisfy the restricted pod security profile.
+
+### Agent governance extension (K15–K17)
+
+`internal/gateway/agents` is a gateway module, entered after existing key/OIDC
+validation at `/v1/agents/{policy}/tools/call` and `/chat/completions` (POST).
+`AgentPolicy` and `MCPServer` specs are security-operator-owned GitOps objects;
+the gateway reads them directly, with no cached authorization. It exposes no
+configuration write API. APIKey material and ownership remain gateway-owned.
+
+Agent permissions intersect the authenticated key binding and exact registry
+tool allowlist. `AgentPolicy.spec.suspended` fences subsequent dispatches.
+Per-agent shared rate state lives in Valkey; no configuration lives there.
+On-behalf-of tokens come from the bank STS via RFC 8693. DLP uses the existing
+Hook with additional phases documented in `docs/agents.md`; errors fail closed.
+Audit uses the shared `internal/audit` durable `aep.audit/v1` client, preserving
+received/dispatch/completed metadata without payloads. External model attempts
+require both an allowed classification and a fresh DLP check.
+
+`EvaluationSuite.engine` optionally selects `garak` or `pyrit` for safety suites.
+Existing EvaluationSchedule/Evaluation ownership and leader election are unchanged.
+The AISystem reconciler selects `core.Options.Images.RedTeam` for these Jobs,
+requires a pinned digest, runs them in the resolved workload cluster, and collects
+numeric `failure_rate`/`attempts` from their termination messages. No new reconciler
+registration or competing status writer is introduced.

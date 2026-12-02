@@ -196,6 +196,9 @@ func (s *Service) Tool(ctx context.Context, k store.APIKey, agent, subjectToken 
 	if err != nil {
 		return nil, err
 	}
+	if json.Unmarshal(args, &object) != nil || object == nil {
+		return nil, ErrDenied
+	}
 	if containsInjection(string(args)) {
 		return nil, ErrDenied
 	}

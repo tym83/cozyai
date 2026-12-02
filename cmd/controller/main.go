@@ -52,6 +52,7 @@ func run() error {
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
+	flag.StringVar(&opts.Images.RedTeam, "redteam-image", "", "Digest-pinned red-team runner image")
 	flag.StringVar(&opts.Images.Triton, "triton-image", "", "Digest-pinned Triton image")
 	var meterURL string
 	flag.StringVar(&meterURL, "meter-url", "http://cozyai-meter:8090", "Meter admission API")

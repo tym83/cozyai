@@ -87,6 +87,7 @@ type Options struct {
 
 // Images are supplied by the platform chart, including disconnected mirrors.
 type Images struct {
+	RedTeam      string
 	Evaluation   string
 	BackendProxy string
 	Downloader   string

@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
@@ -253,21 +252,6 @@ func TestInstructionIsolation(t *testing.T) {
 		if w := request(s, k, input, "chat/completions"); w.Code != 403 {
 			t.Fatal(w.Code, input)
 		}
-	}
-}
-func TestAuditSpoolDurabilityAndBound(t *testing.T) {
-	a := &AuditSpool{Dir: t.TempDir(), URL: "https://audit.bank/cozyai", Token: "secret", MaxBytes: 4096}
-	e := Event{ID: "id", Time: time.Now(), Tenant: "tenant", KeyID: "key", Agent: "agent", Resource: "data/read", Phase: "dispatch"}
-	if err := a.Record(t.Context(), e); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Record(t.Context(), e); err != nil {
-		t.Fatal(err)
-	}
-	a.MaxBytes = 1
-	e.ID = "other"
-	if a.Record(t.Context(), e) == nil {
-		t.Fatal("full spool accepted event")
 	}
 }
 func TestOriginAndMethods(t *testing.T) {

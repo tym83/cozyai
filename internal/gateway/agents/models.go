@@ -153,6 +153,20 @@ func (s *Service) Chat(ctx context.Context, k store.APIKey, agent string, r Chat
 		if err != nil {
 			return nil, err
 		}
+		if len(r.Documents) > 0 {
+			evidence, _ := json.Marshal(map[string]any{"answer": result, "sources": r.Documents})
+			checked, checkErr := filter(ctx, s.Guard, k.Tenant, route.Model, "rag_grounding", evidence)
+			if checkErr != nil {
+				return nil, checkErr
+			}
+			var grounded struct {
+				Answer json.RawMessage `json:"answer"`
+			}
+			if json.Unmarshal(checked, &grounded) != nil || !json.Valid(grounded.Answer) {
+				return nil, ErrDenied
+			}
+			result = grounded.Answer
+		}
 		return result, nil
 	}
 	return nil, ErrUnavailable

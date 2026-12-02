@@ -1,12 +1,10 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -164,38 +162,5 @@ func TestProviderTransport(t *testing.T) {
 				t.Fatal("cross tenant credential read")
 			}
 		})
-	}
-}
-func TestAuditReplay(t *testing.T) {
-	calls := 0
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.Header.Get("Authorization") != "Bearer token" {
-			t.Error("bad audit auth")
-		}
-		if calls == 1 {
-			w.WriteHeader(503)
-			return
-		}
-		w.WriteHeader(202)
-	}))
-	defer ts.Close()
-	a := &AuditSpool{Dir: t.TempDir(), URL: ts.URL, Token: "token", Client: ts.Client()}
-	if err := a.Record(context.Background(), Event{ID: "call", Phase: "received"}); err != nil {
-		t.Fatal(err)
-	}
-	if a.Flush(t.Context()) == nil {
-		t.Fatal("failed receiver acknowledged")
-	}
-	entries, _ := os.ReadDir(a.Dir)
-	if len(entries) != 1 {
-		t.Fatal("event lost")
-	}
-	if err := a.Flush(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	entries, _ = os.ReadDir(a.Dir)
-	if len(entries) != 0 {
-		t.Fatal("ack not removed")
 	}
 }

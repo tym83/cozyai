@@ -1,0 +1,50 @@
+{{- if and .Values.components.gateway.enabled .Values.gateway.config.agentsEnabled }}
+{{- if not .Values.gateway.spool.existingClaim }}{{ fail "agents require gateway.spool.existingClaim for durable audit" }}{{ end }}
+{{- if or (not .Values.gateway.config.guardrailsURL) .Values.gateway.config.guardrailsFailOpen }}{{ fail "agents require fail-closed guardrailsURL" }}{{ end }}
+{{- $names := list (required "agents require agentExchangeSecret" .Values.gateway.config.agentExchangeSecret) (required "agents require agentAuditSecret" .Values.gateway.config.agentAuditSecret) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cozyai-agent-secrets
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: {{ $names | toJson }}
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cozyai-agent-secrets
+  namespace: {{ .Release.Namespace }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cozyai-agent-secrets}
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-gateway
+    namespace: {{ .Release.Namespace }}
+{{- range $namespace, $secrets := .Values.gateway.agentCredentialSecrets }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cozyai-agent-provider-secrets
+  namespace: {{ $namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: {{ $secrets | toJson }}
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cozyai-agent-provider-secrets
+  namespace: {{ $namespace }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cozyai-agent-provider-secrets}
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-gateway
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}

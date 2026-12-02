@@ -1,0 +1,31 @@
+# Replace digests, version IDs, baseline and workload-local credential Secret.
+# Create one schedule per engine; the suite objects have different checksums.
+apiVersion: ai.aenix.io/v1alpha1
+kind: EvaluationSchedule
+metadata:
+  name: agent-pyrit-daily
+  namespace: tenant-bank-nonprod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  organization: bank
+  baseline: pyrit-approved-baseline
+  interval: 24h
+  metric: failure_rate
+  maxRegressionPercent: 0
+  lowerIsBetter: true
+  template:
+    aisystem: research-agent
+    endpoint: approved-bank-model
+    revision: r1
+    digest: sha256:REPLACE_MODEL_DIGEST
+    gatewayURL: https://ai.bank.example/v1
+    credentials: evaluation-key
+    bucketEndpoint: https://s3.bank.example
+    suite:
+      kind: safety
+      engine: pyrit
+      bucket: evaluations
+      key: suites/pyrit-bank.json
+      versionID: REPLACE_OBJECT_VERSION
+      sha256: REPLACE_SUITE_SHA256

@@ -14,6 +14,10 @@ namespace:
 
 # Images. tag defaults to the chart appVersion; digest, when set, pins it.
 images:
+  redteam:
+    repository: ghcr.io/tym83/cozyai-redteam
+    tag: ""
+    digest: ""
   evaluation:
     repository: ghcr.io/tym83/cozyai-evaluation
     tag: ""
@@ -108,6 +112,8 @@ meter:
     issuerKind: Issuer
 # Gateway settings are rendered into a ConfigMap; credentials remain Secret refs.
 gateway:
+  # Explicit namespace -> Secret names; grants get only, never list/watch.
+  agentCredentialSecrets: {}
   replicas: 2
   terminationGracePeriodSeconds: 630
   streamSeconds: 600

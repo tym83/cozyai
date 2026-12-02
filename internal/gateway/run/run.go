@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/gateway"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
@@ -236,9 +237,25 @@ func Run(ctx context.Context, o Options) error {
 		if err = direct.Get(ctx, client.ObjectKey{Namespace: cfg.Namespace, Name: cfg.AgentAuditSecret}, &auditSecret); err != nil {
 			return err
 		}
-		spool := &agents.AuditSpool{Dir: filepath.Join(o.SpoolDir, replica, "agent-audit"), URL: cfg.AgentAuditURL, Token: string(auditSecret.Data["token"])}
-		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: spool, Limits: agents.RedisLimiter{Client: rd}, Identity: oidcAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
-		go spool.Run(runCtx)
+		spool, err := audit.New(filepath.Join(o.SpoolDir, replica, "agent-audit"), cfg.AgentAuditURL, string(auditSecret.Data["token"]))
+		if err != nil {
+			return err
+		}
+		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: oidcAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-ticker.C:
+					if err := agents.ReplayAudit(runCtx, o.SpoolDir, cfg.AgentAuditURL, string(auditSecret.Data["token"])); err != nil {
+						slog.Error("agent audit delivery pending")
+					}
+				}
+			}
+		}()
 	}
 	bs := store.NewPGBatches(pool)
 	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000, MaxBytes: cfg.BodyLimits["/v1/files"]}
