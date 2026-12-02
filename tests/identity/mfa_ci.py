@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import struct
 import time
 import urllib.parse
@@ -53,7 +54,7 @@ if __name__ == "__main__":
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(ignore_https_errors=True)
-            page.route(REDIRECT + "*", lambda route: route.fulfill(status=200, body="callback"))
+            page.route(re.compile("^" + re.escape(REDIRECT) + r"(?:\?.*)?$"), lambda route: route.fulfill(status=200, body="callback"))
             page.goto(REALM + "/protocol/openid-connect/auth?" + query)
             page.locator("#username").fill(name)
             page.locator("#password").fill("ci-only-operator-password")
@@ -67,7 +68,7 @@ if __name__ == "__main__":
             page.locator("#otp").fill(totp(secret))
             page.locator("#kc-login").click()
             try:
-                page.wait_for_url(REDIRECT + "*", timeout=10000)
+                page.wait_for_url(lambda url: url.startswith(REDIRECT + "?"), timeout=10000)
             except Exception:
                 print(json.dumps({"diagnostic": "MFA navigation", "path": urllib.parse.urlparse(page.url).path, "title": page.title(), "headings": page.locator("h1").all_text_contents(), "inputNames": page.locator("input").evaluate_all("xs => xs.map(x => x.name)"), "errors": page.locator("#input-error-otp, #input-error, .pf-v5-c-alert__title").all_text_contents()}))
                 raise
