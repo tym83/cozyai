@@ -136,7 +136,16 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 func (r *ScheduleReconciler) scheduleStatus(ctx context.Context, s *api.EvaluationSchedule, ready bool, reason, message string) (ctrl.Result, error) {
 	s.Status.ObservedGeneration = s.Generation
 	condition(&s.Status.Conditions, s.Generation, ready, reason, message)
-	return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Update(ctx, s)
+	result := ctrl.Result{RequeueAfter: 30 * time.Second}
+	// Avoid a status-write feedback loop: status updates also enqueue this object.
+	var current api.EvaluationSchedule
+	if err := r.Get(ctx, client.ObjectKeyFromObject(s), &current); err != nil {
+		return result, err
+	}
+	if reflect.DeepEqual(current.Status, s.Status) {
+		return result, nil
+	}
+	return result, r.Status().Update(ctx, s)
 }
 
 // RollbackRequest only asks AEP to change weights. AEP owns authorization,

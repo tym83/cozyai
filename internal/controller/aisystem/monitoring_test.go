@@ -60,6 +60,16 @@ func TestProductionMonitoringSchedulesAndAlerts(t *testing.T) {
 	if meta.IsStatusConditionTrue(s.Status.Conditions, "MonitoringHealthy") {
 		t.Fatal("breach not detected")
 	}
+	version := s.ResourceVersion
+	if _, err := r.Reconcile(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(t.Context(), req.NamespacedName, s); err != nil {
+		t.Fatal(err)
+	}
+	if s.ResourceVersion != version {
+		t.Fatal("unchanged monitoring status caused another write")
+	}
 	now = now.Add(time.Minute)
 	for i := 0; i < 2; i++ {
 		if _, err := r.Reconcile(t.Context(), req); err != nil {
