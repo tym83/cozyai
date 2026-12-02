@@ -36,16 +36,17 @@ def main():
     dist.init_process_group("nccl")
     config = yaml.safe_load(Path("/config/train.yaml").read_text())
     inputs = config.pop("cozyai_inputs")
+    restored = [None]
     if local_rank == 0:
         for kind in ("model", "data"):
             source = inputs[kind]
             input_store = Checkpoints(store.client, store.bucket, source["prefix"])
             input_store.inputs(source["manifest"], source["sha256"], f"/workspace/{kind}")
-        store.restore(root)
+        restored[0] = store.restore(root)
     dist.barrier()
-    # Every local rank can infer the restored path after the barrier.
-    candidates = list(root.glob("checkpoint-*"))
-    resume = str(max(candidates, key=lambda p: int(p.name.split("-")[-1]))) if candidates else None
+    # Use only the committed manifest, never a partially restored local folder.
+    dist.broadcast_object_list(restored, src=0)
+    resume = restored[0]
 
     class Commit(TrainerCallback):
         def on_step_end(self, args, state, control, **kwargs):

@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -51,6 +52,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	err = cl.Client.Get(ctx, client.ObjectKeyFromObject(tj), tj)
 	exists := err == nil
 	if err != nil && !apierrors.IsNotFound(err) {
+		if meta.IsNoMatchError(err) && j.DeletionTimestamp == nil {
+			return finish("Pending", "DependencyUnavailable", "Install compatible Kubeflow Trainer CRDs and controllers in the workload cluster")
+		}
 		return ctrl.Result{}, err
 	}
 	suspended, reason := core.Suspension(&j, j.Spec.Suspended)
@@ -105,6 +109,23 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return finish(j.Status.Phase, j.Status.Phase, "Terminal job; create a new AITrainingJob to retrain")
 	}
 	if exists {
+		compute, err := core.ResolveCompute(ctx, r.Client, &j.Spec.Task.GPU, nil)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		rt, _, err := Render(&j, cl.TenantNamespace, compute)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		policy, err := NetworkPolicy(&j, cl.TenantNamespace, r.Options)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		for _, obj := range []client.Object{rt, policy} {
+			if err := core.Apply(ctx, cl.Client, obj); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 		if tj.GetDeletionTimestamp() != nil {
 			return finish("Pending", "Stopping", "Waiting for previous attempt to terminate")
 		}
