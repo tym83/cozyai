@@ -16,8 +16,8 @@ namespace:
 images:
   controller:
     repository: ghcr.io/tym83/cozyai-controller
-    tag: ""
-    digest: ""
+    tag: sha-3d20abda19f0227ddf6edf0e9a81c9a5810fecfd
+    digest: sha256:51d468cec3ba8eb0d12e0185ad03906f3df43772af000e6163f031251d6e36fc
   gateway:
     repository: ghcr.io/tym83/cozyai-gateway
     tag: ""
@@ -167,7 +167,7 @@ controller:
     vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     triton: nvcr.io/nvidia/tritonserver:26.09-py3@sha256:350820308a0e62efbb22f9d4e5b29c970b7c7a54f7b275674e457e5fd8bab1a5
     downloader: ghcr.io/tym83/cozyai-downloader@sha256:f3c6455b11dc38d5769470f0866bca0916a6b18fece5d7900376b63f6b937aa2
-    backendProxy: ""
+    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:51d468cec3ba8eb0d12e0185ad03906f3df43772af000e6163f031251d6e36fc
   modelBucket: ""
   modelBucketEndpoint: ""
   modelBucketSecret: cozyai-model-bucket
