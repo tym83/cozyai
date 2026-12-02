@@ -136,7 +136,8 @@
     "name": "RunPodSDK",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Run unchanged Python SDK workers for 2.2.1, 2.3.0 and 2.4.1 in the customer ComputePlane; exercise run/status, runsync and streaming.",
     "threshold": "3 SDK versions; COMPLETED with exact output; all stream chunks retained",
@@ -147,7 +148,8 @@
     "name": "CancelRetry",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Cancel queued and running jobs; verify handler termination; fail a job and retry it.",
     "threshold": "running handler stops <=30s; cancelled jobs never complete; retry succeeds",
@@ -158,7 +160,8 @@
     "name": "LeaseRecovery",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Kill a worker during a job; wait for the lease to expire and a new worker to finish.",
     "threshold": "attempt count increases; exactly 1 terminal COMPLETED",
@@ -169,7 +172,8 @@
     "name": "BusyWorkerDrain",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Keep one handler busy while idle workers scale down.",
     "threshold": "0 busy worker deletions; busy job completes",
@@ -180,7 +184,8 @@
     "name": "RestartPersistence",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Queue jobs and restart serverless API and controller; wait for completion.",
     "threshold": "0 lost jobs; 0 duplicate completion records",
@@ -191,7 +196,8 @@
     "name": "QueueFairness",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Measure customer 2 baseline dequeue latency; launch 10000 customer 1 jobs from an in-cluster Job and measure customer 2 again.",
     "threshold": "10000 jobs; customer 2 dequeue latency increase <=20%",
@@ -202,7 +208,8 @@
     "name": "WebhookRetry",
     "components": [
       "controller",
-      "serverless"
+      "serverless",
+      "controller/serverless"
     ],
     "steps": "Use a receiver which rejects the first delivery, then succeeds; verify HMAC signature and repeated delivery.",
     "threshold": "valid signature; >=2 attempts; stable job identity and terminal body",
@@ -212,7 +219,8 @@
     "id": "C1",
     "name": "ComputePlanePlacement",
     "components": [
-      "controller"
+      "controller",
+      "controller/gpupod"
     ],
     "steps": "Create a GPUPod from a GPU template; inspect placement and allocated nvidia.com/gpu; inspect only allowed management namespaces.",
     "threshold": "1 simulated GPU; 0 customer workload pods in management namespaces",
@@ -223,7 +231,8 @@
     "name": "PodAccess",
     "components": [
       "controller",
-      "gateway"
+      "gateway",
+      "controller/gpupod"
     ],
     "steps": "Create Jupyter template pod; access notebook through public proxy, SSH with a key and web terminal.",
     "threshold": "all 3 access methods succeed; wrong SSH key denied",
@@ -234,7 +243,8 @@
     "name": "VolumePersistence",
     "components": [
       "controller",
-      "meter"
+      "meter",
+      "controller/gpupod"
     ],
     "steps": "Write a marker to NetworkVolume; stop/restart GPUPod; check marker and metering intervals.",
     "threshold": "marker unchanged; stopped GPU cost=0; storage continues",
@@ -244,7 +254,8 @@
     "id": "C4",
     "name": "TenantIsolation",
     "components": [
-      "controller"
+      "controller",
+      "controller/gpupod"
     ],
     "steps": "Probe network, volumes and APIs in both directions; attempt to read the ComputePlane admin kubeconfig as tenant users.",
     "threshold": "0 cross-tenant access; 0 admin kubeconfig disclosure",
@@ -256,7 +267,8 @@
     "components": [
       "controller",
       "sandbox-api",
-      "gateway"
+      "gateway",
+      "controller/sandbox"
     ],
     "steps": "Claim a warm sandbox, execute code; probe denied domains, gateway, Kubernetes and metadata; try its token on another sandbox.",
     "threshold": "claim <2s; code succeeds; 0 forbidden network/token access",
@@ -267,7 +279,8 @@
     "name": "WarmPoolQuota",
     "components": [
       "controller",
-      "sandbox-api"
+      "sandbox-api",
+      "controller/sandbox"
     ],
     "steps": "Fill sandbox warm pool to the tenant quota and request one more.",
     "threshold": "warm+claimed <=quota; excess rejected or queued",
@@ -278,7 +291,11 @@
     "name": "IntervalProducts",
     "components": [
       "controller",
-      "meter"
+      "meter",
+      "controller/gpupod",
+      "controller/serverless",
+      "controller/sandbox",
+      "controller/bootstrap"
     ],
     "steps": "Start and stop a GPU pod, worker, sandbox, VM and warm ComputePlane node; inspect interval states.",
     "threshold": "all 5 products recorded; start/checkpoint/close ordered; no duplicate IDs",
@@ -310,7 +327,8 @@
     "components": [
       "controller",
       "gateway",
-      "meter"
+      "meter",
+      "controller/gpupod"
     ],
     "steps": "Attempt start below minimum; top up, run to zero, observe stop and storage; oscillate balance below resume hysteresis.",
     "threshold": "below-minimum start denied; stop <=60s; storage continues; 0 hysteresis flaps",
@@ -324,7 +342,11 @@
       "gateway",
       "meter",
       "sandbox-api",
-      "serverless"
+      "serverless",
+      "controller/gpupod",
+      "controller/serverless",
+      "controller/sandbox",
+      "controller/bootstrap"
     ],
     "steps": "For each product exercise UsagePolicy suspension and resume in DESIGN 9.5 order.",
     "threshold": "admission closes before stop; resume reverses order; queue/volume retained; sandbox not resurrected",
@@ -334,7 +356,8 @@
     "id": "D6",
     "name": "GPUQuota",
     "components": [
-      "controller"
+      "controller",
+      "controller/bootstrap"
     ],
     "steps": "Change GPU class budget and inspect ClusterQueue/ResourceQuota; request excess resources.",
     "threshold": "both quota projections agree; excess denied or queued with one reason",
@@ -344,7 +367,8 @@
     "id": "D7",
     "name": "KueueFairness",
     "components": [
-      "controller"
+      "controller",
+      "controller/bootstrap"
     ],
     "steps": "Run two competing queues in one cohort; preempt interruptible work.",
     "threshold": "fair cohort sharing; preempted workload receives SIGTERM and webhook",
@@ -376,7 +400,8 @@
     "components": [
       "controller",
       "gateway",
-      "meter"
+      "meter",
+      "controller/gpupod"
     ],
     "steps": "Register customer, top up through billing, launch Jupyter with fake GPU, use proxy/SSH, stop with retained volume and compare bill.",
     "threshold": "all journey steps succeed; report/invoice difference=0.00",
@@ -388,7 +413,8 @@
     "components": [
       "controller",
       "serverless",
-      "meter"
+      "meter",
+      "controller/serverless"
     ],
     "steps": "Deploy unchanged RunPod handler, submit 100 jobs, observe 0 to N to 0 workers, webhook delivery and billing.",
     "threshold": "100 COMPLETED; scale 0->N->0; webhook and usage for every applicable job",
@@ -400,7 +426,8 @@
     "components": [
       "controller",
       "gateway",
-      "meter"
+      "meter",
+      "controller/serverless"
     ],
     "steps": "Create a key, use provider model through OpenAI SDK, stream and batch requests, exceed limits and inspect model usage.",
     "threshold": "SDK+stream+batch succeed; limits enforced; usage attributed to model",
