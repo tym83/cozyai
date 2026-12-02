@@ -151,3 +151,56 @@ The documented overshoot: at most one request per gateway replica beyond a limit
 - Meter agent: `usage.IntervalUsage` states on start, every 60 s (configurable) and at the end, with ids `<podUID>/<restartCount>`; pushed through 6.3.
 - Meter: prices every second with the `RateCard` of the series in effect at that second (greatest `effectiveFrom <= t`), charges the ledger idempotently, evaluates `UsagePolicy` (thresholds, hysteresis), writes its status and the suspension annotation, and exports events matching `docs/usage-events.schema.json`.
 - Suspension order (§9.5): first admission is refused (gateway, serverless `/run`, admission API), then the controller stops workloads; resume in reverse.
+
+## 10. Meter deployment additions
+
+The public agent endpoint is **`POST https://ai.<domain>/internal/meter/v1/intervals`**,
+replacing the internal-only address in 6.3. The ingress routes this **exact path**
+to the meter's internal service port. No other internal endpoint is exposed.
+Besides the interval array, it accepts `{ "intervals": [...], "lifecycle": [...] }`
+so the same authenticated route transports independent API-server Events.
+Acknowledgement of an envelope includes durable storage of its lifecycle entries.
+
+Per-cluster credentials are Kubernetes Secrets in `cozy-ai`, labelled
+`ai.aenix.io/meter-credential=true`, with data keys `cluster`, `tenant` and
+`tokenHMAC` (lowercase hexadecimal HMAC-SHA256 of the complete token, using the
+meter's `COZYAI_METER_HMAC_KEY`). The workload Secret remains
+`cozyai-meter-agent` in `cozy-ai-system`, key `token`. The provider/controller
+registers the management Secret; there is no unauthenticated registration API.
+Revoking or changing a Secret takes effect on the next request. Cluster and tenant
+attribution are verified before any interval in a batch is written.
+
+Public billing requests use TokenReview-validated OIDC tokens with group `billing`
+(configurable). The API server must trust the provider's OIDC issuer; arbitrary
+JWTs or forwarded identity headers are not accepted. Internal admission accepts
+only explicitly configured platform ServiceAccount usernames. Configuration is
+supplied through chart values, Secrets, UsagePolicies and immutable RateCards.
+No API modifies these settings or credit limits.
+
+Meter extensions:
+
+- `GET /v1/usage/report?tenant=...&from=...&to=...`: priced breakdown; `format=aep`
+  returns AEP cost ledger rows, `format=usagereport` returns a billing.aenix.io
+  UsageReport envelope. `POST` to the same period freezes it (at least 60 seconds
+  after its end); late charges are ledger adjustments, never report mutations.
+- `GET /v1/usage/reconciliations?cluster=...`: stored reconciliation reports.
+- Optional TLS admission webhook `/validate-workload` on port 9443 checks CREATE
+  and spec changes of GPUPod, ServerlessEndpoint, InferenceEndpoint and SandboxPool.
+  Metadata/status updates and suspension remain possible. The controller must
+  also call the admission API before recreating or scaling workloads.
+- `reconciled-later` is an additional interval `endSource` used after the ten-minute
+  finalizer safety valve.
+- `/metrics` is on port 8082, health and readiness on 8081.
+
+`Blocked` is an admission-only state: it does **not** project a stop annotation
+onto existing workloads. `Suspended` projects `ai.aenix.io/usage-suspended`.
+The controller owns product-specific stopping and writes `Suspended=True` with
+reason `UsagePolicy` when complete. This narrows the earlier section 3 annotation
+wording to preserve the distinction between block-new and suspend. Resume removes
+the annotation before admission state is released; `spec.suspended` is untouched.
+
+Sandbox assignment adds controller-owned annotation `ai.aenix.io/issued-at` with
+an RFC3339 millisecond timestamp. The active sandbox interval starts there, and a
+preceding warm interval (`<UID>/<restartCount>/warm`) ends at exactly that instant.
+Warm-node intervals use `<UID>/<reservationEpoch>` when a node leaves and later
+re-enters the warm pool; completed reservations are never reopened.

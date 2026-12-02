@@ -146,7 +146,8 @@ const (
 	EndNodeLost EndSource = "node-lost"
 	// EndReconciled: set by the daily reconciliation against the Kubernetes
 	// audit log.
-	EndReconciled EndSource = "reconciled"
+	EndReconciled      EndSource = "reconciled"
+	EndReconciledLater EndSource = "reconciled-later"
 	// EndObjectDeleted: volumes and other non-pod objects.
 	EndObjectDeleted EndSource = "object-deleted"
 )

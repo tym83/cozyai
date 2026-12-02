@@ -1,0 +1,171 @@
+{{- if .Values.components.meter.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-meter
+spec:
+  replicas: {{ .Values.meter.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-meter}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: cozyai-meter}
+    spec:
+      serviceAccountName: cozyai-meter
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: meter
+          image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.meter) | quote }}
+          args:
+            - --namespace={{ .Release.Namespace }}
+            - --billing-group={{ .Values.meter.billingGroup }}
+            - --evaluation-interval={{ .Values.meter.evaluationInterval }}
+            {{- with .Values.meter.cloudeventsSink }}
+            - --cloudevents-sink={{ . }}
+            {{- end }}
+            {{- if .Values.meter.webhook.enabled }}
+            - --webhook-cert-dir=/var/run/webhook
+            {{- end }}
+          env:
+            - name: COZYAI_PG_DSN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.meter.credentialsSecret }}, key: dsn}
+            - name: COZYAI_METER_HMAC_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.meter.credentialsSecret }}, key: hmacKey}
+          ports:
+            - {name: public, containerPort: 8080}
+            - {name: internal, containerPort: 8090}
+            - {name: health, containerPort: 8081}
+            - {name: metrics, containerPort: 8082}
+            {{- if .Values.meter.webhook.enabled }}
+            - {name: webhook, containerPort: 9443}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{ toYaml .Values.meter.resources | nindent 12 }}
+          {{- if .Values.meter.webhook.enabled }}
+          volumeMounts:
+            - {name: webhook, mountPath: /var/run/webhook, readOnly: true}
+      volumes:
+        - name: webhook
+          secret: {secretName: cozyai-meter-webhook}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-meter
+spec:
+  selector: {app.kubernetes.io/name: cozyai-meter}
+  ports:
+    - {name: public, port: 8080, targetPort: public}
+    - {name: internal, port: 8090, targetPort: internal}
+    - {name: metrics, port: 8082, targetPort: metrics}
+    {{- if .Values.meter.webhook.enabled }}
+    - {name: webhook, port: 443, targetPort: webhook}
+    {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: cozyai:meter-credentials}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: cozyai:meter-credentials}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: 'cozyai:meter-credentials'}
+subjects:
+  - {kind: ServiceAccount, name: cozyai-meter, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: 'cozyai:meter-tokenreview'}
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: 'cozyai:meter-tokenreview'}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: 'cozyai:meter-tokenreview'}
+subjects:
+  - {kind: ServiceAccount, name: cozyai-meter, namespace: {{ .Release.Namespace }}}
+{{- if .Values.meter.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-meter-ingest
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.meter.ingress.issuer }}
+spec:
+  ingressClassName: {{ .Values.meter.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.meter.ingress.host | quote }}]
+      secretName: {{ .Values.meter.ingress.tlsSecret }}
+  rules:
+    - host: {{ .Values.meter.ingress.host }}
+      http:
+        paths:
+          - path: /internal/meter/v1/intervals
+            pathType: Exact
+            backend:
+              service:
+                name: cozyai-meter
+                port: {name: internal}
+{{- end }}
+{{- if .Values.meter.webhook.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: cozyai-meter-webhook}
+spec:
+  secretName: cozyai-meter-webhook
+  dnsNames: [cozyai-meter.{{ .Release.Namespace }}.svc]
+  issuerRef:
+    name: {{ .Values.meter.webhook.issuerName }}
+    kind: {{ .Values.meter.webhook.issuerKind }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: cozyai-meter
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/cozyai-meter-webhook
+webhooks:
+  - name: admission.meter.ai.aenix.io
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        namespace: {{ .Release.Namespace }}
+        name: cozyai-meter
+        path: /validate-workload
+    rules:
+      - operations: [CREATE, UPDATE]
+        apiGroups: [ai.aenix.io]
+        apiVersions: [v1alpha1]
+        resources: [gpupods, serverlessendpoints, inferenceendpoints, sandboxpools]
+        scope: Namespaced
+{{- end }}
+{{- end }}

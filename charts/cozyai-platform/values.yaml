@@ -74,3 +74,25 @@ serverless:
     className: tenant-root
     clusterIssuer: letsencrypt-prod
     tlsSecretName: ai-serverless-tls
+
+meter:
+  replicas: 2
+  # Keys: dsn, hmacKey. Cluster credentials are separate labelled Secrets.
+  credentialsSecret: cozyai-meter
+  billingGroup: billing
+  evaluationInterval: 10s
+  cloudeventsSink: ""
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  ingress:
+    enabled: false
+    host: ai.workshop.aenix.io
+    className: tenant-root
+    tlsSecret: cozyai-meter-ingest-tls
+    issuer: letsencrypt-prod
+  webhook:
+    enabled: false
+    # cert-manager Issuer in the release namespace, or ClusterIssuer.
+    issuerName: cozyai-ca
+    issuerKind: Issuer

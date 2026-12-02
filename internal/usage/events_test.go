@@ -144,7 +144,7 @@ func TestSchemaEnumsMatchGo(t *testing.T) {
 	if got := doc.Defs["intervalUsage"].Properties["product"].Enum; !slices.Equal(got, want) {
 		t.Fatalf("schema products %v, Go products %v", got, want)
 	}
-	sources := []string{string(EndContainerTerminated), string(EndPodDeleted), string(EndFinalizerTimeout), string(EndNodeLost), string(EndReconciled), string(EndObjectDeleted)}
+	sources := []string{string(EndContainerTerminated), string(EndPodDeleted), string(EndFinalizerTimeout), string(EndReconciledLater), string(EndNodeLost), string(EndReconciled), string(EndObjectDeleted)}
 	if got := doc.Defs["intervalUsage"].Properties["endSource"].Enum; !slices.Equal(got, sources) {
 		t.Fatalf("schema end sources %v, Go %v", got, sources)
 	}
