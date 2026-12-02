@@ -23,7 +23,7 @@ import (
 )
 
 func main() {
-	defer telemetry.Start("cozyai-enterprise")()
+	defer telemetry.Start("enterprise")()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

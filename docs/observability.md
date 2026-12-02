@@ -114,3 +114,10 @@ to the model engine. Downloader uses the shared Python three-signal wrapper;
 model-artifact and both proxy modes use the Go SDK. The chart pins signed controller and downloader images implementing these
 settings. When overriding images, publish and pin compatible builds; older
 images do not implement the added flags or SDK.
+
+The merged GPUPod `pod-access` service consumes the same opt-in platform Secret
+and exports HTTP operation spans without WebSocket tokens, URLs or terminal
+content. Its durable session audit remains the separate existing JSON stream.
+The acceptance driver's default service inventory includes all entrypoints and
+workload helper processes; `--services` explicitly selects the deployed inventory
+for installations with disabled optional components and is retained in evidence.

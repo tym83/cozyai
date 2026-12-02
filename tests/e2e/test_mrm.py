@@ -21,7 +21,7 @@ class AcceptanceDriverTests(unittest.TestCase):
             if name == "audit-retention":
                 return {"defaultComplianceRetentionVerified": True}
             return {"records": [1, 2, 3, 4]}
-        telemetry = {"cozyai-" + service: {"metrics": 1, "logs": 1, "traces": 1, "p95DeliverySeconds": 60} for service in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "evaluation")}
+        telemetry = {"cozyai-" + service: {"metrics": 1, "logs": 1, "traces": 1, "p95DeliverySeconds": 60} for service in mrm.DEFAULT_SERVICES}
         with tempfile.NamedTemporaryFile(mode="w+") as file:
             json.dump(telemetry, file); file.flush()
             args = argparse.Namespace(namespace="tenant-bank-prod", system="s", schedule="s", enterprise="cli", organization="bank", start="2026-01-01T00:00:00Z", end="2026-02-01T00:00:00Z", audit_bucket="audit", otel_evidence=file.name, key_admin_url="https://gateway")

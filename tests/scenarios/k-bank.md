@@ -362,3 +362,9 @@ with only `get/list`, includes an approval at the interval start, excludes one
 at the interval end, confirms writes receive HTTP 403 and verifies unchanged
 resourceVersion. `mrm-api-evidence` contains the resulting API evidence, clearly
 marked as fixtures rather than an AEP deployment or actual model evaluation.
+
+K10's live driver defaults to every component, including downloader,
+model-artifact, both inference proxy modes, pod-access and the enterprise CLI.
+For an installation with optional components disabled, pass an explicit
+`--services controller,gateway,...` inventory and retain `servicesChecked` in
+the evidence pack alongside the deployed component inventory.
