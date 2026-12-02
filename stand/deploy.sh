@@ -7,15 +7,16 @@ REV="$(git -C "$DIR" rev-parse --verify "$REF^{commit}")"
 [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
 K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
 # Namespace and the narrowly scoped root-ingress policy are bootstrap objects.
-printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply -f -
-"${K[@]}" apply -f "$DIR/platform/ingress-egress.yaml"
-"${K[@]}" apply -f "$DIR/platform/gateway-egress.yaml"
+printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply --validate=false -f -
+"${K[@]}" apply --validate=false -f "$DIR/platform/ingress-egress.yaml"
+"${K[@]}" apply --validate=false -f "$DIR/platform/gateway-egress.yaml"
 "$DIR/platform/secrets.sh"
-python3 - "$DIR/platform/release.yaml" "$REV" <<'PY' | "${K[@]}" apply -f -
+python3 - "$DIR/platform/release.yaml" "$REV" <<'PY' | "${K[@]}" apply --validate=false -f -
 import pathlib, sys
 print(pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]))
 PY
-"${K[@]}" apply -f "$DIR/platform/health.yaml"
+"${K[@]}" apply --validate=false -f "$DIR/platform/health.yaml"
+"${K[@]}" apply --validate=false -f "$DIR/platform/fixtures.yaml"
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
 "${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
