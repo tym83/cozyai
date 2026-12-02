@@ -54,6 +54,13 @@ func TestCorporateRealm(t *testing.T) {
 				}
 			}
 			for _, c := range r["clients"].([]any) {
+				if c.(map[string]any)["clientId"] == "cozyai" {
+					for _, scope := range c.(map[string]any)["defaultClientScopes"].([]any) {
+						if scope == "acr" {
+							t.Fatal("default ACR mapper can overwrite enforced assurance")
+						}
+					}
+				}
 				if c.(map[string]any)["directAccessGrantsEnabled"] != false {
 					t.Fatal("password grant bypass")
 				}

@@ -59,7 +59,7 @@ seal "transit" {{
     config.chmod(0o644)
     docker("run", "-d", "--name", name, "--network", "host", "-v", str(config)+":/config/bao.hcl:ro", "-v", str(folder)+":/openbao/data", "openbao/openbao:2.6.6", "server", "-config=/config/bao.hcl")
     wait(base, lambda code, _: code == 501)
-    token = require(base, "sys/init", {"recovery_shares": 1, "recovery_threshold": 1}, method="PUT")["root_token"]
+    token = require(base, "sys/init", {"recovery_shares": 1, "recovery_threshold": 1}, method="PUT", timeout=60)["root_token"]
     wait(base, lambda code, _: code == 200)
     return base, token
 

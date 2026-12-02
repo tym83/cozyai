@@ -90,7 +90,8 @@ if __name__ == "__main__":
             assert callback["state"] == ["ci-mfa"]
             token = form(REALM + "/protocol/openid-connect/token", {"grant_type": "authorization_code", "client_id": "cozyai", "redirect_uri": REDIRECT, "code": callback["code"][0], "code_verifier": verifier})["access_token"]
             claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
-            assert claims["acr"] == "urn:cozyai:mfa" and "/identity-ci" in claims["groups"]
+            assert claims["acr"] == "urn:cozyai:mfa", "unexpected assurance: " + str(claims.get("acr"))
+            assert "/identity-ci" in claims["groups"], "fixture group absent"
             assert claims["exp"] - claims["iat"] <= 300
             browser.close()
         print(json.dumps({"scenario": "K6-browser-MFA", "passwordOnlyDenied": True, "badOTPDenied": True, "pkce": True, "result": "pass"}))

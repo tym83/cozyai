@@ -13,21 +13,21 @@ PLATFORM = "http://127.0.0.1:8300"
 ROOT = "/tmp/identity-ci"
 
 
-def api(base, path, data=None, token=None, method=None):
+def api(base, path, data=None, token=None, method=None, timeout=5):
     req = urllib.request.Request(base + "/v1/" + path, method=method, data=json.dumps(data).encode() if data is not None else None)
     if token:
         req.add_header("X-Vault-Token", token)
     req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             body = response.read()
             return response.status, json.loads(body) if body else {}
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read())
 
 
-def require(base, path, data=None, token=None, method=None):
-    code, result = api(base, path, data, token, method)
+def require(base, path, data=None, token=None, method=None, timeout=5):
+    code, result = api(base, path, data, token, method, timeout)
     assert code in (200, 204), f"API {path}: {code}"
     return result
 
