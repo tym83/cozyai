@@ -245,6 +245,7 @@ The shared gateway/controller behavior is covered without NGC access in CI.
 
 Drivers: `k-training-render.sh`, `k14-metrics.py`. Physical MIG isolation and real
 utilization require the hardware probe; simulated DCGM is only a dashboard test.
+
 ## K16-B — External-provider accounting (agents follow-up)
 
 Owner: agents. Independent of the original K15–K17 governance sections.
@@ -368,3 +369,25 @@ model-artifact, both inference proxy modes, pod-access, redteam, guardrails, gua
 For an installation with optional components disabled, pass an explicit
 `--services controller,gateway,...` inventory and retain `servicesChecked` in
 the evidence pack alongside the deployed component inventory.
+
+## Hardening scope — K5, K8, K9, K20 evidence
+
+Owner: hardening. These sections are independent of identity, training, model
+risk and DR scenarios. Record exact commit, run ID, environment and UTC time.
+A render or unit result must never be presented as a live cluster result.
+
+| ID | Executable checks | Numeric acceptance | Artifacts |
+|---|---|---|---|
+| K5 | Release image inventory, signature/provenance verification, SBOM/VEX validation | 100% of published standard/FIPS image subjects have verified signatures and isolated provenance; 2 SBOM formats per architecture; 1 VEX and scan report per architecture; 0 missing subjects; 0 unresolved critical findings | Immutable image inventory, verification output, CycloneDX, SPDX, OpenVEX, scan JSON |
+| K8 | Corporate CA/proxy TLS test, chart/private policy negative fixtures, live namespace egress probe | 100% of component/workload container types receive bundle/proxy; 0 accepted untrusted certificates; 0 public Ingress classes/Service types; 0 successful direct public egress attempts out of 3 within 30s; at least 1 successful HTTPS call through proxy with corporate root | Policy test JSONL, rendered audit, live probe result and namespace audit |
+| K9 | Strict FIPS key-path tests, startup downgrade refusal, TLS protocol rejection, namespace CIS profile | 0 non-approved cryptographic operations in exercised paths; 0 successful starts with FIPS disabled; 0 TLS 1.0/1.1 handshakes; 0 critical CIS profile findings; at least 1 Pod/template inspected per chart and live namespace | FIPS JSONL, startup negative result, TLS result, CIS JSON |
+| K20-evidence | Evidence packaging, signature verification and tamper rejection | 100% of required scenario IDs and referenced artifacts included; 0 skipped/failed scenarios accepted; 100% SHA-256 hashes match; 1-byte tamper causes verification failure; archive generation under 60s for up to 128 MiB per artifact | run.json, control-matrix.json, SHA256SUMS, signed tar.gz and Sigstore bundle |
+
+Drivers: `tests/e2e/bank-hardening.sh` runs render/unit checks and optionally
+read-only live CIS auditing; `go run ./tests/e2e/hardening` audits stdin JSON/YAML.
+The release workflow gathers scan/SBOM/provenance artifacts. `make evidence`
+packages an actual run directory and requires successful cosign signing.
+K20 here covers only evidence; disconnected installation duration and hardware
+specifications belong to the installation task. No GPU is required for these
+scenarios. RDMA/NCCL hardware qualification is not claimed by these drivers.
+

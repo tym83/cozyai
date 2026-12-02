@@ -388,3 +388,5 @@ hardening:
   noProxy: "localhost,127.0.0.1,.svc,.cluster.local"
   privateOnly: false
   internalIngressClass: ""
+  # Only RFC1918/ULA CIDRs: API, storage and corporate proxy addresses.
+  privateEgressCIDRs: []

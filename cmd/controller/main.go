@@ -51,6 +51,9 @@ func main() {
 }
 
 func run() error {
+	if err := security.WorkloadPolicyFromEnv().Validate(); err != nil {
+		return err
+	}
 	opts := core.Options{}.WithDefaults()
 	baoURL := flag.String("content-transit-url", "", "Enable AISystem key deletion using this OpenBao HTTPS URL")
 	baoToken := flag.String("content-transit-token", "/etc/cozyai/content/transit-token", "Transit deletion token file")

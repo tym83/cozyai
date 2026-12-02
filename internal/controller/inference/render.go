@@ -159,7 +159,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	sharedMemory := resource.MustParse("1Gi")
 	d.Spec.Template.Spec.Volumes = append(d.Spec.Template.Spec.Volumes, corev1.Volume{Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: &sharedMemory}}})
 	d.Spec.Template.Spec.Containers[0].VolumeMounts = append(d.Spec.Template.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{Name: "shm", MountPath: "/dev/shm"})
-	security := &corev1.SecurityContext{RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](65532), AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+	security := &corev1.SecurityContext{ReadOnlyRootFilesystem: core.Ptr(true), RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](65532), AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
 	for i := range d.Spec.Template.Spec.InitContainers {
 		d.Spec.Template.Spec.InitContainers[i].SecurityContext = security.DeepCopy()
 	}

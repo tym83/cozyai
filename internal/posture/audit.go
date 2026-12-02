@@ -5,6 +5,7 @@ package posture
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"strings"
 
@@ -72,6 +73,20 @@ func Audit(objects []object, opts Options) Report {
 		fail := func(control, msg string) { r.Findings = append(r.Findings, Finding{id, control, msg}) }
 		spec := obj(m["spec"])
 		if opts.PrivateOnly {
+			if kind == "NetworkPolicy" {
+				for _, rule := range list(spec["egress"]) {
+					peers := list(obj(rule)["to"])
+					if len(peers) == 0 {
+						fail("K8.egress", "unrestricted egress forbidden")
+					}
+					for _, peer := range peers {
+						if block := obj(obj(peer)["ipBlock"]); block != nil && !security.PrivateCIDR(str(block["cidr"])) {
+							fail("K8.egress", "public egress CIDR forbidden")
+						}
+					}
+				}
+			}
+
 			if kind == "Ingress" && (opts.IngressClass == "" || str(spec["ingressClassName"]) != opts.IngressClass) {
 				fail("K8.ingress", "ingress must use the explicit internal class")
 			}

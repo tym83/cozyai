@@ -6,9 +6,12 @@ package core
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"maps"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -152,6 +155,29 @@ func Apply(ctx context.Context, c client.Client, obj client.Object) error {
 	u, err := ToUnstructured(c.Scheme(), obj)
 	if err != nil {
 		return err
+	}
+	policy := security.WorkloadPolicyFromEnv()
+	hasPods, err := policy.Mutate(u)
+	if err != nil {
+		return err
+	}
+	if hasPods && policy.PrivateOnly {
+		if err := Apply(ctx, c, policy.EgressPolicy(u.GetNamespace())); err != nil {
+			return err
+		}
+	}
+	if hasPods && policy.BundleFile != "" {
+		bundle, err := os.ReadFile(policy.BundleFile)
+		if err != nil {
+			return fmt.Errorf("read corporate CA bundle: %w", err)
+		}
+		if !x509.NewCertPool().AppendCertsFromPEM(bundle) {
+			return fmt.Errorf("corporate CA bundle contains no certificates")
+		}
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-corporate-ca", Namespace: u.GetNamespace(), Labels: map[string]string{api.LabelManaged: "true"}}, Data: map[string]string{"ca-bundle.crt": string(bundle)}}
+		if err := Apply(ctx, c, cm); err != nil {
+			return err
+		}
 	}
 	u.SetManagedFields(nil)
 	u.SetResourceVersion("")

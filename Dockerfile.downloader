@@ -1,23 +1,30 @@
 FROM --platform=$BUILDPLATFORM golang:1.26 AS build
-ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
-COPY cmd/model-artifact ./cmd/model-artifact
-COPY internal/modelartifact ./internal/modelartifact
-COPY internal/telemetry ./internal/telemetry
-COPY internal/version ./internal/version
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /model-artifact ./cmd/model-artifact
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go install oras.land/oras/cmd/oras@v1.2.2 \
-    && if [ -f "/go/bin/${TARGETOS}_${TARGETARCH}/oras" ]; then cp "/go/bin/${TARGETOS}_${TARGETARCH}/oras" /oras; else cp /go/bin/oras /oras; fi
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH
+ARG GOFIPS140=off
+ARG FIPS_MODULE=
+ARG COZYAI_VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFIPS140=$GOFIPS140 go build -trimpath -ldflags "-X github.com/tym83/cozyai/internal/security.RequiredModule=${FIPS_MODULE} -X github.com/tym83/cozyai/internal/version.Version=${COZYAI_VERSION}" -o /model-artifact ./cmd/model-artifact
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFIPS140=$GOFIPS140 go install oras.land/oras/cmd/oras@v1.2.2 && mkdir -p /out && cp /go/bin/$(if [ "$TARGETARCH" = "$(go env GOARCH)" ]; then echo oras; else echo ${TARGETOS}_${TARGETARCH}/oras; fi) /out/oras
 
-FROM python:3.12-slim
+# Match the Debian 12 distroless Python ABI. No package manager or shell is
+# shipped in the runtime. Python/OpenSSL is outside the Go FIPS boundary.
+FROM python:3.11-slim-bookworm AS python-deps
 COPY images/downloader/requirements-test.txt /app/requirements-test.txt
 RUN pip install --no-cache-dir -r /app/requirements-test.txt opentelemetry-sdk==1.45.3 opentelemetry-exporter-otlp-proto-http==1.45.3 modelscan==0.8.8 model-signing==1.0.1 sigstore==3.6.5 pyOpenSSL==25.1.0 huggingface-hub==0.30.2 boto3==1.37.38
 RUN model_signing verify sigstore --help | grep -- --identity_provider
+RUN sed -i '1c#!/usr/bin/python3' /usr/local/bin/model_signing
+
+FROM gcr.io/distroless/python3-debian12:nonroot
+COPY --from=python-deps /usr/local/lib/python3.11/site-packages /app/site-packages
+COPY --from=python-deps /usr/local/bin/model_signing /usr/local/bin/model_signing
 COPY --from=build /model-artifact /usr/local/bin/model-artifact
-COPY --from=build /oras /usr/local/bin/oras
+COPY --from=build /out/oras /usr/local/bin/oras
 COPY images/evaluation/telemetry.py /app/telemetry.py
 COPY images/downloader/downloader.py images/downloader/templates.py /app/
-ENV HOME=/work HF_HOME=/work/hf HF_HUB_DISABLE_TELEMETRY=1 PYTHONDONTWRITEBYTECODE=1 TMPDIR=/work
+ENV PYTHONPATH=/app/site-packages HOME=/work HF_HOME=/work/hf HF_HUB_DISABLE_TELEMETRY=1 PYTHONDONTWRITEBYTECODE=1 TMPDIR=/work
 USER 65532:65532
-ENTRYPOINT ["python", "/app/downloader.py"]
+ENTRYPOINT ["/usr/bin/python3", "/app/downloader.py"]

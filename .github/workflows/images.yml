@@ -8,7 +8,7 @@ on:
         options: [all, downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, sandbox-api, gateway, serverless, meter, meter-agent, runtime-audit]
         default: all
   push:
-    branches: [main]
+    branches: [main, feat/hardening]
     tags: ["v*"]
 permissions:
   contents: read

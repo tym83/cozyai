@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"os"
 
@@ -13,6 +14,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("model-artifact")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

@@ -1,0 +1,181 @@
+package security
+
+import (
+	"fmt"
+	"net/netip"
+	"net/url"
+	"os"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+// WorkloadPolicy is configured by the controller Deployment, itself GitOps-owned.
+// Bundle is projected into each workload namespace before the pod is applied.
+type WorkloadPolicy struct {
+	PrivateEgressCIDRs                         []string
+	HTTPProxy, HTTPSProxy, NoProxy, BundleFile string
+	PrivateOnly                                bool
+	IngressClass                               string
+}
+
+func WorkloadPolicyFromEnv() WorkloadPolicy {
+	return WorkloadPolicy{PrivateEgressCIDRs: strings.FieldsFunc(os.Getenv("COZYAI_PRIVATE_EGRESS_CIDRS"), func(r rune) bool { return r == ',' }), HTTPProxy: os.Getenv("COZYAI_WORKLOAD_HTTP_PROXY"), HTTPSProxy: os.Getenv("COZYAI_WORKLOAD_HTTPS_PROXY"), NoProxy: os.Getenv("COZYAI_WORKLOAD_NO_PROXY"), BundleFile: os.Getenv("COZYAI_WORKLOAD_CA_FILE"), PrivateOnly: os.Getenv("COZYAI_PRIVATE_ONLY") == "true", IngressClass: os.Getenv("COZYAI_INTERNAL_INGRESS_CLASS")}
+}
+func (p WorkloadPolicy) Validate() error {
+	for _, cidr := range p.PrivateEgressCIDRs {
+		if !PrivateCIDR(cidr) {
+			return fmt.Errorf("private-only requires private egress CIDR: %s", cidr)
+		}
+	}
+	if p.PrivateOnly && p.IngressClass == "" {
+		return fmt.Errorf("private-only requires internal ingress class")
+	}
+	for _, raw := range []string{p.HTTPProxy, p.HTTPSProxy} {
+		if raw != "" {
+			u, e := url.Parse(raw)
+			if e != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+				return fmt.Errorf("corporate proxy must be HTTP(S), without embedded credentials")
+			}
+		}
+	}
+	return nil
+}
+
+// Mutate applies corporate configuration to every nested PodSpec, including
+// init containers and third-party CRD podTemplate fields. Reserved fields are
+// overwritten so tenant env entries cannot silently bypass corporate policy.
+func (p WorkloadPolicy) Mutate(u *unstructured.Unstructured) (bool, error) {
+	if err := p.Validate(); err != nil {
+		return false, err
+	}
+	if p.PrivateOnly {
+		switch u.GetKind() {
+		case "Ingress":
+			if err := unstructured.SetNestedField(u.Object, p.IngressClass, "spec", "ingressClassName"); err != nil {
+				return false, err
+			}
+		case "Service":
+			typ, _, _ := unstructured.NestedString(u.Object, "spec", "type")
+			ips, _, _ := unstructured.NestedSlice(u.Object, "spec", "externalIPs")
+			if typ == "LoadBalancer" || typ == "NodePort" || len(ips) > 0 {
+				return false, fmt.Errorf("private-only forbids external Service exposure")
+			}
+		case "NetworkPolicy":
+			// Kubernetes policies are additive. Reject broad or public IP grants rather
+			// than pretending another deny policy can override them.
+			rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "egress")
+			for _, rule := range rules {
+				r, _ := rule.(map[string]any)
+				to, _ := r["to"].([]any)
+				if len(to) == 0 {
+					return false, fmt.Errorf("private-only forbids unrestricted egress")
+				}
+				for _, peer := range to {
+					m, _ := peer.(map[string]any)
+					if block, ok := m["ipBlock"].(map[string]any); ok {
+						raw, _ := block["cidr"].(string)
+						if !PrivateCIDR(raw) {
+							return false, fmt.Errorf("private-only rejects non-private egress CIDR %q", raw)
+						}
+					}
+				}
+			}
+		}
+	}
+	found := false
+	var visit func(map[string]any)
+	visit = func(m map[string]any) {
+		if _, ok := m["containers"].([]any); ok {
+			found = true
+			for _, group := range []string{"containers", "initContainers", "ephemeralContainers"} {
+				cs, _ := m[group].([]any)
+				for _, value := range cs {
+					c, _ := value.(map[string]any)
+					if c == nil {
+						continue
+					}
+					env := map[string]string{}
+					if p.HTTPProxy != "" || p.HTTPSProxy != "" {
+						env["HTTP_PROXY"] = p.HTTPProxy
+						env["http_proxy"] = p.HTTPProxy
+						env["HTTPS_PROXY"] = p.HTTPSProxy
+						env["https_proxy"] = p.HTTPSProxy
+						env["NO_PROXY"] = p.NoProxy
+						env["no_proxy"] = p.NoProxy
+					}
+					if p.BundleFile != "" {
+						for _, key := range []string{"SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE"} {
+							env[key] = "/etc/cozyai/corporate-ca/ca-bundle.crt"
+						}
+					}
+					// Stable ordering avoids spurious SSA updates.
+					for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "AWS_CA_BUNDLE"} {
+						if value, ok := env[key]; ok {
+							c["env"] = upsert(c["env"], map[string]any{"name": key, "value": value})
+						}
+					}
+					if p.BundleFile != "" {
+						c["volumeMounts"] = upsert(c["volumeMounts"], map[string]any{"name": "cozyai-corporate-ca", "mountPath": "/etc/cozyai/corporate-ca", "readOnly": true})
+					}
+				}
+			}
+			if p.BundleFile != "" {
+				m["volumes"] = upsert(m["volumes"], map[string]any{"name": "cozyai-corporate-ca", "configMap": map[string]any{"name": "cozyai-corporate-ca", "items": []any{map[string]any{"key": "ca-bundle.crt", "path": "ca-bundle.crt"}}}})
+			}
+			return
+		}
+		for _, v := range m {
+			switch v := v.(type) {
+			case map[string]any:
+				visit(v)
+			case []any:
+				for _, child := range v {
+					if obj, ok := child.(map[string]any); ok {
+						visit(obj)
+					}
+				}
+			}
+		}
+	}
+	if spec, ok := u.Object["spec"].(map[string]any); ok {
+		visit(spec)
+	}
+	return found, nil
+}
+func upsert(v any, item map[string]any) []any {
+	items, _ := v.([]any)
+	out := make([]any, 0, len(items)+1)
+	for _, existing := range items {
+		m, _ := existing.(map[string]any)
+		if m["name"] != item["name"] {
+			out = append(out, existing)
+		}
+	}
+	return append(out, item)
+}
+
+// PrivateCIDR accepts only complete RFC1918/ULA subnets, never a prefix whose
+// first address is private but whose range extends into public address space.
+func PrivateCIDR(raw string) bool {
+	p, err := netip.ParsePrefix(raw)
+	if err != nil {
+		return false
+	}
+	for _, allowed := range strings.Fields("10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7") {
+		a := netip.MustParsePrefix(allowed)
+		if p.Bits() >= a.Bits() && a.Contains(p.Masked().Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+// EgressPolicy denies public destinations for every controller-owned pod.
+func (p WorkloadPolicy) EgressPolicy(namespace string) *unstructured.Unstructured {
+	rules := []any{map[string]any{"to": []any{map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "kube-system"}}, "podSelector": map[string]any{"matchLabels": map[string]any{"k8s-app": "kube-dns"}}}}, "ports": []any{map[string]any{"port": int64(53), "protocol": "UDP"}, map[string]any{"port": int64(53), "protocol": "TCP"}}}}
+	for _, cidr := range p.PrivateEgressCIDRs {
+		rules = append(rules, map[string]any{"to": []any{map[string]any{"ipBlock": map[string]any{"cidr": cidr}}}})
+	}
+	return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": map[string]any{"name": "cozyai-private-egress", "namespace": namespace}, "spec": map[string]any{"podSelector": map[string]any{"matchLabels": map[string]any{"ai.aenix.io/managed": "true"}}, "policyTypes": []any{"Egress"}, "egress": rules}}}
+}

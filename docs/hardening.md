@@ -1,0 +1,109 @@
+# Platform hardening
+
+The bank profile covers platform Go services and Kubernetes objects. It is not a
+certification of the whole platform, the cluster OS, Python inference engines,
+GPU firmware or customer images. Treat those as separate assurance boundaries.
+
+## Cryptography
+
+Every platform Go binary calls `security.Startup` before creating clients or
+listeners. It checks an RFC 4231 HMAC-SHA256 vector. Go's cryptographic module
+performs its own integrity and algorithm self-tests. FIPS images are built with
+`GOFIPS140=v1.0.0`; a linked module requirement prevents `GODEBUG=fips140=off`
+from silently disabling FIPS mode. Standard images are not FIPS images.
+
+Use the version tag with suffix `-fips`, preferably pinned by digest. The
+model-artifact helper in the downloader has the same build policy; Python,
+OpenSSL and model-signing dependencies in that image are outside the Go module
+boundary. A downloader suffix alone does not certify its Python cryptography.
+
+The frozen Go module has [CMVP certificate 5247](https://csrc.nist.gov/CSRC/media/projects/cryptographic-module-validation-program/documents/security-policies/140sp5247.pdf).
+Deployment must satisfy its operating-environment and security-policy conditions.
+The [Go FIPS guide](https://go.dev/doc/security/fips140) explains this boundary.
+Never substitute `latest` for the frozen module in an approved release.
+
+Outbound default HTTP transports and the meter admission webhook require TLS
+1.2 or later. TLS 1.2 permits only ECDHE RSA/ECDSA with AES-128/256-GCM; P-256
+and P-384 are the configured groups. The FIPS module restricts TLS 1.3 and
+other standard-library TLS users. The ingress controller terminates external
+TLS: configure that controller with TLS 1.2/1.3 and the same approved suites.
+An application chart cannot alter a shared ingress controller's TLS policy.
+Internal plaintext services need the deployment's approved mTLS/service-mesh
+profile where encryption in transit is required.
+
+CI executes authentication, signatures, S3, TLS, usage and gateway paths with
+`GODEBUG=fips140=only`. This is a test-only fail-fast setting, not a production
+recommendation. Static import review rejects unreviewed primitives. Valkey
+script cache hashes are obtained from the server, not computed using SHA-1 in
+Go. Deterministic fallback batch request IDs use SHA-256 UUIDv8; existing stored
+batch results remain keyed by batch and line. Strict limits tests require an
+external Valkey service because the in-process fake implements SHA-1 itself.
+
+## Corporate network
+
+Both charts accept the same `hardening` values:
+
+```yaml
+hardening:
+  caBundleConfigMap: corporate-roots
+  httpProxy: http://proxy.bank.internal:3128
+  httpsProxy: http://proxy.bank.internal:3128
+  noProxy: localhost,127.0.0.1,.svc,.cluster.local
+  privateOnly: true
+  internalIngressClass: bank-internal
+  privateEgressCIDRs: [10.20.0.0/16, 192.168.40.10/32]
+```
+
+Create the ConfigMap in the release namespace with key `ca-bundle.crt`. Supply
+the complete approved PEM trust bundle, including roots required for public
+services if those remain allowed. This replaces the effective Go trust file;
+it is not a request to trust every system root. Never put proxy passwords in
+values. Use a bank-managed authenticated egress gateway if credentials are needed.
+
+Every chart component receives upper/lowercase proxy variables and Go, Python,
+curl and Node trust variables. The controller projects a validated CA ConfigMap
+into each workload namespace and injects it into all containers and init
+containers through `core.Apply`, including nested CRD pod templates. The
+reserved env variables override user entries. New reconcilers must use this
+common apply path. A client that ignores proxy/CA environment variables needs
+its own adapter; arbitrary user applications cannot be made compliant merely
+by mounting a bundle. JVM trust stores require an application-specific adapter.
+Restart long-lived processes after CA changes because TLS pools may be cached.
+
+In private-only mode, platform and generated ingresses use the explicit internal
+class. Public LoadBalancer/NodePort/externalIP Services are rejected by the
+controller. Namespace egress allows DNS and only listed RFC1918/ULA CIDRs;
+public grants in controller-managed NetworkPolicies are rejected. Configure
+proxy addresses, Kubernetes API, storage and private workload routes explicitly.
+NetworkPolicies are additive: do not install another policy granting public
+egress. The live audit checks the union of namespace objects. The internal
+IngressClass must actually point to a privately addressed controller, and private
+DNS/TLS secrets must be provisioned by the bank. Changing a class name alone
+cannot convert a public load balancer to a private one.
+
+Set `gateway.ingress.host` for an arbitrary API hostname; `domain` remains the
+fallback. Serverless, meter and controller workload domain/class/issuer settings
+are independently configurable. Workload clusters still use authenticated HTTPS
+routes; private DNS and routing replace public reachability, never authentication.
+
+## Container and namespace profile
+
+Platform images use distroless and UID/GID 65532. Charts set non-root,
+read-only root filesystem, RuntimeDefault seccomp, no privilege escalation and
+drop ALL capabilities. Writable journals and temporary files use explicit
+volumes. The downloader uses distroless Python with dependencies installed in a
+separate build stage. Third-party engine images retain their own supply chain.
+
+Audit rendered or live objects:
+
+```sh
+helm template bank charts/cozyai-platform -n cozy-ai | go run ./tests/e2e/hardening
+kubectl -n cozy-ai get pods,deployments,statefulsets,daemonsets,jobs,cronjobs,services,ingresses,networkpolicies -o json |
+  go run ./tests/e2e/hardening --private-only --internal-ingress-class=bank-internal --corporate-ca --proxy
+```
+
+The CIS-style profile checks Pod specs, init/ephemeral containers, host
+namespaces, hostPath, capability grants, seccomp and rootfs. It fails on zero
+Pod coverage. It is deliberately a namespace-object assessment, not kube-bench
+node/control-plane certification. Use the bank's kube-bench distribution for
+node, kubelet, etcd and API-server controls.

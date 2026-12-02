@@ -52,3 +52,14 @@ app.kubernetes.io/component: {{ .name }}
 {{- required "privateOnly requires hardening.internalIngressClass" .root.Values.hardening.internalIngressClass -}}
 {{- else -}}{{ .class }}{{- end -}}
 {{- end -}}
+
+{{- define "cozyai.validatePrivateCIDRs" -}}
+{{- range .Values.hardening.privateEgressCIDRs -}}
+{{- $parts := splitList "/" . -}}
+{{- if ne (len $parts) 2 -}}{{ fail "private egress requires CIDR notation" }}{{- end -}}
+{{- $ip := index $parts 0 -}}{{- $bits := int (index $parts 1) -}}
+{{- $v4 := and (le $bits 32) (or (and (hasPrefix "10." $ip) (ge $bits 8)) (and (regexMatch "^172\\.(1[6-9]|2[0-9]|3[01])\\." $ip) (ge $bits 12)) (and (hasPrefix "192.168." $ip) (ge $bits 16))) -}}
+{{- $v6 := and (regexMatch "^(fc|fd|FC|FD)[0-9a-fA-F]{2}:" $ip) (ge $bits 7) (le $bits 128) -}}
+{{- if not (or $v4 $v6) -}}{{ fail "private egress CIDRs must be contained in RFC1918 or IPv6 ULA ranges" }}{{- end -}}
+{{- end -}}
+{{- end -}}
