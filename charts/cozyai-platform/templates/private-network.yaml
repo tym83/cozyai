@@ -1,3 +1,4 @@
+{{- if not (kindIs "bool" .Values.hardening.privateOnly) }}{{ fail "hardening.privateOnly must be a boolean" }}{{ end }}
 {{- if .Values.hardening.privateOnly }}
 {{- include "cozyai.validatePrivateCIDRs" . }}
 {{- $_ := required "privateOnly requires hardening.internalIngressClass" .Values.hardening.internalIngressClass }}

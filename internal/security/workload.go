@@ -13,6 +13,7 @@ import (
 // WorkloadPolicy is configured by the controller Deployment, itself GitOps-owned.
 // Bundle is projected into each workload namespace before the pod is applied.
 type WorkloadPolicy struct {
+	configurationError                         string
 	PrivateEgressCIDRs                         []string
 	HTTPProxy, HTTPSProxy, NoProxy, BundleFile string
 	PrivateOnly                                bool
@@ -20,9 +21,18 @@ type WorkloadPolicy struct {
 }
 
 func WorkloadPolicyFromEnv() WorkloadPolicy {
-	return WorkloadPolicy{PrivateEgressCIDRs: strings.FieldsFunc(os.Getenv("COZYAI_PRIVATE_EGRESS_CIDRS"), func(r rune) bool { return r == ',' }), HTTPProxy: os.Getenv("COZYAI_WORKLOAD_HTTP_PROXY"), HTTPSProxy: os.Getenv("COZYAI_WORKLOAD_HTTPS_PROXY"), NoProxy: os.Getenv("COZYAI_WORKLOAD_NO_PROXY"), BundleFile: os.Getenv("COZYAI_WORKLOAD_CA_FILE"), PrivateOnly: os.Getenv("COZYAI_PRIVATE_ONLY") == "true", IngressClass: os.Getenv("COZYAI_INTERNAL_INGRESS_CLASS")}
+	mode := os.Getenv("COZYAI_PRIVATE_ONLY")
+	p := WorkloadPolicy{PrivateEgressCIDRs: strings.FieldsFunc(os.Getenv("COZYAI_PRIVATE_EGRESS_CIDRS"), func(r rune) bool { return r == ',' }), HTTPProxy: os.Getenv("COZYAI_WORKLOAD_HTTP_PROXY"), HTTPSProxy: os.Getenv("COZYAI_WORKLOAD_HTTPS_PROXY"), NoProxy: os.Getenv("COZYAI_WORKLOAD_NO_PROXY"), BundleFile: os.Getenv("COZYAI_WORKLOAD_CA_FILE"), PrivateOnly: mode == "true", IngressClass: os.Getenv("COZYAI_INTERNAL_INGRESS_CLASS")}
+	if mode != "" && mode != "true" && mode != "false" {
+		p.configurationError = "COZYAI_PRIVATE_ONLY must be true or false"
+	}
+	return p
 }
+
 func (p WorkloadPolicy) Validate() error {
+	if p.configurationError != "" {
+		return fmt.Errorf("%s", p.configurationError)
+	}
 	for _, cidr := range p.PrivateEgressCIDRs {
 		if !PrivateCIDR(cidr) {
 			return fmt.Errorf("private-only requires private egress CIDR: %s", cidr)

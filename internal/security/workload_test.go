@@ -68,3 +68,14 @@ func TestPrivatePolicy(t *testing.T) {
 		t.Fatal("missing class accepted")
 	}
 }
+
+func TestPrivateModeMalformedFailsClosed(t *testing.T) {
+	for _, mode := range []string{"yes", "TRUE", "1"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("COZYAI_PRIVATE_ONLY", mode)
+			if err := WorkloadPolicyFromEnv().Validate(); err == nil {
+				t.Fatal("malformed private mode silently disabled policy")
+			}
+		})
+	}
+}

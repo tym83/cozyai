@@ -10,6 +10,12 @@ go test -count=1 -json ./internal/security ./internal/posture ./internal/control
 python3 -m unittest discover -s tools -p 'test_*.py' > "$out/evidence-tests.log" 2>&1
 for chart in charts/*; do
   name=$(basename "$chart")
+  if helm template bank "$chart" --set-string hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal >/dev/null 2>&1; then
+    echo "malformed privateOnly accepted: $chart" >&2; exit 1
+  fi
+  if helm template bank "$chart" --set hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal --set 'hardening.privateEgressCIDRs[0]=0.0.0.0/0' >/dev/null 2>&1; then
+    echo "public CIDR accepted in private mode: $chart" >&2; exit 1
+  fi
   helm template bank "$chart" --namespace cozy-ai --set hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal --set hardening.caBundleConfigMap=bank-roots --set hardening.httpsProxy=http://proxy.internal:3128 > "$out/$name.yaml"
   go run ./tests/e2e/hardening --private-only --internal-ingress-class=bank-internal --corporate-ca --proxy < "$out/$name.yaml" > "$out/$name-audit.json"
 done
