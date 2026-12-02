@@ -231,3 +231,43 @@ func TestAMRAndTokenAge(t *testing.T) {
 		})
 	}
 }
+
+func TestCorporateGroupPathsAreExact(t *testing.T) {
+	fi := newFakeIssuer(t)
+	a, err := NewOIDC(context.Background(), OIDCConfig{
+		IssuerURL: fi.srv.URL, ClientID: "cozyai", RequiredACR: []string{"urn:bank:mfa"},
+		GroupMappings: map[string][]Membership{
+			"/bank-developers": {{Tenant: "tenant-path", Role: RoleDeveloper}},
+			"bank-developers":  {{Tenant: "tenant-plain", Role: RoleDeveloper}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ group, tenant string }{
+		{"/bank-developers", "tenant-path"},
+		{"bank-developers", "tenant-plain"},
+		{"//bank-developers", ""},
+		{"/BANK-developers", ""},
+	} {
+		t.Run(tc.group, func(t *testing.T) {
+			u, err := a.Authenticate(context.Background(), fi.token(t, map[string]any{
+				"sub": "person", "acr": "urn:bank:mfa", "groups": []string{tc.group},
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(u.Groups) != 1 || u.Groups[0] != tc.group {
+				t.Fatalf("group rewritten: %+v", u.Groups)
+			}
+			key, err := Key(u, "")
+			if tc.tenant == "" {
+				if err == nil {
+					t.Fatal("unmapped spelling authorized")
+				}
+			} else if err != nil || key.Tenant != tc.tenant {
+				t.Fatalf("wrong membership: %+v, %v", key, err)
+			}
+		})
+	}
+}

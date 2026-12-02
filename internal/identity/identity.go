@@ -236,7 +236,11 @@ func (o *OIDC) Authenticate(ctx context.Context, raw string) (User, error) {
 			if !ok {
 				continue
 			}
-			s = strings.TrimPrefix(s, "/")
+			// Corporate mappings use the exact signed group identifier. Only
+			// the legacy Cozystack regex adapter normalizes Keycloak paths.
+			if len(o.cfg.GroupMappings) == 0 {
+				s = strings.TrimPrefix(s, "/")
+			}
 			u.Groups = append(u.Groups, o.cfg.GroupsPrefix+s)
 			if len(o.cfg.GroupMappings) > 0 {
 				u.Memberships = append(u.Memberships, o.cfg.GroupMappings[s]...)
