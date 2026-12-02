@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,10 @@ type auditLifetime struct {
 	UID                                string `json:"uid"`
 	Created, Deleted, Started, Killing time.Time
 	AuditIDs                           []string `json:"auditIDs"`
+	Resource, Node                     string
+	Billable                           bool
+	Spans                              []auditSpan
+	Observed                           time.Time
 }
 
 // Read the API server's own audit stream and kubelet Events directly. Neither
@@ -36,7 +41,8 @@ func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[s
 		t.Fatal(err)
 	}
 	observed := map[string]*auditLifetime{}
-	since := metav1.NewTime(from)
+	since := metav1.NewTime(from.Add(-7 * 24 * time.Hour))
+	var records []auditRecord
 	limit := int64(16 << 20)
 	for _, pod := range pods.Items {
 		for _, container := range pod.Spec.Containers {
@@ -47,43 +53,27 @@ func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[s
 			if err != nil {
 				t.Fatal("independent API audit stream unavailable")
 			}
+			if int64(len(raw)) >= limit {
+				t.Fatal("audit log truncated; complete independent evidence required")
+			}
 			for _, line := range strings.Split(string(raw), "\n") {
-				var event struct {
-					APIVersion, Kind, Stage, Verb, AuditID string
-					StageTimestamp                         time.Time
-					ObjectRef                              struct{ Resource, Namespace, UID string }
-					ResponseObject                         struct{ Metadata struct{ UID string } }
-					ResponseStatus                         struct{ Code int }
-				}
-				if json.Unmarshal([]byte(line), &event) != nil || !strings.HasPrefix(event.APIVersion, "audit.k8s.io/") || event.Stage != "ResponseComplete" || event.ObjectRef.Resource != "pods" || event.ResponseStatus.Code >= 400 || event.StageTimestamp.Before(from) || event.StageTimestamp.After(to) {
-					continue
-				}
-				if event.ObjectRef.Namespace != tenant && !strings.HasPrefix(event.ObjectRef.Namespace, "cozyai-e2e") {
-					continue
-				}
-				uid := event.ObjectRef.UID
-				if uid == "" {
-					uid = event.ResponseObject.Metadata.UID
-				}
-				if uid == "" {
-					continue
-				}
-				v := observed[uid]
-				if v == nil {
-					v = &auditLifetime{UID: uid}
-					observed[uid] = v
-				}
-				switch event.Verb {
-				case "create":
-					v.Created = event.StageTimestamp
-					v.AuditIDs = append(v.AuditIDs, event.AuditID)
-				case "delete":
-					v.Deleted = event.StageTimestamp
-					v.AuditIDs = append(v.AuditIDs, event.AuditID)
+				var event auditRecord
+				if json.Unmarshal([]byte(line), &event) == nil && strings.HasPrefix(event.APIVersion, "audit.k8s.io/") && event.Stage == "ResponseComplete" && event.ResponseStatus.Code >= 200 && event.ResponseStatus.Code < 400 {
+					records = append(records, event)
 				}
 			}
 		}
 	}
+	sort.SliceStable(records, func(i, j int) bool { return records[i].StageTimestamp.Before(records[j].StageTimestamp) })
+	seen := map[string]bool{}
+	for _, event := range records {
+		if seen[event.AuditID] || event.AuditID == "" {
+			continue
+		}
+		seen[event.AuditID] = true
+		observeAudit(observed, event, tenant)
+	}
+
 	raw, err := cp(strings.TrimPrefix(tenant, "tenant-"), nil, "get", "events", "--all-namespaces", "-o", "json")
 	if err != nil {
 		t.Fatal("independent kubelet events unavailable")
@@ -122,12 +112,41 @@ func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[s
 }
 func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, strict bool) {
 	baseline := independentLifetimes(t, tenant, from, to)
+	// The privileged guest Job records its restored wall clock immediately before
+	// poweroff; this evidence is independent of the meter and its agent.
+	if chaos, ok := r.Measured["chaos"].(map[string]any); ok && chaos["nodeStopped"] == true {
+		stamp, ok := chaos["shutdownUnixSeconds"].(float64)
+		if !ok {
+			t.Fatal("independent shutdown timestamp missing")
+		}
+		end := time.Unix(0, int64(stamp*1e9)).UTC()
+		for uid, v := range baseline {
+			if uid == chaos["nodeUID"] || v.Resource == "pods" && v.Node == chaos["nodeName"] && v.Killing.IsZero() {
+				v.Killing = end
+				if v.Resource == "nodes" {
+					for i := range v.Spans {
+						if v.Spans[i].Start.Before(end) && (v.Spans[i].End.IsZero() || v.Spans[i].End.After(end)) {
+							v.Spans[i].End = end
+						}
+					}
+				}
+			}
+		}
+	}
 	r.Measured["independentAuditObjects"] = len(baseline)
 	if len(baseline) == 0 {
 		t.Fatal("no independent Kubernetes audit evidence; interval-derived timestamps cannot substitute")
 	}
 	db := usageDB(t)
-	rows, err := db.Query(context.Background(), `SELECT object_uid, product, sum(extract(epoch FROM least(coalesce(end_at,checkpoint_at),$3)-greatest(start_at,$2))) FROM usage_intervals WHERE tenant=$1 AND start_at<$3 AND coalesce(end_at,checkpoint_at)>$2 AND billable GROUP BY object_uid,product`, tenant, from, to)
+	selected := []string{}
+	if ids, ok := r.Measured["chaosObjectUIDs"].([]string); ok {
+		selected = ids
+	}
+	selectedSet := map[string]bool{}
+	for _, id := range selected {
+		selectedSet[id] = true
+	}
+	rows, err := db.Query(context.Background(), `SELECT object_uid, product, sum(extract(epoch FROM least(coalesce(end_at,checkpoint_at),$3)-greatest(start_at,$2))) FROM usage_intervals WHERE tenant=$1 AND start_at<$3 AND coalesce(end_at,checkpoint_at)>$2 AND billable AND (cardinality($4::text[])=0 OR object_uid=ANY($4)) GROUP BY object_uid,product`, tenant, from, to, selected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +155,7 @@ func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, stri
 	counts := [2]int{}
 	missing := 0
 	evidence := []auditLifetime{}
+	compared := map[string]bool{}
 	for rows.Next() {
 		var uid, product string
 		var measured float64
@@ -146,22 +166,16 @@ func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, stri
 			continue
 		}
 		v := baseline[uid]
-		if v == nil || v.Created.IsZero() || v.Deleted.IsZero() || v.Started.IsZero() || v.Killing.IsZero() {
+		if v == nil {
 			missing++
 			continue
 		}
-		start, end := v.Started, v.Killing
-		if start.Before(from) {
-			start = from
-		}
-		if end.After(to) {
-			end = to
-		}
-		seconds := end.Sub(start).Seconds()
-		if seconds <= 0 {
-			t.Error("invalid independent lifetime")
+		seconds, complete := auditSeconds(v, from, to)
+		if !complete || seconds <= 0 {
+			missing++
 			continue
 		}
+
 		index := 0
 		if product == "vm" || product == "warm-node" {
 			index = 1
@@ -170,11 +184,20 @@ func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, stri
 		totalError[index] += math.Abs(seconds - measured)
 		counts[index]++
 		evidence = append(evidence, *v)
+		compared[uid] = true
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	r.Measured["independentLifetimes"] = evidence
+	for uid, v := range baseline {
+		if !v.Billable || compared[uid] || len(selectedSet) > 0 && !selectedSet[uid] {
+			continue
+		}
+		if seconds, complete := auditSeconds(v, from, to); complete && seconds > 0 {
+			missing++
+		}
+	}
+	r.Measured["independentLifetimes/"+tenant] = evidence
 	r.Measured["missingAuditEvidence"] = missing
 	if missing != 0 {
 		t.Error("billable intervals lack independent audit/kubelet evidence", missing)
@@ -186,8 +209,8 @@ func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, stri
 		}
 		percent := 100 * totalError[i] / expected[i]
 		threshold := []float64{0.5, 0.1}[i]
-		r.Measured[label+"DriftPercent"] = percent
-		r.Measured[label+"Compared"] = counts[i]
+		r.Measured[tenant+"/"+label+"DriftPercent"] = percent
+		r.Measured[tenant+"/"+label+"Compared"] = counts[i]
 		if percent > threshold || strict && percent == threshold {
 			t.Error(label+" drift exceeds error budget", percent)
 		}

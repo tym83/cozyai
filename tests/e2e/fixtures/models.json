@@ -4,10 +4,9 @@
   "items": [
     {
       "apiVersion": "ai.aenix.io/v1alpha1",
-      "kind": "Model",
+      "kind": "ClusterModel",
       "metadata": {
         "name": "e2e-qwen",
-        "namespace": "tenant-aiprov",
         "annotations": {
           "ai.aenix.io/managed-by": "gitops"
         },
@@ -54,7 +53,7 @@
           {
             "name": "base",
             "model": {
-              "kind": "Model",
+              "kind": "ClusterModel",
               "name": "e2e-qwen"
             },
             "weight": 100
@@ -73,10 +72,9 @@
     },
     {
       "apiVersion": "ai.aenix.io/v1alpha1",
-      "kind": "Model",
+      "kind": "ClusterModel",
       "metadata": {
         "name": "e2e-embedding",
-        "namespace": "tenant-aiprov",
         "annotations": {
           "ai.aenix.io/managed-by": "gitops"
         },
@@ -123,7 +121,7 @@
           {
             "name": "base",
             "model": {
-              "kind": "Model",
+              "kind": "ClusterModel",
               "name": "e2e-embedding"
             },
             "weight": 100
