@@ -14,9 +14,11 @@ import (
 
 	"github.com/tym83/cozyai/internal/telemetry"
 
+	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -145,7 +147,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	managerOptions := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: ":8082"}}
+	managerOptions := ctrl.Options{Scheme: scheme, Cache: controllerCache(opts.ControllerNamespace), LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: ":8082"}}
 	if *certs != "" {
 		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs})
 	}
@@ -205,4 +207,13 @@ func run() error {
 		return err
 	}
 	return mgr.Start(ctx)
+}
+
+// controllerCache confines the activation Lease informer to the namespace in
+// which the chart grants lease permissions. An unscoped watch receives 403 and
+// prevents the entire manager cache (including model controllers) from syncing.
+func controllerCache(namespace string) cache.Options {
+	return cache.Options{ByObject: map[client.Object]cache.ByObject{
+		&coordinationv1.Lease{}: {Namespaces: map[string]cache.Config{namespace: {}}},
+	}}
 }
