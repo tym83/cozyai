@@ -49,6 +49,7 @@ spec:
       sandboxApi: {tag: "sha-${COZYAI_REVISION}"}
     controller:
       domain: workshop.aenix.io
+      workloadIngressNamespace: cozy-ingress-nginx
       modelBucket: bucket-eedf397e-2fb6-477d-801d-f196aa2365fa
       modelBucketEndpoint: https://s3.workshop.aenix.io
       modelBucketCIDRs: [95.217.172.133/32]
