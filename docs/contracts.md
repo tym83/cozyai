@@ -339,3 +339,9 @@ key writer (migration 0006). Nonempty bindings cannot be detached/reassigned;
 policy deletion never turns an agent key into an ordinary inference key.
 Agent API-key requests require an exact binding; OIDC users retain their verified
 subject bindings. Tenant UsagePolicy suspension applies to both agent routes.
+
+`EvaluationSchedule.spec.mode: monitor` runs periodic safety checks without a
+canary or baseline, in the organization base/nonprod/prod namespace. The absolute
+`maxFailurePercent` ceiling controls its Healthy condition; a failed report
+does not stop future runs and never creates a rollback request. Default canary
+mode retains the existing production rollback contract.

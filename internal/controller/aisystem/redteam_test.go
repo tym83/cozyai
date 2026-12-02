@@ -2,8 +2,10 @@ package aisystem
 
 import (
 	"encoding/json"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"strings"
 	"testing"
+	"time"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/workload"
@@ -61,5 +63,44 @@ func TestRedTeamJobReportIntoEvaluation(t *testing.T) {
 				t.Fatal("red team ran on management")
 			}
 		})
+	}
+}
+
+func TestPeriodicSafetyScheduleWithoutCanary(t *testing.T) {
+	now := time.Unix(1800000000, 0).UTC()
+	spec := evaluation().Spec
+	spec.Suite.Kind = "safety"
+	spec.Suite.Engine = "pyrit"
+	schedule := &api.EvaluationSchedule{ObjectMeta: metav1.ObjectMeta{Name: "daily", Namespace: "tenant-bank-nonprod", UID: "schedule", Generation: 1}, Spec: api.EvaluationScheduleSpec{Organization: "bank", Mode: "monitor", Interval: metav1.Duration{Duration: time.Minute}, Template: spec, MaxFailurePercent: ptr(int32(1))}}
+	c := fake.NewClientBuilder().WithScheme(scheme()).WithObjects(schedule).WithStatusSubresource(schedule, &api.Evaluation{}).Build()
+	r := &ScheduleReconciler{Client: c, Now: func() time.Time { return now }}
+	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(schedule)}
+	for range 2 {
+		if _, err := r.Reconcile(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var evaluations api.EvaluationList
+	_ = c.List(t.Context(), &evaluations)
+	if len(evaluations.Items) != 1 {
+		t.Fatalf("duplicate/absent scheduled run: %d", len(evaluations.Items))
+	}
+	e := &evaluations.Items[0]
+	e.Status.Phase = "Complete"
+	e.Status.Scores = map[string]float64{"failure_rate": .02, "attempts": 100}
+	if err := c.Status().Update(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := r.Reconcile(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Get(t.Context(), req.NamespacedName, schedule)
+	if !meta.IsStatusConditionFalse(schedule.Status.Conditions, "Healthy") || schedule.Status.RollbackRequest != "" {
+		t.Fatal(schedule.Status)
+	}
+	_ = c.List(t.Context(), &evaluations)
+	if len(evaluations.Items) != 2 {
+		t.Fatal("monitor stopped after failed threshold")
 	}
 }

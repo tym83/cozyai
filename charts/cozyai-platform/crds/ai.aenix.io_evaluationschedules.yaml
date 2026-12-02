@@ -45,12 +45,28 @@ spec:
                 type: string
               lowerIsBetter:
                 type: boolean
+              maxFailurePercent:
+                default: 1
+                description: MaxFailurePercent is the absolute failure-rate ceiling
+                  for monitor mode.
+                format: int32
+                maximum: 100
+                minimum: 0
+                type: integer
               maxRegressionPercent:
                 format: int32
                 maximum: 100
                 minimum: 0
                 type: integer
               metric:
+                type: string
+              mode:
+                default: canary
+                description: Mode separates periodic safety monitoring from production
+                  canary rollback.
+                enum:
+                - canary
+                - monitor
                 type: string
               organization:
                 type: string
@@ -139,13 +155,18 @@ spec:
                 - suite
                 type: object
             required:
-            - baseline
             - interval
             - maxRegressionPercent
             - metric
             - organization
             - template
             type: object
+            x-kubernetes-validations:
+            - message: monitor requires a red-team safety suite; canary requires a
+                baseline
+              rule: '(has(self.mode) && self.mode == ''monitor'') ? (self.template.suite.kind
+                == ''safety'' && has(self.template.suite.engine)) : (has(self.baseline)
+                && size(self.baseline) > 0)'
           status:
             properties:
               conditions:

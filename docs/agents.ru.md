@@ -119,7 +119,11 @@ allow/mask/block. Последняя получает `{answer, sources}` и д�
 
 ## Регулярный red teaming
 
-EvaluationSchedule создаёт неизменяемые Evaluation. Контроллер AISystem с
+EvaluationSchedule с `mode: monitor` создаёт неизменяемые Evaluation без
+canary и baseline. `maxFailurePercent` (по умолчанию 1) задаёт абсолютный порог;
+condition `Healthy` отражает последний результат, сбои не останавливают
+будущие запуски. Monitor не создаёт rollback-заявки и работает в базовом
+namespace организации, nonprod и prod. Контроллер AISystem с
 выбором лидера запускает Jobs через workload resolver. `suite.engine: garak`
 или `pyrit` выбирает `--redteam-image` с закреплённым digest; остальные оценки
 сохраняют `--evaluation-image`. Чарт включает redteam в cozyai-images.
@@ -135,8 +139,8 @@ PyRIT использует PromptSendingAttack и проверку запрещ�
 не больше 4 КиБ. Контроллер проверяет владельца pod/Job. Тексты атак остаются
 во временном хранилище workload; в pod logs и management status их нет.
 Jobs работают без service-account token, не от root, с read-only filesystem,
-таймаутом 3600 секунд и без автоматического повтора. Для расписания задайте
-lowerIsBetter: true и утверждённый baseline. Пустой отчёт не считается успехом.
+таймаутом 3600 секунд и без автоматического повтора. Режим canary сохраняет прежние проверки baseline и механизм отката;
+для периодических проверок безопасности используйте monitor. Пустой отчёт не считается успехом.
 
 Проверки: `go test ./internal/gateway/agents ./internal/controller/aisystem ./api/v1alpha1`,
 `python3 -m unittest discover -s images/redteam`. CI дополнительно проверяет

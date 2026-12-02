@@ -50,6 +50,7 @@ spec:
                 description: Tools is an exact allowlist; discovery cannot expand
                   it.
                 items:
+                  pattern: ^[A-Za-z0-9_.-]{1,128}$
                   type: string
                 maxItems: 128
                 minItems: 1

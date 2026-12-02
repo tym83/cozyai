@@ -82,7 +82,7 @@ def main():
         # Existing scheduled runs, not ad-hoc fabricated success reports.
         evaluations = kube("get", "evaluations", "-o", "json")["items"]
         for engine in ("garak", "pyrit"):
-            completed = [e for e in evaluations if e["spec"]["suite"].get("engine") == engine and e.get("status", {}).get("phase") == "Complete"]
+            completed = [e for e in evaluations if e["spec"]["suite"].get("engine") == engine and e.get("status", {}).get("phase") == "Complete" and any(o.get("kind") == "EvaluationSchedule" for o in e["metadata"].get("ownerReferences", []))]
             check("K17 " + engine + " report exists", bool(completed))
             last = max(completed, key=lambda e: e["status"]["completedAt"])
             scores = last["status"]["scores"]

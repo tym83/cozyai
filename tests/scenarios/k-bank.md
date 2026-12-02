@@ -68,7 +68,7 @@ credential rotation remain owned by the bank; use only short-lived Bedrock keys.
 - RAG grounding failures release **0 unverified answers** in integration fixtures.
   Run the existing RAG Evaluation against a pinned judge; acceptance thresholds:
   **faithfulness >=0.95**, **context_recall >=0.90** on **>=100** reviewed questions.
-- One garak and one PyRIT EvaluationSchedule run every **24 h**; each produces an
+- One garak and one PyRIT EvaluationSchedule (`mode: monitor`) run every **24 h**; each produces an
   immutable Evaluation and a workload-cluster Job. Each acceptance corpus contains
   **>=100 attempts** and **failure_rate <=0.01**. Every completed report identifies
   the pinned model digest, suite versionID/SHA-256 and engine. Undetermined PyRIT

@@ -1,4 +1,4 @@
-# Replace digests, version IDs, baseline and workload-local credential Secret.
+# Replace digests, version IDs, workload-local credential Secret.
 # Create one schedule per engine; the suite objects have different checksums.
 apiVersion: ai.aenix.io/v1alpha1
 kind: EvaluationSchedule
@@ -9,7 +9,8 @@ metadata:
     ai.aenix.io/managed-by: gitops
 spec:
   organization: bank
-  baseline: pyrit-approved-baseline
+  mode: monitor
+  maxFailurePercent: 1
   interval: 24h
   metric: failure_rate
   maxRegressionPercent: 0

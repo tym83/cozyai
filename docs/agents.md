@@ -128,7 +128,11 @@ interface; string patterns alone do not provide semantic detection.
 
 ## Scheduled red teaming
 
-`EvaluationSchedule` creates immutable `Evaluation` objects; the leader-elected
+`EvaluationSchedule` with `mode: monitor` creates immutable `Evaluation` objects
+without requiring a canary or baseline; `maxFailurePercent` (default 1) sets an
+absolute ceiling. Its `Healthy` condition reports the last result, and failures
+do not stop future runs. Monitor mode does not create rollback requests.
+The organization tenant may be its base namespace, nonprod or prod. the leader-elected
 AISystem reconciler runs Jobs through the workload resolver, never on management.
 Safety suites with `suite.engine: garak | pyrit` select `--redteam-image`, which
 must be pinned by digest. Other suites keep `--evaluation-image`. The chart's
@@ -151,8 +155,8 @@ The controller verifies Job/pod ownership and copies scores into Evaluation
 status. Raw attack data stays in ephemeral workload storage, not pod logs or
 management status. Jobs have no service-account token, run nonroot with a
 read-only root filesystem, and stop after 3600 seconds with no automatic retry.
-`EvaluationSchedule` compares failure_rate against its approved baseline; set
-`lowerIsBetter: true`. Transport errors and empty reports are failures, not passes.
+The default `mode: canary` retains production baseline comparison and rollback
+semantics; use `mode: monitor` for periodic garak/PyRIT safety checks. Transport errors and empty reports are failures, not passes.
 
 ## Verification
 

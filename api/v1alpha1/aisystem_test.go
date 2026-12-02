@@ -41,3 +41,18 @@ func TestEnterpriseAdmission(t *testing.T) {
 		t.Fatal("invalid threshold admitted")
 	}
 }
+
+func TestSafetyMonitorAdmission(t *testing.T) {
+	a := loadAdmission(t, "evaluationschedules")
+	spec := M{"mode": "monitor", "organization": "bank", "interval": "24h", "metric": "failure_rate", "maxRegressionPercent": 0, "template": M{"aisystem": "credit", "endpoint": "ep", "revision": "r1", "digest": digest, "suite": M{"kind": "safety", "engine": "pyrit", "bucket": "models", "key": "suite.json", "versionID": "v1", "sha256": strings.Repeat("0", 64)}, "gatewayURL": "https://gateway/v1", "credentials": "eval", "bucketEndpoint": "https://s3"}}
+	if errs := a.admit(t, object("EvaluationSchedule", spec), nil); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, mutate := range []func(M){func(s M) { s["mode"] = "canary" }, func(s M) { s["maxFailurePercent"] = 101 }, func(s M) { delete(s["template"].(map[string]any)["suite"].(map[string]any), "engine") }} {
+		bad := jsonObject(t, object("EvaluationSchedule", spec))
+		mutate(bad["spec"].(map[string]any))
+		if len(a.admit(t, bad, nil)) == 0 {
+			t.Fatal("invalid monitor admitted", bad)
+		}
+	}
+}

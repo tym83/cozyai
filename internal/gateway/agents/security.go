@@ -9,12 +9,15 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 )
+
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 var (
 	ErrDenied      = errors.New("agent operation denied")

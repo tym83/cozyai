@@ -168,11 +168,25 @@ type EvaluationList struct {
 	Items           []Evaluation `json:"items"`
 }
 
+// +kubebuilder:validation:XValidation:rule="(has(self.mode) && self.mode == 'monitor') ? (self.template.suite.kind == 'safety' && has(self.template.suite.engine)) : (has(self.baseline) && size(self.baseline) > 0)",message="monitor requires a red-team safety suite; canary requires a baseline"
 type EvaluationScheduleSpec struct {
+	// Mode separates periodic safety monitoring from production canary rollback.
+	// +optional
+	// +kubebuilder:default=canary
+	// +kubebuilder:validation:Enum=canary;monitor
+	Mode string `json:"mode,omitempty"`
+	// MaxFailurePercent is the absolute failure-rate ceiling for monitor mode.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	MaxFailurePercent *int32 `json:"maxFailurePercent,omitempty"`
+
 	Organization string         `json:"organization"`
 	Template     EvaluationSpec `json:"template"`
 	// Baseline names a completed production Evaluation with the same suite.
-	Baseline string          `json:"baseline"`
+	// +optional
+	Baseline string          `json:"baseline,omitempty"`
 	Interval metav1.Duration `json:"interval"`
 	Metric   string          `json:"metric"`
 	// +kubebuilder:validation:Minimum=0

@@ -167,7 +167,7 @@ func (s *Service) Tool(ctx context.Context, k store.APIKey, agent, subjectToken 
 		return nil, err
 	}
 	var object map[string]json.RawMessage
-	if r.Server == "" || r.Tool == "" || json.Unmarshal(r.Arguments, &object) != nil || object == nil {
+	if r.Server == "" || !toolName.MatchString(r.Tool) || json.Unmarshal(r.Arguments, &object) != nil || object == nil {
 		return nil, ErrDenied
 	}
 	allowed := false

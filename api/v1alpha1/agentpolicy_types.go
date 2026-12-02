@@ -14,6 +14,7 @@ type MCPServerSpec struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=128
 	// +listType=set
+	// +kubebuilder:validation:items:Pattern=`^[A-Za-z0-9_.-]{1,128}$`
 	Tools []string `json:"tools"`
 	// +optional
 	Suspended bool `json:"suspended,omitempty"`
@@ -40,6 +41,7 @@ type ToolGrant struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=128
 	// +listType=set
+	// +kubebuilder:validation:items:Pattern=`^[A-Za-z0-9_.-]{1,128}$`
 	Tools []string `json:"tools"`
 }
 

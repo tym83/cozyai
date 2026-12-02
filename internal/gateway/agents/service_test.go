@@ -388,3 +388,23 @@ func TestInvalidDLPResponseIsNotAPolicyPass(t *testing.T) {
 		}
 	}
 }
+
+func TestToolNameCannotExpandDelegationScope(t *testing.T) {
+	s, k, p, m := fixture(t)
+	p.Spec.Bindings[0].Tools[0].Tools = []string{"read admin"}
+	if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	var server ai.MCPServer
+	if err := s.Reader.Get(t.Context(), client.ObjectKey{Namespace: k.Tenant, Name: "data"}, &server); err != nil {
+		t.Fatal(err)
+	}
+	server.Spec.Tools = []string{"read admin"}
+	if err := s.Reader.(client.Client).Update(t.Context(), &server); err != nil {
+		t.Fatal(err)
+	}
+	w := request(s, k, strings.Replace(toolBody, `"read"`, `"read admin"`, 1), "tools/call")
+	if w.Code != 403 || m.calls != 0 || s.Exchange.(*exchangeFake).calls != 0 {
+		t.Fatal("scope expanded", w.Code)
+	}
+}
