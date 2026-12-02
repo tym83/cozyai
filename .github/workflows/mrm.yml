@@ -56,3 +56,30 @@ jobs:
               otel/opentelemetry-collector-contrib:0.166.0 validate \
               --config /config/collector.yaml --config /config/$backend.yaml --config /config/audit-syslog.yaml --config /config/prometheus.yaml
           done
+      - name: Exercise authenticated three-signal and audit delivery
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/tls.key -out /tmp/otel-tls/tls.crt -subj /CN=localhost -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -days 1
+          cp /tmp/otel-tls/tls.crt /tmp/otel-tls/ca.crt
+          openssl req -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/client.key -out /tmp/otel-tls/client.csr -subj /CN=mrm-test-client
+          openssl x509 -req -in /tmp/otel-tls/client.csr -CA /tmp/otel-tls/ca.crt -CAkey /tmp/otel-tls/tls.key -CAcreateserial -out /tmp/otel-tls/client.crt -days 1
+          chmod 644 /tmp/otel-tls/*
+          mkdir -p /tmp/otel-evidence
+          chmod 777 /tmp/otel-evidence /tmp/otel-storage
+          docker run -d --name mrm-collector -p 127.0.0.1:4318:4318 -p 127.0.0.1:6514:6514 \
+            -v "$PWD/config/observability:/config:ro" -v "$PWD/tests/e2e/otel-file.yaml:/test.yaml:ro" \
+            -v /tmp/otel-tls:/etc/otel/tls:ro -v /tmp/otel-token:/etc/otel/token:ro \
+            -v /tmp/otel-storage:/var/lib/otel -v /tmp/otel-evidence:/evidence \
+            -e BANK_OTLP_ENDPOINT=https://unused.example -e BANK_OTLP_AUTHORIZATION=unused \
+            otel/opentelemetry-collector-contrib:0.166.0 \
+            --config /config/collector.yaml --config /config/audit-syslog.yaml --config /test.yaml
+          python3 tests/e2e/otel_collector.py --tls /tmp/otel-tls --token /tmp/otel-token/token \
+            --evidence /tmp/otel-evidence/signals.json > /tmp/otel-evidence/result.json
+      - name: Collector diagnostics
+        if: always()
+        run: docker logs mrm-collector > /tmp/otel-evidence/collector.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mrm-collector-evidence
+          path: /tmp/otel-evidence
+          if-no-files-found: error

@@ -340,3 +340,12 @@ manufacture receiver evidence. Missing credentials, CRDs, receiver evidence or
 permissions fail the driver. This read-only snapshot driver does not replace
 negative admission tests, the actual AEP apply check, or incident/identity tests.
 MFA, incident notifications and access revocation are owned by the identity/AEP work.
+
+The `mrm / collectors` CI job additionally runs `tests/e2e/otel_collector.py`
+against Collector Contrib with the production TLS, bearer authentication and
+mTLS syslog configuration. It requires HTTP 401 for an invalid token, all three
+OTLP signals and an octet-framed audit record with its event ID and payload hash
+exported within 60 seconds. The `mrm-collector-evidence` artifact contains actual
+Collector output and measured delivery time. This synthetic transport probe is
+separate from per-component and bank vendor acceptance above; it does not claim
+that a Splunk, Datadog or Dynatrace account received data.

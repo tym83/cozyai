@@ -94,3 +94,10 @@ Sources: [Go SDK exporters](https://opentelemetry.io/docs/languages/go/exporters
 [Splunk OTLP](https://help.splunk.com/en/splunk-observability-cloud/manage-data/splunk-distribution-of-the-opentelemetry-collector/get-started-with-the-splunk-distribution-of-the-opentelemetry-collector/collector-components/exporters/otlphttp-exporter),
 [Datadog Collector](https://docs.datadoghq.com/opentelemetry/setup/collector_exporter/),
 [Dynatrace OTLP](https://docs.dynatrace.com/docs/ingest-from/opentelemetry-classic/otlp-api).
+
+CI also exercises the actual Collector process with TLS/bearer OTLP and mTLS
+RFC6587 audit ingestion, using `tests/e2e/otel_collector.py`. All three signals
+and the audit event must reach its file exporter within 60 seconds; an invalid
+token must receive HTTP 401. The `mrm-collector-evidence` CI artifact contains
+exported records, timing and Collector diagnostics. Its synthetic probe tests
+transport, not delivery to a bank's vendor account or every deployed component.
