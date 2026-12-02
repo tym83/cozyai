@@ -1,0 +1,39 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "cozyai-e2e-rebuild",
+        "labels": {
+          "ai.aenix.io/e2e": "gitops"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "cozyai-e2e-handoff",
+        "labels": {
+          "ai.aenix.io/e2e": "gitops"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "name": "declared-consumer",
+        "namespace": "cozyai-e2e-rebuild"
+      },
+      "data": {
+        "MODEL": "e2e-qwen",
+        "ENDPOINT": "https://ai.workshop.aenix.io/v1",
+        "KEY_SECRET": "consumer-key"
+      }
+    }
+  ]
+}
