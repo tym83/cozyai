@@ -56,7 +56,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "avg by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (DCGM_FI_DEV_GPU_UTIL{namespace!=\"\",pod!=\"\"} * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
+          "expr": "avg by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) ((DCGM_FI_DEV_GPU_UTIL{namespace!=\"\",pod!=\"\",GPU_I_ID=\"\"} or (100 * DCGM_FI_PROF_GR_ENGINE_ACTIVE{namespace!=\"\",pod!=\"\",GPU_I_ID!=\"\"})) * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
           "legendFormat": "{{label_ai_aenix_io_tenant}} {{label_ai_aenix_io_gpu_class}} {{Hostname}}"
         }
       ],
@@ -91,7 +91,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * avg by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) ((avg_over_time(DCGM_FI_DEV_GPU_UTIL{namespace!=\"\",pod!=\"\"}[15m]) < bool 5) * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
+          "expr": "100 * avg by (label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (((avg_over_time(DCGM_FI_DEV_GPU_UTIL{namespace!=\"\",pod!=\"\",GPU_I_ID=\"\"}[15m]) < bool 5) or (avg_over_time(DCGM_FI_PROF_GR_ENGINE_ACTIVE{namespace!=\"\",pod!=\"\",GPU_I_ID!=\"\"}[15m]) < bool 0.05)) * on(namespace,pod) group_left(label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) max by(namespace,pod,label_ai_aenix_io_tenant,label_ai_aenix_io_gpu_class) (kube_pod_labels{label_ai_aenix_io_tenant=~\"$tenant\",label_ai_aenix_io_managed=\"true\"}))",
           "legendFormat": "{{label_ai_aenix_io_tenant}} {{label_ai_aenix_io_gpu_class}} {{Hostname}}"
         }
       ],

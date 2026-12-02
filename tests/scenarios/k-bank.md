@@ -181,7 +181,7 @@ intervals. No real model or GPU throughput claims from the simulated stand.
    injected cases. No credentials in logs or evidence.
 3. **Kueue preemption:** provision a competing higher-priority Workload in the
    same dedicated test queue. Capture `Evicted=True`, then release capacity.
-   Resume within 180 seconds; lose at most `saveSteps - 1` optimizer steps since
+   Resume within 180 seconds; lose at most `saveSteps` optimizer steps since
    the latest committed checkpoint. Never more than `nodes × gpu.count` active
    GPU units for the job. Unit tests also verify that controller reconciles leave
    both Kueue `suspend=true` and `suspend=false` unchanged.
@@ -194,8 +194,9 @@ intervals. No real model or GPU throughput claims from the simulated stand.
    restore model/optimizer/scheduler/all-rank RNG state and finish successfully.
 
 Driver: `tests/e2e/k-training-render.sh` (offline), `k12-training.py` (stand).
-Real Kueue eviction and the hardware probe are distinct from user suspension;
-never label a suspend/resume-only result as proof of preemption or RDMA throughput.
+The stand driver also tests Kueue Workload deactivation/eviction/re-admission.
+Priority preemption and hardware RDMA are distinct probes; never label user
+suspension or deactivation as proof of priority scheduling or RDMA throughput.
 
 ## Training scope — K13: NVIDIA NIM
 

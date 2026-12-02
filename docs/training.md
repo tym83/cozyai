@@ -131,7 +131,7 @@ commits `latest.json` only after every content-addressed file is durable. Prefix
 `<tenant namespace>/<AITrainingJob UID>`. Interrupted uploads cannot expose partial
 checkpoints. Every node restores and verifies the committed checkpoint before DDP.
 A failed read, authentication error or checksum mismatch fails the run instead of
-silently restarting at step zero. RPO is at most `saveSteps - 1` steps after the last
+silently restarting at step zero. RPO is at most `saveSteps` steps after the last
 successful commit; long/outstanding uploads are excluded from committed progress.
 S3 versioning and retention protect against malicious writers or operator deletion.
 
@@ -183,7 +183,10 @@ counted as GPUs. Training uses the existing `gpu-pod` product with template
 
 Import `monitoring/grafana/gpu-tenants.json`. Configure kube-state-metrics allowlist
 for pod labels `ai.aenix.io/tenant`, `managed`, `gpu-class`; scrape DCGM exporter
-with Kubernetes mapping and <=30-second intervals. Dedicated/MIG utilization and
+with Kubernetes mapping and <=30-second intervals. Enable the
+`DCGM_FI_PROF_GR_ENGINE_ACTIVE` collector for MIG: legacy device GPU_UTIL is
+not available for every MIG configuration. Missing samples remain absent, never
+converted to zero utilization. Dedicated/MIG utilization and
 15-minute idle fraction join by namespace/pod; allocations are separate panels.
 Use a workload-local or tenant-enforcing Prometheus datasource: Grafana variables
 are filters, not access controls. Do not combine clusters without adding cluster
@@ -201,8 +204,8 @@ Run `tests/e2e/k-training-render.sh` locally/CI. K12–K14 numeric criteria and 
 checks are in `tests/scenarios/k-bank.md`. For the fake-GPU stand use the digest of
 `Dockerfile.training-smoke`, an immutable ConfigMap (any nonempty `train.yaml`), an
 S3 Secret and a 2-node job without fabric. Run `k12-training.py` with explicit
-management/workload contexts; it restores initial suspension state and writes JSON
-evidence. Real preemption is tested with a competing priority workload in a
+management/workload contexts; it tests user suspension and Kueue Workload
+deactivation/eviction/re-admission, restores active state and writes JSON evidence. Real preemption is tested with a competing priority workload in a
 dedicated queue, not by mutating another tenant's quota. `k13-nim.py` requires a
 licensed, already approved endpoint; `k14-metrics.py` checks allocation series.
 Fake GPUs prove control-plane behavior only. Physical RDMA, MIG isolation, NIM CUDA

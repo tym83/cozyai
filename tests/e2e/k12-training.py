@@ -62,10 +62,37 @@ finally:
     kubectl(a.management_context, "patch", "aitrainingjob", a.job, "--type=merge", "-p", '{"spec":{"suspended":false}}')
 restored, resume_seconds = wait_for(lambda: logs("restored"), 180)
 assert restored >= step, (step, restored)
+# Exercise Kueue's own eviction/re-admission path without changing queue budgets.
+trainjob = json.loads(kubectl(a.workload_context, "get", "trainjob", "training-" + initial["metadata"]["uid"], "-o", "json"))
+workloads = json.loads(kubectl(a.workload_context, "get", "workloads.kueue.x-k8s.io", "-o", "json"))["items"]
+owned = [w for w in workloads if any(o.get("uid") == trainjob["metadata"]["uid"] for o in w["metadata"].get("ownerReferences", []))]
+assert len(owned) == 1, "expected exactly one Kueue Workload for TrainJob"
+workload = owned[0]["metadata"]["name"]
+assert owned[0].get("spec", {}).get("active", True), "workload already deactivated"
+before_eviction, _ = wait_for(lambda: logs("committed"), 180)
+
+
+def evicted_and_stopped():
+    w = json.loads(kubectl(a.workload_context, "get", "workload", workload, "-o", "json"))
+    evicted = any(c["type"] == "Evicted" and c["status"] == "True" for c in w.get("status", {}).get("conditions", []))
+    pods = json.loads(kubectl(a.workload_context, "get", "pods", "-l", f"ai.aenix.io/training-job={a.job}", "-o", "json"))["items"]
+    return evicted and not pods
+
+
+try:
+    kubectl(a.workload_context, "patch", "workload", workload, "--type=merge", "-p", '{"spec":{"active":false}}')
+    _, eviction_seconds = wait_for(evicted_and_stopped, 180)
+finally:
+    kubectl(a.workload_context, "patch", "workload", workload, "--type=merge", "-p", '{"spec":{"active":true}}')
+eviction_restore, readmission_seconds = wait_for(lambda: logs("restored"), 180)
+assert eviction_restore >= before_eviction, (before_eviction, eviction_restore)
 result = {"scenario": "K12", "mode": "fake-gpu-smoke", "initialStep": step,
           "restoredStep": restored, "startSeconds": start_seconds,
           "stopSeconds": stop_seconds, "resumeSeconds": resume_seconds,
-          "hardwareRDMA": "not-tested", "kueuePreemption": "separate-required-probe"}
+          "kueueEvictionSeconds": eviction_seconds, "readmissionSeconds": readmission_seconds,
+          "evictionRestoredStep": eviction_restore,
+          "hardwareRDMA": "not-tested", "kueueEviction": "workload-deactivation",
+          "priorityPreemption": "separate-hardware-or-dedicated-queue-probe"}
 with open(a.output, "w") as f:
     json.dump(result, f, indent=2)
 print(json.dumps(result))
