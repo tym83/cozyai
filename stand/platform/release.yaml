@@ -35,18 +35,26 @@ spec:
       retries: 3
   values:
     components:
-      controller: {enabled: false}
+      controller: {enabled: true}
       gateway: {enabled: true}
       meter: {enabled: true}
       sandboxApi: {enabled: false}
       serverless: {enabled: true}
     images:
-      controller: {tag: "sha-${COZYAI_REVISION}"}
+      controller: {tag: "sha-${COZYAI_REVISION}", digest: ""}
       gateway: {tag: "sha-${COZYAI_REVISION}"}
       serverless: {tag: "sha-${COZYAI_REVISION}"}
       meter: {tag: "sha-${COZYAI_REVISION}"}
       meterAgent: {tag: "sha-${COZYAI_REVISION}"}
       sandboxApi: {tag: "sha-${COZYAI_REVISION}"}
+    controller:
+      domain: workshop.aenix.io
+      modelBucket: bucket-eedf397e-2fb6-477d-801d-f196aa2365fa
+      modelBucketEndpoint: https://s3.workshop.aenix.io
+      modelBucketCIDRs: [95.217.172.133/32]
+      autoApproveModels: false
+      runtimeImages:
+        vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     serverless:
       ingress:
         enabled: false
