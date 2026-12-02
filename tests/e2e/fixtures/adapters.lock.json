@@ -1,0 +1,12 @@
+{
+  "xiaofengzi/task-312-Qwen-Qwen2.5-0.5B-Instruct": {
+    "revision": "86b32315c44f5f8bd8bddb1879eebc2c09ab0b7f",
+    "base": "Qwen/Qwen2.5-0.5B-Instruct",
+    "rank": 8
+  },
+  "wuyanzu4692/task-13-Qwen-Qwen2.5-0.5B-Instruct": {
+    "revision": "e37666d0987f572a2e2695b70a6b44dd7a7da300",
+    "base": "Qwen/Qwen2.5-0.5B-Instruct",
+    "rank": 8
+  }
+}
