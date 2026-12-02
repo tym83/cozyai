@@ -55,6 +55,7 @@ spec:
       resourceName: rdma/rdma_shared_device_a
       hca: mlx5_0
       interface: net1
+      networkAttachment: roce
       gidIndex: 3
 ```
 
@@ -123,7 +124,11 @@ For RDMA, provision a matching device plugin resource, GPUDirect-capable drivers
 NIC devices and IB/RoCE fabric. The requested TAS key must be a level of the
 ResourceFlavor's Topology (`contrib/nvidia/topology.yaml`). Requests for one block
 are required, not a scheduling preference. Runtime sets exact NCCL HCA/interface,
-GID, `NCCL_IB_DISABLE=0` and `NCCL_NET_GDR_LEVEL=SYS`. Without fabric, it explicitly
+GID, `NCCL_IB_DISABLE=0`, `NCCL_NET=IB` (fail rather than silently fall back to
+sockets) and `NCCL_NET_GDR_LEVEL=SYS`. For RoCE/SR-IOV, optional
+`networkAttachment` selects a pre-provisioned Multus NAD in the same workload
+namespace and requests the exact interface name. Cross-namespace NAD references
+are not supported. Without fabric, it explicitly
 sets `NCCL_IB_DISABLE=1`. No privileged container, host network or hostPath is added.
 NIC configuration, memlock prerequisites and secondary-network isolation belong
 to the workload operator; verify with the hardware probe before production.

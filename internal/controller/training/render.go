@@ -3,6 +3,7 @@ package training
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"strconv"
@@ -59,13 +60,20 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 	annotations := map[string]string{}
 	if f := task.Fabric; f != nil {
 		annotations["kueue.x-k8s.io/podset-required-topology"] = f.TopologyKey
+		if f.NetworkAttachment != "" {
+			data, err := json.Marshal([]map[string]string{{"name": f.NetworkAttachment, "namespace": ns, "interface": f.Interface}})
+			if err != nil {
+				return nil, nil, err
+			}
+			annotations["k8s.v1.cni.cncf.io/networks"] = string(data)
+		}
 		rn := corev1.ResourceName(f.ResourceName)
 		if rn == compute.ResourceName || rn == corev1.ResourceCPU || rn == corev1.ResourceMemory {
 			return nil, nil, fmt.Errorf("RDMA resource must be distinct from compute resources")
 		}
 		compute.Resources.Requests[rn] = resource.MustParse("1")
 		compute.Resources.Limits[rn] = resource.MustParse("1")
-		env = append(env, corev1.EnvVar{Name: "NCCL_IB_DISABLE", Value: "0"}, corev1.EnvVar{Name: "NCCL_NET_GDR_LEVEL", Value: "SYS"}, corev1.EnvVar{Name: "NCCL_IB_HCA", Value: "=" + f.HCA}, corev1.EnvVar{Name: "NCCL_SOCKET_IFNAME", Value: "=" + f.Interface}, corev1.EnvVar{Name: "NCCL_IB_GID_INDEX", Value: strconv.Itoa(int(f.GIDIndex))})
+		env = append(env, corev1.EnvVar{Name: "NCCL_IB_DISABLE", Value: "0"}, corev1.EnvVar{Name: "NCCL_NET", Value: "IB"}, corev1.EnvVar{Name: "NCCL_NET_GDR_LEVEL", Value: "SYS"}, corev1.EnvVar{Name: "NCCL_IB_HCA", Value: "=" + f.HCA}, corev1.EnvVar{Name: "NCCL_SOCKET_IFNAME", Value: "=" + f.Interface}, corev1.EnvVar{Name: "NCCL_IB_GID_INDEX", Value: strconv.Itoa(int(f.GIDIndex))})
 	} else {
 		env = append(env, corev1.EnvVar{Name: "NCCL_IB_DISABLE", Value: "1"})
 	}

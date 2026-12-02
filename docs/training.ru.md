@@ -67,7 +67,10 @@ TrainJob создаётся с `suspend=true`. Дальше этим полем 
 `fabric.topologyKey` — обязательный уровень одного IB/RoCE-блока в Topology,
 на которую ссылается ResourceFlavor. Пример: `contrib/nvidia/topology.yaml`.
 `resourceName` запрашивает NIC у RDMA device plugin; HCA, интерфейс и GID задают
-NCCL. Включаются `NCCL_IB_DISABLE=0` и `NCCL_NET_GDR_LEVEL=SYS`; без fabric
+NCCL. Для RoCE/SR-IOV поле `networkAttachment` выбирает заранее созданную
+Multus NAD только в namespace нагрузки и запрашивает заданное имя интерфейса.
+Включаются `NCCL_IB_DISABLE=0`, `NCCL_NET=IB` (без тихого перехода на sockets)
+и `NCCL_NET_GDR_LEVEL=SYS`; без fabric
 явно устанавливается `NCCL_IB_DISABLE=1`. Privileged, hostNetwork и hostPath не
 используются. Драйверы, memlock, устройства NIC и изоляцию дополнительной сети
 настраивает оператор и подтверждает аппаратной проверкой.

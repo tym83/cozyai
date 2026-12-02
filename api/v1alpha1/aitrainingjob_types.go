@@ -55,6 +55,13 @@ type TrainingCheckpoint struct {
 // TrainingFabric requests device-plugin RDMA resources without privileged pods
 // or host networking. The cluster administrator configures the NIC plugin.
 type TrainingFabric struct {
+	// NetworkAttachment optionally selects a Multus NAD in the workload namespace.
+	// The fabric interface is requested explicitly; cross-namespace attachments are forbidden.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	NetworkAttachment string `json:"networkAttachment,omitempty"`
+
 	// TopologyKey is the Kueue topology level representing one IB/RoCE block.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9.-]+/[A-Za-z0-9_.-]+$`
 	// +kubebuilder:validation:MaxLength=253

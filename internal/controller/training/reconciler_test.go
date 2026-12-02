@@ -140,7 +140,7 @@ func TestFabricAndMetering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j.Spec.Task.Fabric = &api.TrainingFabric{TopologyKey: "topology.example/block", ResourceName: "rdma/rdma_shared_device_a", HCA: "mlx5_0", Interface: "net1", GIDIndex: 3}
+	j.Spec.Task.Fabric = &api.TrainingFabric{NetworkAttachment: "roce", TopologyKey: "topology.example/block", ResourceName: "rdma/rdma_shared_device_a", HCA: "mlx5_0", Interface: "net1", GIDIndex: 3}
 	rt, tj, err := Render(j, j.Namespace, compute)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +164,10 @@ func TestFabricAndMetering(t *testing.T) {
 	for _, e := range c.Env {
 		values[e.Name] = e.Value
 	}
-	if values["NCCL_IB_DISABLE"] != "0" || values["NCCL_NET_GDR_LEVEL"] != "SYS" || values["COZYAI_CHECKPOINT_PREFIX"] != "tenant-a/12345" {
+	if pod.Annotations["k8s.v1.cni.cncf.io/networks"] != `[{"interface":"net1","name":"roce","namespace":"tenant-a"}]` {
+		t.Fatal("missing tenant-scoped fabric attachment")
+	}
+	if values["NCCL_NET"] != "IB" || values["NCCL_IB_DISABLE"] != "0" || values["NCCL_NET_GDR_LEVEL"] != "SYS" || values["COZYAI_CHECKPOINT_PREFIX"] != "tenant-a/12345" {
 		t.Fatal(values)
 	}
 	for _, key := range []string{api.LabelManaged, api.LabelTenant, api.LabelProduct, api.LabelBillable, api.LabelTemplateID, api.LabelTemplateVersion, "ai.aenix.io/gpu-class"} {

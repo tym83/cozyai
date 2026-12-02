@@ -105,6 +105,13 @@ spec:
                       interface:
                         pattern: ^[A-Za-z0-9_.-]{1,64}$
                         type: string
+                      networkAttachment:
+                        description: |-
+                          NetworkAttachment optionally selects a Multus NAD in the workload namespace.
+                          The fabric interface is requested explicitly; cross-namespace attachments are forbidden.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
                       resourceName:
                         maxLength: 253
                         pattern: ^[a-z0-9.-]+/[A-Za-z0-9_.-]+$
