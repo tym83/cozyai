@@ -114,6 +114,11 @@ type ModelSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=128
 	License string `json:"license,omitempty"`
+	// Datasets records declared training-data provenance; acquisition does not infer it.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	Datasets []string `json:"datasets,omitempty"`
 	// TrustRemoteCode asks to allow code shipped with the model. A model with
 	// executable files is refused unless a ModelApproval of its digest also
 	// sets trustRemoteCode.

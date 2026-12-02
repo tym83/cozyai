@@ -77,6 +77,14 @@ spec:
                 required:
                 - name
                 type: object
+              datasets:
+                description: Datasets records declared training-data provenance; acquisition
+                  does not infer it.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: set
               description:
                 maxLength: 4096
                 type: string

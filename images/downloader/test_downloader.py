@@ -72,3 +72,17 @@ class Sync(unittest.TestCase):
                 downloader.sync()
                 self.assertEqual(verify.call_count, 2)
                 self.assertEqual(client.download_file.call_count, 2)
+
+
+class Provenance(unittest.TestCase):
+    def test_declared_lineage_and_source_without_credentials(self):
+        import json
+        raw = b'{"components":[{"type":"machine-learning-model","name":"adapter","bom-ref":"sha256:abc"}]}'
+        spec = {'type': 'lora-adapter', 'baseModel': {'kind': 'ClusterModel', 'name': 'base'},
+                'datasets': ['dataset-a'], 'source': {'s3': {'url': 's3://source/models',
+                                                           'credentialsSecretName': 'private-secret'}}}
+        bom = json.loads(downloader.enrich_bom(raw, spec))
+        self.assertEqual(bom['components'][0]['externalReferences'][0]['url'], 's3://source/models')
+        self.assertEqual(bom['dependencies'][0]['dependsOn'],
+                         ['urn:cozyai:ClusterModel:base', 'sha256:abc/dataset/0'])
+        self.assertNotIn('private-secret', json.dumps(bom))

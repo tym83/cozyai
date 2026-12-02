@@ -69,6 +69,34 @@ def artifact(*args):
     return subprocess.check_output(['model-artifact', *args])
 
 
+def enrich_bom(raw, spec):
+    bom = json.loads(raw)
+    model = bom['components'][0]
+    model['properties'] = [{'name': 'ai.aenix.io/model-type', 'value': spec.get('type', 'model')}]
+    dependencies = []
+    if spec.get('baseModel'):
+        base = spec['baseModel']
+        ref = 'urn:cozyai:' + base.get('kind', 'Model') + ':' + base['name']
+        bom['components'].append({'type': 'machine-learning-model', 'name': base['name'], 'bom-ref': ref})
+        dependencies.append(ref)
+    for index, dataset in enumerate(spec.get('datasets', [])):
+        ref = model['bom-ref'] + '/dataset/' + str(index)
+        bom['components'].append({'type': 'data', 'name': dataset, 'bom-ref': ref})
+        dependencies.append(ref)
+    if dependencies:
+        bom['dependencies'] = [{'ref': model['bom-ref'], 'dependsOn': dependencies}]
+    source = spec['source']
+    if 'huggingFace' in source:
+        hf = source['huggingFace']
+        uri = 'https://huggingface.co/' + hf['repo'] + '/tree/' + hf['revision']
+    elif 's3' in source:
+        uri = source['s3']['url']
+    else:
+        uri = 'oci://' + source['oci']['reference']
+    model['externalReferences'] = [{'type': 'distribution', 'url': uri}]
+    return json.dumps(bom, separators=(',', ':')).encode()
+
+
 def acquire():
     spec = json.loads(os.environ['MODEL_SPEC'])
     root = Path('/work/weights')
@@ -107,6 +135,7 @@ def acquire():
     artifact(*verify)
     bom = artifact('--mode', 'bom', '--root', str(root), '--name', os.environ.get('MODEL_NAME', 'model'),
                    '--license', spec.get('license', ''))
+    bom = enrich_bom(bom, spec)
     bucket = os.environ['MODEL_BUCKET']
     prefix = 'models/sha256/' + digest[7:] + '/'
     client = s3_client((os.environ.get('MODEL_BUCKET_ENDPOINT') or None), destination=True)

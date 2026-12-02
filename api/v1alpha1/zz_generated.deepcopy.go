@@ -1301,6 +1301,11 @@ func (in *ModelSpec) DeepCopyInto(out *ModelSpec) {
 		**out = **in
 	}
 	in.Source.DeepCopyInto(&out.Source)
+	if in.Datasets != nil {
+		in, out := &in.Datasets, &out.Datasets
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Signing != nil {
 		in, out := &in.Signing, &out.Signing
 		*out = new(ModelSigning)
