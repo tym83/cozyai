@@ -14,6 +14,10 @@ namespace:
 
 # Images. tag defaults to the chart appVersion; digest, when set, pins it.
 images:
+  evaluation:
+    repository: ghcr.io/tym83/cozyai-evaluation
+    tag: ""
+    digest: ""
   controller:
     repository: ghcr.io/tym83/cozyai-controller
     tag: sha-90c408f741c21e869d6d6fab3235cf621a9d9504

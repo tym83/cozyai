@@ -57,13 +57,29 @@ spec:
                 description: Registration contains Annex VIII information supplied
                   by the responsible owner.
                 properties:
+                  additionalInformationURL:
+                    type: string
                   certificate:
+                    type: string
+                  certificateExpiry:
+                    type: string
+                  certificateNumber:
+                    type: string
+                  certificateType:
                     type: string
                   contact:
                     type: string
                   declarationOfConformity:
                     type: string
+                  deployerAddress:
+                    type: string
+                  deployerContact:
+                    type: string
                   description:
+                    type: string
+                  dpiaSummary:
+                    type: string
+                  friaSummary:
                     type: string
                   instructionsForUse:
                     type: string
@@ -71,11 +87,31 @@ spec:
                     items:
                       type: string
                     type: array
+                  nonHighRiskConditions:
+                    type: string
+                  nonHighRiskJustification:
+                    type: string
+                  notifiedBody:
+                    type: string
                   providerAddress:
                     type: string
                   providerName:
                     type: string
+                  providerRegistryURL:
+                    type: string
+                  representativeAddress:
+                    type: string
+                  representativeContact:
+                    type: string
+                  representativeName:
+                    type: string
                   status:
+                    type: string
+                  submitterAddress:
+                    type: string
+                  submitterContact:
+                    type: string
+                  submitterName:
                     type: string
                   tradeName:
                     type: string

@@ -170,9 +170,16 @@ func schemaContracts(t *testing.T, pool *pgxpool.Pool) {
 	mustExec(t, pool, `INSERT INTO api_keys (id, prefix, hmac, hmac_key_id, owner_kind, owner, tenant, allowed_cidrs) VALUES ($1, 'cz-aaaa', '\x01', 'v1', 'user', 'alice', 'tenant-a', '{10.0.0.0/8}')`, id)
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	n, err := listener.Conn().WaitForNotification(waitCtx)
-	if err != nil || n.Payload != id {
-		t.Fatalf("notification %+v, err %v", n, err)
+	// LISTEN channels are database-wide, including the isolated schemas used
+	// by concurrently running package tests. Ignore unrelated key events.
+	for {
+		n, err := listener.Conn().WaitForNotification(waitCtx)
+		if err != nil {
+			t.Fatalf("waiting for key notification: %v", err)
+		}
+		if n.Payload == id {
+			break
+		}
 	}
 	wantCheckViolation(t, exec(t, pool, `INSERT INTO api_keys (id, prefix, hmac, hmac_key_id, owner_kind, owner, tenant, budget) VALUES (gen_random_uuid(), 'cz-b', '\x02', 'v1', 'user', 'a', 't', 5)`))
 

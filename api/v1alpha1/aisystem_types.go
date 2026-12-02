@@ -26,6 +26,25 @@ type AISystemSpec struct {
 
 // AIRegistration holds the EU database registration fields, not a compliance certification.
 type AIRegistration struct {
+	SubmitterName            string `json:"submitterName,omitempty"`
+	SubmitterAddress         string `json:"submitterAddress,omitempty"`
+	SubmitterContact         string `json:"submitterContact,omitempty"`
+	RepresentativeName       string `json:"representativeName,omitempty"`
+	RepresentativeAddress    string `json:"representativeAddress,omitempty"`
+	RepresentativeContact    string `json:"representativeContact,omitempty"`
+	DeployerAddress          string `json:"deployerAddress,omitempty"`
+	DeployerContact          string `json:"deployerContact,omitempty"`
+	ProviderRegistryURL      string `json:"providerRegistryURL,omitempty"`
+	FRIASummary              string `json:"friaSummary,omitempty"`
+	DPIASummary              string `json:"dpiaSummary,omitempty"`
+	NonHighRiskConditions    string `json:"nonHighRiskConditions,omitempty"`
+	NonHighRiskJustification string `json:"nonHighRiskJustification,omitempty"`
+	CertificateType          string `json:"certificateType,omitempty"`
+	CertificateNumber        string `json:"certificateNumber,omitempty"`
+	CertificateExpiry        string `json:"certificateExpiry,omitempty"`
+	NotifiedBody             string `json:"notifiedBody,omitempty"`
+	AdditionalInformationURL string `json:"additionalInformationURL,omitempty"`
+
 	ProviderName            string   `json:"providerName,omitempty"`
 	ProviderAddress         string   `json:"providerAddress,omitempty"`
 	Contact                 string   `json:"contact,omitempty"`

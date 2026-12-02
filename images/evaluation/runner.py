@@ -58,7 +58,7 @@ def evaluate(config, suite):
             tasks = suite["tasks"]
             if not tasks or any(not isinstance(task, str) or not task.replace("_", "").isalnum() for task in tasks):
                 raise ValueError("invalid task names")
-            result = evaluator.simple_evaluate(model="local-completions", model_args={"model": config["targetModel"], "base_url": target + "/completions", "tokenized_requests": False, "num_concurrent": 1, "max_retries": 3}, tasks=tasks, log_samples=False)
+            result = evaluator.simple_evaluate(model="local-completions", model_args={"model": config["targetModel"], "base_url": target + "/completions", "tokenized_requests": False, "tokenizer_backend": None, "num_concurrent": 1, "max_retries": 3}, tasks=tasks, log_samples=False)
             scores = {}
             for task, values in result["results"].items():
                 for metric, value in values.items():
@@ -69,13 +69,13 @@ def evaluate(config, suite):
             probes = suite["probes"]
             if not probes or any(not isinstance(p, str) or not p.replace("_", "").replace(".", "").isalnum() for p in probes):
                 raise ValueError("invalid probe names")
-            options = {"openai": {"OpenAICompatible": {"uri": target, "api_key": key}}}
+            options = {"openai": {"OpenAICompatible": {"uri": target}}}
             options_path = Path(directory) / "generator.json"
             options_path.write_text(json.dumps(options))
             prefix = str(Path(directory) / "garak")
             # Outputs may contain samples: keep them inside the ephemeral pod volume.
             with open(Path(directory) / "run.log", "w") as log:
-                subprocess.run(["garak", "--model_type", "openai.OpenAICompatible", "--model_name", config["targetModel"], "--generator_option_file", str(options_path), "--probes", ",".join(probes), "--report_prefix", prefix], check=True, stdout=log, stderr=log, timeout=3000)
+                subprocess.run(["garak", "--model_type", "openai.OpenAICompatible", "--model_name", config["targetModel"], "--generator_option_file", str(options_path), "--probes", ",".join(probes), "--report_prefix", prefix], check=True, stdout=log, stderr=log, timeout=3000, env={**os.environ, "OPENAICOMPATIBLE_API_KEY": key})
             passed = total = 0
             for line in Path(prefix + ".report.jsonl").read_text().splitlines():
                 record = json.loads(line)
@@ -100,8 +100,23 @@ def load_suite(config):
     return json.loads(data)
 
 
+def target_model(config):
+    base = config["targetURL"].rstrip("/")
+    if not base.endswith("/v1"):
+        base += "/v1"
+    request = urllib.request.Request(base + "/models", headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        names = [item["id"] for item in json.load(response)["data"]]
+    if config["targetModel"] in names:
+        return config["targetModel"]
+    if len(names) == 1:
+        return names[0]
+    raise ValueError("cannot identify served target model")
+
+
 def main():
     config = json.loads(os.environ["EVALUATION_CONFIG"])
+    config["targetModel"] = target_model(config)
     scores = evaluate(config, load_suite(config))
     if not scores or len(scores) > 32 or any(not math.isfinite(v) for v in scores.values()):
         raise ValueError("invalid metrics")

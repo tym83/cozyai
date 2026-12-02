@@ -11,6 +11,25 @@ import (
 // EURecord maps inventory to Annex VIII registration fields. Missing entries
 // remain explicit; export does not assert that a registration is complete.
 type EURecord struct {
+	SubmitterName            string `json:"submitterName"`
+	SubmitterAddress         string `json:"submitterAddress"`
+	SubmitterContact         string `json:"submitterContact"`
+	RepresentativeName       string `json:"authorisedRepresentativeName"`
+	RepresentativeAddress    string `json:"authorisedRepresentativeAddress"`
+	RepresentativeContact    string `json:"authorisedRepresentativeContact"`
+	DeployerAddress          string `json:"deployerAddress"`
+	DeployerContact          string `json:"deployerContact"`
+	ProviderRegistryURL      string `json:"providerRegistryURL"`
+	FRIASummary              string `json:"fundamentalRightsImpactAssessmentSummary"`
+	DPIASummary              string `json:"dataProtectionImpactAssessmentSummary"`
+	NonHighRiskConditions    string `json:"article6Conditions"`
+	NonHighRiskJustification string `json:"nonHighRiskJustification"`
+	CertificateType          string `json:"certificateType"`
+	CertificateNumber        string `json:"certificateNumber"`
+	CertificateExpiry        string `json:"certificateExpiry"`
+	NotifiedBody             string `json:"notifiedBody"`
+	AdditionalInformationURL string `json:"additionalInformationURL"`
+
 	ID                      string   `json:"systemIdentification"`
 	Role                    string   `json:"registrationRole"`
 	ProviderName            string   `json:"providerName"`
@@ -33,7 +52,7 @@ func EUExport(w io.Writer, systems []api.AISystem) error {
 	records := []EURecord{}
 	for _, s := range systems {
 		r := s.Spec.Registration
-		records = append(records, EURecord{ID: s.Namespace + "/" + s.Name, Role: s.Spec.Role, ProviderName: r.ProviderName, ProviderAddress: r.ProviderAddress, Contact: r.Contact, TradeName: r.TradeName, IntendedPurpose: s.Spec.Purpose, Description: r.Description, AnnexIII: s.Spec.AnnexIII, Status: r.Status, MemberStates: r.MemberStates, Certificate: r.Certificate, DeclarationOfConformity: r.DeclarationOfConformity, InstructionsForUse: r.InstructionsForUse, Deployer: s.Spec.Owner, FRIA: s.Spec.FRIA})
+		records = append(records, EURecord{SubmitterName: r.SubmitterName, SubmitterAddress: r.SubmitterAddress, SubmitterContact: r.SubmitterContact, RepresentativeName: r.RepresentativeName, RepresentativeAddress: r.RepresentativeAddress, RepresentativeContact: r.RepresentativeContact, DeployerAddress: r.DeployerAddress, DeployerContact: r.DeployerContact, ProviderRegistryURL: r.ProviderRegistryURL, FRIASummary: r.FRIASummary, DPIASummary: r.DPIASummary, NonHighRiskConditions: r.NonHighRiskConditions, NonHighRiskJustification: r.NonHighRiskJustification, CertificateType: r.CertificateType, CertificateNumber: r.CertificateNumber, CertificateExpiry: r.CertificateExpiry, NotifiedBody: r.NotifiedBody, AdditionalInformationURL: r.AdditionalInformationURL, ID: s.Namespace + "/" + s.Name, Role: s.Spec.Role, ProviderName: r.ProviderName, ProviderAddress: r.ProviderAddress, Contact: r.Contact, TradeName: r.TradeName, IntendedPurpose: s.Spec.Purpose, Description: r.Description, AnnexIII: s.Spec.AnnexIII, Status: r.Status, MemberStates: r.MemberStates, Certificate: r.Certificate, DeclarationOfConformity: r.DeclarationOfConformity, InstructionsForUse: r.InstructionsForUse, Deployer: s.Spec.Owner, FRIA: s.Spec.FRIA})
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
