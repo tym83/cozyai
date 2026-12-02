@@ -122,7 +122,19 @@ def run():
         request("GET", f"/v2/{EP}/health", token="invalid", expected=401)
         queued = request("POST", f"/v2/{EP}/run", {"input":{"queued":True}})
         assert request("POST", f"/v2/{EP}/cancel/{queued['id']}")["status"] == "CANCELLED"
-        worker(EP,"echo-worker")
+        # Restart the real API with a queued job and prove the queue is durable.
+        durable=request("POST",f"/v2/{EP}/run",{"input":{"restart":True}})
+        os.killpg(server.pid,signal.SIGTERM)
+        server.wait(timeout=20)
+        server=start([str(ROOT / "bin/serverless"), "--kubeconfig", str(config)], "serverless-restarted", env)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:8081/readyz",timeout=1).close()
+                break
+            except OSError:
+                time.sleep(.1)
+        assert request("GET",f"/v2/{EP}/status/{durable['id']}")["status"] == "IN_QUEUE"
+        echo_process=worker(EP,"echo-worker")
         worker(STREAM_EP,"stream-worker",True)
         # Concurrent queue pressure, real batch-take, exactly one terminal result.
         jobs=[request("POST",f"/v2/{EP}/run",{"input":{"n":n}}) for n in range(100)]
@@ -156,13 +168,16 @@ def run():
             if "echo-worker" not in q["busyWorkers"]:
                 break
             if "echo-worker" in q["stopWorkers"]:
-                p=processes[1]
+                p=echo_process
                 os.killpg(p.pid,signal.SIGKILL)
                 p.wait(timeout=5)
                 break
             time.sleep(.5)
         else:
             raise AssertionError("cancel did not stop worker or signal controller in 30s")
+        with psycopg.connect(os.environ["COZYAI_TEST_PG_DSN"]) as c:
+            c.execute("UPDATE api_keys SET revoked_at=now() WHERE prefix='test0001'")
+        request("GET",f"/v2/{EP}/health",expected=401)
         print("PASS: 100 jobs, batch take, run, runsync, stream, queued/running cancel, retry, key auth")
         fake.shutdown()
 

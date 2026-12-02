@@ -68,6 +68,8 @@ func run() error {
 	if e != nil {
 		return fmt.Errorf("management cluster config: %w", e)
 	}
+	cfg.ContentType = "application/json"
+	cfg.AcceptContentTypes = "application/json"
 	kube, e := kubernetes.NewForConfig(cfg)
 	if e != nil {
 		return e
