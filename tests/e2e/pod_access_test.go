@@ -25,7 +25,9 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-func podAccess(t *testing.T, r *result) {
+func podAccess(t *testing.T, r *result) { notebookFixture(t, r, "") }
+
+func notebookFixture(t *testing.T, r *result, volume string) *crFixture {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +36,11 @@ func podAccess(t *testing.T, r *result) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := createCR(t, "tenant-aicust1", "gpupods", "GPUPod", map[string]any{"template": map[string]any{"id": "pytorch-jupyter", "version": "2.8.0"}, "gpu": map[string]any{"class": "h100-sim", "count": int64(1)}, "containerDisk": "5Gi", "sshPublicKeys": []any{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))}})
+	spec := map[string]any{"template": map[string]any{"id": "pytorch-jupyter", "version": "2.8.0"}, "gpu": map[string]any{"class": "h100-sim", "count": int64(1)}, "containerDisk": "5Gi", "sshPublicKeys": []any{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))}}
+	if volume != "" {
+		spec["networkVolume"] = map[string]any{"name": volume, "mountPath": "/workspace"}
+	}
+	f := createCR(t, "tenant-aicust1", "gpupods", "GPUPod", spec)
 	obj := f.phase("Running")
 	endpoints, _, _ := unstructured.NestedSlice(obj.Object, "status", "endpoints")
 	notebook := ""
@@ -170,5 +176,6 @@ func podAccess(t *testing.T, r *result) {
 	})
 	r.Measured["browserTerminal"] = true
 	r.Evidence = append(r.Evidence, fmt.Sprintf("GPUPod %s/%s", f.tenant, f.name))
+	return f
 }
 func init() { drivers["C2"] = podAccess }

@@ -41,7 +41,10 @@ func tenantRequest(ctx context.Context, tenant, token, method, path string, body
 		return 0, nil, fmt.Errorf("public HTTP transport failed")
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	if len(raw) > 4<<20 {
+		return resp.StatusCode, nil, fmt.Errorf("public response exceeds limit")
+	}
 	return resp.StatusCode, raw, err
 }
 func issueKey(t *testing.T, tenant string, allowed []string, limits map[string]any) (string, string, string) {
