@@ -151,7 +151,7 @@ func (s *Service) Available(ctx context.Context, tenant string, now time.Time) (
 	}
 	a.Add(a, credit)
 	burn := new(big.Rat)
-	rows, err := s.Store.ListOpenIntervals(ctx, tenant)
+	rows, err := s.unsettled(ctx, tenant)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -164,7 +164,11 @@ func (s *Service) Available(ctx context.Context, tenant string, now time.Time) (
 		return nil, nil, err
 	}
 	for _, iv := range rows {
-		c, err := s.cost(ctx, iv.IntervalUsage, now)
+		end := now
+		if iv.End != nil {
+			end = *iv.End
+		}
+		c, err := s.cost(ctx, iv.IntervalUsage, end)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -173,6 +177,9 @@ func (s *Service) Available(ctx context.Context, tenant string, now time.Time) (
 			return nil, nil, err
 		}
 		a.Sub(a, new(big.Rat).Sub(c.Amount, paid))
+		if iv.End != nil {
+			continue
+		}
 		hourly, _, err := b.PerHour(SeriesOf(p), rating.ResourcesOf(iv.IntervalUsage), now)
 		if err != nil {
 			return nil, nil, err
@@ -292,7 +299,7 @@ func (s *Service) Report(ctx context.Context, tenant string, from, to time.Time)
 			return store.ErrCurrencyMismatch
 		}
 		out.Currency = c.Currency
-		sum.Add(sum, c.Amount)
+		sum.Add(sum, rating.Round(c.Amount))
 		out.Lines = append(out.Lines, ReportLine{id, product, a, usage.Pricing{RateCard: c.Card.Name, Currency: c.Currency, Amount: rating.Format(c.Amount)}})
 		return nil
 	}
@@ -345,4 +352,24 @@ func (s *Service) Report(ctx context.Context, tenant string, from, to time.Time)
 	}
 	out.Total = rating.Format(sum)
 	return out, nil
+}
+
+func (s *Service) unsettled(ctx context.Context, tenant string) ([]store.IntervalRecord, error) {
+	var out []store.IntervalRecord
+	after := ""
+	for {
+		rows, err := s.Store.ListUnsettled(ctx, after, 500)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			return out, nil
+		}
+		for _, r := range rows {
+			if r.Tenant == tenant {
+				out = append(out, r)
+			}
+			after = r.IntervalID
+		}
+	}
 }

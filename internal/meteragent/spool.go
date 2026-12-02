@@ -26,8 +26,9 @@ type State struct {
 // Spool is a single-writer durable snapshot. A rename and directory fsync make
 // every state transition crash safe; the StatefulSet must mount persistent storage.
 type Spool struct {
-	Path  string
-	State State
+	Path   string
+	State  State
+	Failed error
 }
 
 func Open(path string) (*Spool, error) {
@@ -47,7 +48,12 @@ func Open(path string) (*Spool, error) {
 	}
 	return s, nil
 }
-func (s *Spool) Save() error {
+func (s *Spool) Save() (err error) {
+	defer func() {
+		if err != nil {
+			s.Failed = err
+		}
+	}()
 	if err := os.MkdirAll(filepath.Dir(s.Path), 0700); err != nil {
 		return err
 	}

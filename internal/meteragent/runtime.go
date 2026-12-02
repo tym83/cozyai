@@ -111,6 +111,7 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 	if !cache.WaitForCacheSync(ctx.Done(), pods.HasSynced, nodes.HasSynced, leases.HasSynced, events.HasSynced, volumes.HasSynced) {
 		return fmt.Errorf("agent informer sync failed")
 	}
+	seenEvents := map[string]string{}
 	observe := func(o any) error {
 		now := time.Now().UTC()
 		switch v := o.(type) {
@@ -130,6 +131,10 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 			if v.Spec.NodeName != "" {
 				if obj, exists, _ := nodes.GetStore().GetByKey(v.Spec.NodeName); exists {
 					n := obj.(*core.Node)
+					if n.Labels[LabelBillingMode] == "node" {
+						v = v.DeepCopy()
+						v.Labels[LabelBillingMode] = "node"
+					}
 					var last time.Time
 					ready := false
 					for _, c := range n.Status.Conditions {
@@ -150,6 +155,9 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 							last = *lease.Spec.RenewTime
 						}
 					}
+					if last.After(now) {
+						heartbeatSkew.Set(last.Sub(now).Seconds())
+					}
 					if !last.IsZero() && (!ready || now.Sub(last) > time.Minute) {
 						lost = &last
 					}
@@ -166,6 +174,9 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 				return err
 			}
 		case *core.Event:
+			if seenEvents[string(v.UID)] == v.ResourceVersion {
+				return nil
+			}
 			if v.InvolvedObject.Kind != "Pod" || (v.Reason != "Started" && v.Reason != "Killing") {
 				return nil
 			}
@@ -189,12 +200,26 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 			if !known {
 				return nil
 			}
+			seenEvents[string(v.UID)] = v.ResourceVersion
 			if !slices.Contains(a.Spool.State.Lifecycle, e) {
 				a.Spool.State.Lifecycle = append(a.Spool.State.Lifecycle, e)
 				return a.Spool.Save()
 			}
 		case *core.Node:
-			if v.Labels[LabelWarm] != "true" || v.Labels[api.LabelTenant] != a.Tenant {
+			if v.Labels[api.LabelTenant] != a.Tenant {
+				return nil
+			}
+			if v.Labels[LabelWarm] != "true" {
+				for _, r := range a.Spool.State.Records {
+					if r.Interval.ObjectUID == string(v.UID) && r.Interval.Product == usage.ProductWarmNode && r.Interval.End == nil {
+						iv := r.Interval
+						iv.End = &now
+						iv.EndSource = usage.EndObjectDeleted
+						if err := a.put(iv, now); err != nil {
+							return err
+						}
+					}
+				}
 				return nil
 			}
 			iv := a.objectInterval(v.ObjectMeta, "Node", usage.ProductWarmNode, now)
@@ -262,6 +287,9 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
+		if a.Spool.Failed != nil {
+			return a.Spool.Failed
+		}
 		select {
 		case <-ctx.Done():
 			return a.Spool.Save()
@@ -270,10 +298,11 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 				slog.Error("observe workload", "error", err)
 			}
 		case <-ticker.C:
+			a.updateMetrics()
 			if err := a.Flush(ctx); err != nil {
 				slog.Warn("meter ingest unavailable", "error", err)
 			}
-			for _, inf := range []cache.SharedIndexInformer{pods, nodes, volumes, vm} {
+			for _, inf := range []cache.SharedIndexInformer{pods, nodes, volumes, vm, events} {
 				if inf == nil {
 					continue
 				}

@@ -53,6 +53,7 @@ func (l *Loop) Start(ctx context.Context) error {
 			slog.Error("settle usage", "error", err)
 		}
 		if err := l.Service.Enforce(ctx, l.Kube, time.Now().UTC()); err != nil {
+			enforcementErrors.Inc()
 			slog.Error("enforce usage policies", "error", err)
 		}
 		day := time.Now().UTC().Truncate(24 * time.Hour)

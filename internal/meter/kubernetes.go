@@ -142,6 +142,12 @@ func (s *Service) enforcePolicy(ctx context.Context, k *Kubernetes, p *api.Usage
 	if err != nil {
 		return err
 	}
+	balanceNow, err := s.Store.Get(ctx, p.Namespace)
+	if err != nil {
+		return err
+	}
+	settledAvailable := rating.Sum(rating.MustDecimal(string(balanceNow.Balance)), rating.MustDecimal(string(balanceNow.CreditLimit)))
+	spentRat.Add(spentRat, settledAvailable.Sub(settledAvailable, available))
 	old, err := s.Store.GetTenantState(ctx, p.Namespace)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err

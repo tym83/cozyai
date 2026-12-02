@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cozyai-meter-agent
+description: Durable interval metering for a workload cluster
+type: application
+version: 0.1.0
+appVersion: 0.1.0

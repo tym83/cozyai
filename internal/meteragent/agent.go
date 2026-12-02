@@ -39,6 +39,9 @@ type Agent struct {
 
 func Key(iv usage.IntervalUsage) string { return fmt.Sprintf("%s#%d", iv.IntervalID, iv.Sequence) }
 func (a *Agent) Flush(ctx context.Context) error {
+	if a.Spool.Failed != nil {
+		return a.Spool.Failed
+	}
 	batch := Batch{Lifecycle: a.Spool.State.Lifecycle}
 	for _, r := range a.Spool.State.Records {
 		if r.Acked < r.Interval.Sequence {
@@ -110,6 +113,9 @@ func later(a, b time.Time) time.Time {
 // ObservePod returns true only when all closing states are acknowledged or the
 // durable safety-valve record has been written. The caller owns finalizer patches.
 func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bool, error) {
+	if a.Spool.Failed != nil {
+		return false, a.Spool.Failed
+	}
 	if p.Labels[api.LabelManaged] != "true" || p.Labels[api.LabelBillable] != "true" {
 		return false, nil
 	}
@@ -220,7 +226,10 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 			timeout = 10 * time.Minute
 		}
 		if !r.PendingSince.IsZero() && now.Sub(r.PendingSince) >= timeout {
-			r.Interval.EndSource = usage.EndSource("reconciled-later")
+			if r.Interval.EndSource == usage.EndReconciledLater {
+				continue
+			}
+			r.Interval.EndSource = usage.EndReconciledLater
 			r.Interval.Sequence++
 			a.Spool.State.Records[key] = r
 			a.Spool.State.SafetyReleases++

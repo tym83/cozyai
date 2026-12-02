@@ -87,6 +87,9 @@ func (s *Store) UpsertInterval(_ context.Context, iv usage.IntervalUsage) (store
 		s.intervals[iv.IntervalID] = store.IntervalRecord{IntervalUsage: iv, ChargedAmount: "0.000000000", UpdatedAt: s.stamp()}
 		return store.IntervalInserted, nil
 	}
+	if cur.Tenant != iv.Tenant || cur.WorkloadCluster != iv.WorkloadCluster {
+		return 0, store.ErrConflict
+	}
 	if cur.End != nil {
 		return store.IntervalClosed, nil
 	}

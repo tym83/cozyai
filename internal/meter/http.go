@@ -144,6 +144,12 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		if r.Method == http.MethodPost {
+			report, err = h.Service.Report(r.Context(), q.Get("tenant"), from, to)
+			if err != nil {
+				break
+			}
+		}
 		switch q.Get("format") {
 		case "aep":
 			reply(w, 200, AEPFeed(report))

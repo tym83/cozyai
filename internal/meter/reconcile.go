@@ -129,6 +129,9 @@ func (s *Service) Reconcile(ctx context.Context, source LifetimeSource, cluster 
 		out.DedicatedPercent = 100 * delta[1] / total[1]
 	}
 	out.Alert = out.MissingEvidence > 0 || out.SharedPercent > 0.5 || out.DedicatedPercent > 0.1
+	driftPercent.WithLabelValues(cluster, "shared").Set(out.SharedPercent)
+	driftPercent.WithLabelValues(cluster, "dedicated").Set(out.DedicatedPercent)
+	missingEvidence.WithLabelValues(cluster).Set(float64(out.MissingEvidence))
 	body, err := json.Marshal(out)
 	if err != nil {
 		return out, err

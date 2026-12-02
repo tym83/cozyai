@@ -94,6 +94,7 @@ ON CONFLICT (id) DO UPDATE SET
 	billable = EXCLUDED.billable,
 	updated_at = now()
 WHERE usage_intervals.end_at IS NULL AND EXCLUDED.sequence > usage_intervals.sequence
+ AND usage_intervals.tenant = EXCLUDED.tenant AND usage_intervals.workload_cluster = EXCLUDED.workload_cluster
 RETURNING (xmax = 0)`,
 		iv.IntervalID, iv.Sequence, string(iv.Product), iv.Tenant, iv.Org, iv.Tier, iv.Project, iv.Component, iv.User, iv.AISystem,
 		iv.WorkloadCluster, iv.Namespace, iv.ObjectKind, iv.ObjectName, iv.ObjectUID, iv.ResourceClass, iv.GPUClass, iv.GPUCount,
@@ -109,8 +110,12 @@ RETURNING (xmax = 0)`,
 		return 0, err
 	}
 	var closed bool
-	if err := p.Pool.QueryRow(ctx, `SELECT end_at IS NOT NULL FROM usage_intervals WHERE id = $1`, iv.IntervalID).Scan(&closed); err != nil {
+	var tenant, cluster string
+	if err := p.Pool.QueryRow(ctx, `SELECT end_at IS NOT NULL, tenant, workload_cluster FROM usage_intervals WHERE id = $1`, iv.IntervalID).Scan(&closed, &tenant, &cluster); err != nil {
 		return 0, err
+	}
+	if tenant != iv.Tenant || cluster != iv.WorkloadCluster {
+		return 0, ErrConflict
 	}
 	if closed {
 		return IntervalClosed, nil

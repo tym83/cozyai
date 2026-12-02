@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
 )
 
 func main() {
@@ -42,6 +43,7 @@ func run() error {
 	users := flag.String("internal-users", "system:serviceaccount:cozy-ai:cozyai-controller,system:serviceaccount:cozy-ai:cozyai-gateway,system:serviceaccount:cozy-ai:cozyai-serverless,system:serviceaccount:cozy-ai:cozyai-sandbox-api", "Comma-separated internal ServiceAccount usernames")
 	interval := flag.Duration("evaluation-interval", 10*time.Second, "Enforcement cadence (maximum 30s)")
 	sink := flag.String("cloudevents-sink", "", "Optional HTTPS CloudEvents sink")
+	webhookCert := flag.String("webhook-cert-dir", "", "TLS certificate directory; enables admission webhook on :9443")
 	show := flag.Bool("version", false, "Print version")
 	flag.Parse()
 	if *show {
@@ -72,7 +74,11 @@ func run() error {
 	if err = api.AddToScheme(scheme); err != nil {
 		return err
 	}
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: *probe, Metrics: metrics.Options{BindAddress: *metricsAddr}})
+	options := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: *probe, Metrics: metrics.Options{BindAddress: *metricsAddr}}
+	if *webhookCert != "" {
+		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert})
+	}
+	mgr, err := ctrl.NewManager(cfg, options)
 	if err != nil {
 		return err
 	}
@@ -92,6 +98,9 @@ func run() error {
 	config := &meter.Kubernetes{Client: c, Recorder: mgr.GetEventRecorder("cozyai-meter")}
 	service := &meter.Service{Store: &store.PGMeter{Pool: pool}, Config: config}
 	auth := &meter.KubeAuth{Client: authClient, Kubernetes: kube, Namespace: *namespace, HMACKey: []byte(os.Getenv("COZYAI_METER_HMAC_KEY")), BillingGroup: *billingGroup, InternalUsers: strings.Split(*users, ",")}
+	if *webhookCert != "" {
+		mgr.GetWebhookServer().Register("/validate-workload", meter.Webhook{Service: service})
+	}
 	handler := &meter.HTTP{Service: service, Auth: auth}
 	// Public and internal listeners expose only their own route families.
 	publicHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
