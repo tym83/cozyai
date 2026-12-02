@@ -16,6 +16,10 @@ PY
 "${K[@]}" apply -f "$DIR/platform/health.yaml"
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for=condition=Ready --timeout=180s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
-"${K[@]}" -n cozy-ai rollout status deployment/cozyai-serverless --timeout=180s
-curl --fail --silent --show-error --max-time 30 --retry 12 --retry-delay 5 https://ai.workshop.aenix.io/healthz/serverless
-printf '\nDeployed revision %s; serverless public health passed\n' "$REV"
+"${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
+for component in serverless meter; do
+  "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$REV" --timeout=300s
+  "${K[@]}" -n cozy-ai rollout status "deployment/cozyai-$component" --timeout=180s
+  curl --fail --silent --show-error --max-time 30 --retry 12 --retry-delay 5 "https://ai.workshop.aenix.io/healthz/$component"
+done
+printf '\nDeployed revision %s; public component health passed\n' "$REV"
