@@ -4,3 +4,5 @@
 .DS_Store
 /tests/e2e/out/
 /stand/.state/
+
+__pycache__/
