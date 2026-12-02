@@ -107,12 +107,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	fqdn, err := RenderFQDN(&p, ns, "ai."+r.Domain)
 	if err != nil {
-		return r.condition(ctx, &p, false, "InvalidEgress", err.Error())
+		return r.blocked(ctx, &p, cl, "InvalidEgress", err.Error())
 	}
 	if len(p.Spec.Egress.AllowedDomains) > 0 {
 		ips, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, "ai."+r.Domain)
 		if lookupErr != nil || len(ips) == 0 {
-			return r.condition(ctx, &p, false, "GatewayAddressUnavailable", "Cannot resolve gateway addresses for explicit deny")
+			return r.blocked(ctx, &p, cl, "GatewayAddressUnavailable", "Cannot resolve gateway addresses for explicit deny")
 		}
 		deny, _, _ := unstructured.NestedSlice(fqdn.Object, "spec", "egressDeny")
 		cidrs := []any{}
@@ -128,11 +128,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	err = core.Apply(ctx, cl.Client, fqdn)
 	if err != nil && !(len(p.Spec.Egress.AllowedDomains) == 0 && (meta.IsNoMatchError(err) || apierrors.IsNotFound(err))) {
-		return r.condition(ctx, &p, false, "NetworkPolicyUnavailable", err.Error())
+		return r.blocked(ctx, &p, cl, "NetworkPolicyUnavailable", err.Error())
 	}
 	if p.Spec.Runtime == "gvisor" {
 		if err := cl.Client.Get(ctx, client.ObjectKey{Name: "gvisor"}, &nodev1.RuntimeClass{}); err != nil {
-			return r.condition(ctx, &p, false, "RuntimeUnavailable", err.Error())
+			return r.blocked(ctx, &p, cl, "RuntimeUnavailable", err.Error())
 		}
 	}
 	if err := expire(ctx, cl.Client, &p, ns); err != nil {
@@ -140,7 +140,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	template := RenderTemplate(&p, ns)
 	if err := configureDNS(ctx, cl.Client, &p, template, r.DNSImage); err != nil {
-		return r.condition(ctx, &p, false, "DNSUnavailable", err.Error())
+		return r.blocked(ctx, &p, cl, "DNSUnavailable", err.Error())
 	}
 	if err := core.Apply(ctx, cl.Client, template); err != nil {
 		return r.condition(ctx, &p, false, "AgentSandboxUnavailable", err.Error())
@@ -336,4 +336,15 @@ func expire(ctx context.Context, c client.Client, p *api.SandboxPool, ns string)
 		}
 	}
 	return nil
+}
+
+// blocked revokes readiness before stopping workloads whose isolation cannot
+// be enforced after a configuration change. Policies remain until pods vanish.
+func (r *Reconciler) blocked(ctx context.Context, p *api.SandboxPool, cl *workload.Cluster, reason, message string) (ctrl.Result, error) {
+	result, err := r.condition(ctx, p, false, reason, message)
+	if err != nil {
+		return result, err
+	}
+	_, err = cleanup(ctx, cl.Client, p, cl.TenantNamespace, false)
+	return result, err
 }

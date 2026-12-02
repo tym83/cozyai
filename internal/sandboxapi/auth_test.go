@@ -4,34 +4,21 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/store/pgtest"
 )
 
 func TestPostgresKeyAuth(t *testing.T) {
-	dsn := os.Getenv("COZYAI_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("COZYAI_TEST_PG_DSN not set")
-	}
 	ctx := context.Background()
-	db, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := store.Migrate(ctx, db, 0); err != nil {
-		t.Fatal(err)
-	}
+	db := pgtest.Pool(t)
 	key := []byte(strings.Repeat("x", 32))
 	token := "sk-cozy-test-" + random(32)
 	sum := hmac.New(sha256.New, key)
 	sum.Write([]byte(token))
 	id := random(16)
-	_, err = db.Exec(ctx, `INSERT INTO api_keys(id,prefix,hmac,hmac_key_id,owner_kind,owner,tenant,allowed_cidrs) VALUES($1,$2,$3,'test','service','sandbox-test','tenant-a',ARRAY['192.0.2.0/24']::cidr[])`, id, random(8), sum.Sum(nil))
+	_, err := db.Exec(ctx, `INSERT INTO api_keys(id,prefix,hmac,hmac_key_id,owner_kind,owner,tenant,allowed_cidrs) VALUES($1,$2,$3,'test','service','sandbox-test','tenant-a',ARRAY['192.0.2.0/24']::cidr[])`, id, random(8), sum.Sum(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -224,6 +224,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), minTime(expiry, time.Now().Add(5*time.Minute)))
 	defer cancel()
+	if claim.GetAnnotations()[api.AnnotationManagedBy] != api.ManagedByGitOps {
+		go keepActive(ctx, cl.Client, client.ObjectKeyFromObject(claim), time.Duration(idle)*time.Second)
+	}
 	if strings.HasSuffix(r.URL.Path, "/exec") {
 		var req struct {
 			Command []string `json:"command"`
@@ -347,4 +350,32 @@ func (w flushWriter) Write(p []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(p)
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
 	return n, err
+}
+
+// keepActive prevents idle collection while an exec/file stream is in flight.
+// Absolute expiry is never extended, and optimistic updates cannot resurrect a
+// deleted claim. A failed update is retried on the next tick.
+func keepActive(ctx context.Context, c client.Client, key client.ObjectKey, idle time.Duration) {
+	interval := min(30*time.Second, max(time.Second, idle/3))
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			claim := sb.Object("SandboxClaim", key.Namespace, key.Name)
+			if err := c.Get(ctx, key, claim); err != nil {
+				return
+			}
+			if claim.GetDeletionTimestamp() != nil {
+				return
+			}
+			before := claim.DeepCopy()
+			a := claim.GetAnnotations()
+			a[sb.LastActivity] = time.Now().UTC().Format(time.RFC3339Nano)
+			claim.SetAnnotations(a)
+			_ = c.Patch(ctx, claim, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+		}
+	}
 }
