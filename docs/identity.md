@@ -298,3 +298,12 @@ snapshots and an independent bank transit service. It proves the snapshot was
 readable before destroying its external key, then checks two copies, a surviving
 tenant and same-name key recreation. It does not claim that a bank has destroyed
 its own KMS backups: those remain under the bank's custody and evidence process.
+
+The identity CI also runs real OIDC and signed SAML browser brokering against a
+separate upstream Keycloak realm. The test applies the chart-rendered provider
+and group mapper configurations, checks mandatory post-broker OTP (including
+invalid OTP rejection), and exchanges a PKCE code for the mapped group and MFA
+claim. Fixture users are prelinked by immutable upstream identifier and have no
+initial platform group; production provisioning must likewise establish account
+ownership rather than auto-linking unverified email addresses. This protocol
+fixture does not certify a particular Entra, Okta or Ping deployment.

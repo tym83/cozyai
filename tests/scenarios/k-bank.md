@@ -56,3 +56,15 @@ hardware. Shared seal destruction is prohibited in the tenant-offboarding test.
   versions and recoverable copies**. Scheduled deletion is not counted as final
   destruction until the bank KMS confirms completion. This credential-dependent
   check uses the same retirement order; it is not replaced by a render test.
+
+### K6 — broker protocol integration (identity)
+
+CI uses a separate upstream Keycloak realm as an OIDC/SAML protocol fixture.
+For each of the two protocols, the browser must complete signed upstream login,
+receive no authorization code before local OTP, reject one invalid OTP, and
+complete PKCE with the mapped group and MFA assurance in <60 seconds. Access
+token lifetime must be <=300 seconds. The linked local user starts with zero
+platform groups, so the assertion tests the upstream mapper rather than a
+preassigned membership. This fixture is not Entra/Okta/Ping certification; run
+the bank's six vendor/protocol combinations with its actual metadata separately.
+Driver: `tests/identity/broker_ci.py` (isolated CI only).

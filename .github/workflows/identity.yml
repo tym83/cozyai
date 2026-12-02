@@ -27,7 +27,7 @@ jobs:
           mkdir -p /tmp/identity-ci
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/identity-ci/tls.key -out /tmp/identity-ci/tls.crt -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
           chmod 644 /tmp/identity-ci/tls.key
-          docker run -d --name identity-keycloak --network host -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-only-password -v /tmp/identity-ci:/certs:ro quay.io/keycloak/keycloak:26.8.1 start-dev --https-certificate-file=/certs/tls.crt --https-certificate-key-file=/certs/tls.key --http-enabled=false --hostname=https://localhost:8443
+          docker run -d --name identity-keycloak --network host -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-only-password -v /tmp/identity-ci:/certs:ro quay.io/keycloak/keycloak:26.8.1 start-dev --https-certificate-file=/certs/tls.crt --https-certificate-key-file=/certs/tls.key --http-enabled=false --hostname=https://localhost:8443 --truststore-paths=/certs/tls.crt
           for i in $(seq 1 90); do curl --cacert /tmp/identity-ci/tls.crt -fsS https://localhost:8443/realms/master/.well-known/openid-configuration >/dev/null && break; sleep 2; done
           curl --cacert /tmp/identity-ci/tls.crt -fsS https://localhost:8443/realms/master/.well-known/openid-configuration >/dev/null
           docker run -d --name identity-openbao --network host -e BAO_DEV_ROOT_TOKEN_ID=ci-only-bao openbao/openbao:2.6.6 server -dev -dev-listen-address=127.0.0.1:8200
@@ -58,6 +58,10 @@ jobs:
         env:
           SSL_CERT_FILE: /tmp/identity-ci/tls.crt
         run: python tests/identity/mfa_ci.py | tee /tmp/k6-mfa-evidence.json
+      - name: OIDC and SAML broker MFA and group mapping
+        env:
+          SSL_CERT_FILE: /tmp/identity-ci/tls.crt
+        run: python tests/identity/broker_ci.py | tee /tmp/k6-broker-evidence.json
       - name: Transit rotation and shredding
         if: ${{ !cancelled() }}
         run: |
