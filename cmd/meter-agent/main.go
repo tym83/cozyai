@@ -13,7 +13,6 @@ import (
 	"github.com/tym83/cozyai/internal/version"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -30,7 +29,6 @@ func main() {
 	}
 }
 func run() error {
-	kubeconfig := flag.String("kubeconfig", "", "Workload kubeconfig; default in-cluster")
 	namespace := flag.String("namespace", "cozy-ai-system", "Agent namespace")
 	cluster := flag.String("cluster", "", "Workload cluster identity")
 	tenant := flag.String("tenant", "", "Management tenant namespace")
@@ -50,7 +48,7 @@ func run() error {
 	if *cluster == "" || *tenant == "" || *endpoint == "" || *checkpoint <= 0 {
 		return fmt.Errorf("cluster, tenant, meter-url and positive checkpoint are required")
 	}
-	cfg, err := clientcmd.BuildConfigFromFlags("", *kubeconfig)
+	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return err
 	}

@@ -10,7 +10,7 @@ only. No customer workloads run on the management cluster.
 | Resource | Start | Checkpoint | End | Price |
 |---|---|---|---|---|
 | GPU pod / worker / endpoint | First running container; pod start with `billPull` | 60s by default | Termination, deletion or last lost-node heartbeat | GPU or CPU, including idle workers and CrashLoop gaps |
-| Sandbox | Running container | Same | Deletion | Active sandbox rate |
+| Sandbox | Controller-provided claim issuance timestamp | Same | Deletion | Active sandbox rate |
 | Warm sandbox | Running container | Same | Deletion | Warm sandbox rate |
 | GPU VMI | Running phase timestamp | Same | Terminal phase/deletion | GPU rate |
 | Warm ComputePlane node | Node lifetime | Same | Deletion or node loss | Reserve rate |
@@ -19,6 +19,11 @@ only. No customer workloads run on the management cluster.
 
 Controller labels are mandatory: `ai.aenix.io/managed=true`,
 `ai.aenix.io/billable=true`, `ai.aenix.io/tenant`, `ai.aenix.io/product`.
+Sandbox pods require annotation `ai.aenix.io/issued-at` (RFC3339 with milliseconds)
+when assigned to a customer. Warm sandbox intervals carry a `/warm` ID suffix;
+a warm-to-active transition closes reserve billing at issuance before opening
+the active interval. Missing issuance evidence is reported as an observation error.
+
 GPU workloads additionally specify `ai.aenix.io/gpu-class`; the agent reads GPU
 counts from container limits. Capacity is `ai.aenix.io/capacity-class`.
 Warm nodes carry `ai.aenix.io/warm=true` and tenant/GPU-class labels.
@@ -85,8 +90,8 @@ Controllers and APIs still call `/internal/v1/admission` before a wake or scale-
 The loop defaults to ten seconds. Its operational target is suspension within 60
 seconds, including API, database and controller drain latency. Overspend is bounded
 by `burn_per_second * (evaluation_delay + stop_delay)` plus in-flight token requests
-and undispatched gateway journal events. Export failures must be monitored because
-large batches can delay the current leader loop. This is a latency target, not a
+and undispatched gateway journal events. Export, settlement and daily reconciliation run in separate leader-owned loops
+and cannot delay the enforcement timer. Each enforcement pass has a 20s deadline. This is a latency target, not a
 hard real-time guarantee under API/DB outage.
 
 ## Reconciliation and error budget
@@ -166,6 +171,5 @@ admission and suspend/resume hysteresis. No model, Docker or local cluster is ne
 Integration boundaries still require the controller/scaler and workload provisioning
 components: product-specific physical stop/resume, VM policy projection, sandbox
 issuance/pool transition timestamps, and exclusion in upstream hourly billing.
-The current sandbox start is the running-container observation rather than a claim
-issuance timestamp. These must be verified in D1–D9/J1 stand scenarios before a
+Issuance annotations must be provided by the sandbox controller. These must be verified in D1–D9/J1 stand scenarios before a
 production release; unit tests alone do not establish the monthly accuracy SLO.

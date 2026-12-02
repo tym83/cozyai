@@ -581,3 +581,15 @@ func (s *Store) ListReconciliations(_ context.Context, cluster string, limit int
 	}
 	return out, nil
 }
+
+func (s *Store) BillingSnapshot(_ context.Context, tenant string) (store.Balance, []store.IntervalRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rows []store.IntervalRecord
+	for _, r := range s.intervals {
+		if r.Tenant == tenant && r.Billable && (r.End == nil || r.ChargedUntil == nil || !r.End.Equal(*r.ChargedUntil)) {
+			rows = append(rows, copyRec(r))
+		}
+	}
+	return s.balances[tenant], rows, nil
+}

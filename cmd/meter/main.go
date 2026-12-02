@@ -18,7 +18,6 @@ import (
 	"github.com/tym83/cozyai/internal/version"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -33,7 +32,6 @@ func main() {
 	}
 }
 func run() error {
-	kubeconfig := flag.String("kubeconfig", "", "Management kubeconfig; default in-cluster")
 	namespace := flag.String("namespace", "cozy-ai", "Namespace of credentials and leader lease")
 	public := flag.String("public-addr", ":8080", "Billing API address")
 	internal := flag.String("internal-addr", ":8090", "Agent ingest and admission API address")
@@ -57,7 +55,7 @@ func run() error {
 		return fmt.Errorf("CloudEvents sink must use HTTPS")
 	}
 	ctx := ctrl.SetupSignalHandler()
-	cfg, err := clientcmd.BuildConfigFromFlags("", *kubeconfig)
+	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return err
 	}

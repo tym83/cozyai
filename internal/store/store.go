@@ -127,23 +127,23 @@ const (
 
 // BalanceUpdate is one ledger entry; charges are negative.
 type BalanceUpdate struct {
-	IdempotencyKey string
-	Tenant         string
-	Kind           BalanceUpdateKind
-	Amount         Decimal
-	Currency       string
-	Source         string
-	Reference      string
-	CreatedAt      time.Time
+	IdempotencyKey string            `json:"idempotencyKey"`
+	Tenant         string            `json:"tenant"`
+	Kind           BalanceUpdateKind `json:"kind"`
+	Amount         Decimal           `json:"amount"`
+	Currency       string            `json:"currency"`
+	Source         string            `json:"source"`
+	Reference      string            `json:"reference"`
+	CreatedAt      time.Time         `json:"createdAt"`
 }
 
 // Balance is a tenant's prepaid account.
 type Balance struct {
-	Tenant      string
-	Currency    string
-	Balance     Decimal
-	CreditLimit Decimal
-	UpdatedAt   time.Time
+	Tenant      string    `json:"tenant"`
+	Currency    string    `json:"currency"`
+	Balance     Decimal   `json:"balance"`
+	CreditLimit Decimal   `json:"creditLimit"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 // Balances is owned by the meter. Apply is idempotent: replaying an
@@ -158,8 +158,8 @@ type Balances interface {
 
 // Watermark is an export position: rows strictly after (At, ID).
 type Watermark struct {
-	At time.Time
-	ID string
+	At time.Time `json:"at"`
+	ID string    `json:"id"`
 }
 
 // ExportStream names an exported stream.

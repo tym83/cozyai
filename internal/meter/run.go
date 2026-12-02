@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/tym83/cozyai/internal/store"
@@ -44,54 +45,76 @@ func (l *Loop) Start(ctx context.Context) error {
 	if every <= 0 {
 		every = 10 * time.Second
 	}
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
-	lastDay := time.Time{}
-	for {
-		// A failed charge never prevents enforcement for otherwise healthy tenants.
-		if err := l.Service.Settle(ctx); err != nil {
-			slog.Error("settle usage", "error", err)
-		}
-		if err := l.Service.Enforce(ctx, l.Kube, time.Now().UTC()); err != nil {
+	var wg sync.WaitGroup
+	periodic := func(interval, timeout time.Duration, work func(context.Context)) {
+		wg.Go(func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				pass, cancel := context.WithTimeout(ctx, timeout)
+				work(pass)
+				cancel()
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		})
+	}
+	// Slow export and reconciliation never delay the prepaid enforcement clock.
+	periodic(every, 20*time.Second, func(pass context.Context) {
+		if err := l.Service.Enforce(pass, l.Kube, time.Now().UTC()); err != nil {
 			enforcementErrors.Inc()
 			slog.Error("enforce usage policies", "error", err)
 		}
-		day := time.Now().UTC().Truncate(24 * time.Hour)
-		if !day.Equal(lastDay) {
-			rows, err := l.Service.Store.ListIntervalsOverlapping(ctx, "", "", day.Add(-24*time.Hour), day)
-			if err != nil {
-				slog.Error("reconciliation list", "error", err)
-			} else {
-				clusters := map[string]bool{}
-				for _, r := range rows {
-					clusters[r.WorkloadCluster] = true
-				}
-				ok := true
-				for cluster := range clusters {
-					report, err := l.Service.Reconcile(ctx, EventSource{Store: l.Service.Store}, cluster, day.Add(-24*time.Hour), day)
-					if err != nil {
-						ok = false
-						slog.Error("reconcile usage", "cluster", cluster, "error", err)
-					} else if report.Alert {
-						slog.Warn("meter drift exceeds budget", "cluster", cluster, "report", report)
-					}
-				}
-				if ok {
-					lastDay = day
-				}
-			}
+	})
+	periodic(every, 30*time.Second, func(pass context.Context) {
+		if err := l.Service.Settle(pass); err != nil {
+			slog.Error("settle usage", "error", err)
 		}
-		if l.SinkURL != "" {
+	})
+	if l.SinkURL != "" {
+		periodic(time.Minute, 50*time.Second, func(pass context.Context) {
 			for _, stream := range []store.ExportStream{store.StreamIntervals, store.StreamTokens} {
-				if err := l.Service.Deliver(ctx, "cloudevents", l.SinkURL, l.SinkToken, stream); err != nil {
+				if err := l.Service.Deliver(pass, "cloudevents", l.SinkURL, l.SinkToken, stream); err != nil {
 					slog.Error("export CloudEvents", "error", err)
 				}
 			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
+		})
 	}
+	lastDay := time.Time{}
+	periodic(time.Hour, 10*time.Minute, func(pass context.Context) {
+		day := time.Now().UTC().Truncate(24 * time.Hour)
+		if day.Equal(lastDay) {
+			return
+		}
+		rows, err := l.Service.Store.ListIntervalsOverlapping(pass, "", "", day.Add(-24*time.Hour), day)
+		if err != nil {
+			slog.Error("reconciliation list", "error", err)
+			return
+		}
+		clusters := map[string]bool{}
+		for _, r := range rows {
+			clusters[r.WorkloadCluster] = true
+		}
+		ok := true
+		for cluster := range clusters {
+			report, err := l.Service.Reconcile(pass, EventSource{Store: l.Service.Store}, cluster, day.Add(-24*time.Hour), day)
+			if err != nil {
+				ok = false
+				slog.Error("reconcile usage", "cluster", cluster, "error", err)
+			} else if report.Alert {
+				slog.Warn("meter drift exceeds budget", "cluster", cluster, "report", report)
+			}
+		}
+		if ok {
+			lastDay = day
+		}
+	})
+	wg.Wait()
+	return nil
 }

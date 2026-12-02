@@ -206,81 +206,11 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 				return a.Spool.Save()
 			}
 		case *core.Node:
-			if v.Labels[api.LabelTenant] != a.Tenant {
-				return nil
-			}
-			if v.Labels[LabelWarm] != "true" {
-				for _, r := range a.Spool.State.Records {
-					if r.Interval.ObjectUID == string(v.UID) && r.Interval.Product == usage.ProductWarmNode && r.Interval.End == nil {
-						iv := r.Interval
-						iv.End = &now
-						iv.EndSource = usage.EndObjectDeleted
-						if err := a.put(iv, now); err != nil {
-							return err
-						}
-					}
-				}
-				return nil
-			}
-			iv := a.objectInterval(v.ObjectMeta, "Node", usage.ProductWarmNode, now)
-			iv.CapacityClass = usage.CapacityReserve
-			gpu := v.Status.Allocatable[core.ResourceName("nvidia.com/gpu")]
-			iv.GPUCount = int32(gpu.Value())
-			for _, c := range v.Status.Conditions {
-				if c.Type == core.NodeReady && c.Status != core.ConditionTrue {
-					t := c.LastHeartbeatTime.Time
-					iv.End = &t
-					iv.EndSource = usage.EndNodeLost
-				}
-			}
-			return a.put(iv, now)
+			return a.ObserveNode(v, now)
 		case *core.PersistentVolumeClaim:
-			if v.Labels[api.LabelBillable] != "true" || v.Labels[api.LabelTenant] != a.Tenant {
-				return nil
-			}
-			iv := a.objectInterval(v.ObjectMeta, "PersistentVolumeClaim", usage.ProductVolume, now)
-			q := v.Spec.Resources.Requests[core.ResourceStorage]
-			iv.StorageBytes = q.Value()
-			if v.Spec.StorageClassName != nil {
-				iv.ResourceClass = *v.Spec.StorageClassName
-			}
-			return a.put(iv, now)
+			return a.ObservePVC(v, now)
 		case *unstructured.Unstructured:
-			if v.GetLabels()[api.LabelBillable] != "true" || v.GetLabels()[api.LabelTenant] != a.Tenant {
-				return nil
-			}
-			phase, _, _ := unstructured.NestedString(v.Object, "status", "phase")
-			if phase != "Running" && phase != "Succeeded" && phase != "Failed" {
-				return nil
-			}
-			meta := metav1.ObjectMeta{Name: v.GetName(), Namespace: v.GetNamespace(), UID: v.GetUID(), Labels: v.GetLabels(), CreationTimestamp: v.GetCreationTimestamp(), DeletionTimestamp: v.GetDeletionTimestamp()}
-			iv := a.objectInterval(meta, "VirtualMachineInstance", usage.ProductVM, now)
-			gpus, _, _ := unstructured.NestedSlice(v.Object, "spec", "domain", "devices", "gpus")
-			iv.GPUCount = int32(len(gpus))
-			if iv.GPUCount == 0 {
-				return nil
-			}
-			transitions, _, _ := unstructured.NestedSlice(v.Object, "status", "phaseTransitionTimestamps")
-			for _, x := range transitions {
-				m, ok := x.(map[string]any)
-				if !ok {
-					continue
-				}
-				p, _ := m["phase"].(string)
-				ts, _ := m["phaseTransitionTimestamp"].(string)
-				t, err := time.Parse(time.RFC3339Nano, ts)
-				if err != nil {
-					continue
-				}
-				if p == "Running" {
-					iv.Start = t
-				}
-				if p == "Succeeded" || p == "Failed" {
-					iv.End = &t
-					iv.EndSource = usage.EndObjectDeleted
-				}
-			}
-			return a.put(iv, now)
+			return a.ObserveVMI(v, now)
 		}
 		return nil
 	}

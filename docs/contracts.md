@@ -198,3 +198,9 @@ The controller owns product-specific stopping and writes `Suspended=True` with
 reason `UsagePolicy` when complete. This narrows the earlier section 3 annotation
 wording to preserve the distinction between block-new and suspend. Resume removes
 the annotation before admission state is released; `spec.suspended` is untouched.
+
+Sandbox assignment adds controller-owned annotation `ai.aenix.io/issued-at` with
+an RFC3339 millisecond timestamp. The active sandbox interval starts there, and a
+preceding warm interval (`<UID>/<restartCount>/warm`) ends at exactly that instant.
+Warm-node intervals use `<UID>/<reservationEpoch>` when a node leaves and later
+re-enters the warm pool; completed reservations are never reopened.

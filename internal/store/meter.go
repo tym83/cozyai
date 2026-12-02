@@ -101,6 +101,8 @@ type ReconciliationReport struct {
 // lives in internal/meter/memstore, and both pass storetest.RunMeterStore.
 type MeterStore interface {
 	Balances
+	// BillingSnapshot reads balance and unsettled usage from one consistent snapshot.
+	BillingSnapshot(context.Context, string) (Balance, []IntervalRecord, error)
 
 	// GetWatermark and AdvanceWatermark are Watermarks.Get and
 	// Watermarks.Advance (renamed because Balances also has Get).

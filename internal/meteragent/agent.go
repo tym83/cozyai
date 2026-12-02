@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -42,10 +43,23 @@ func (a *Agent) Flush(ctx context.Context) error {
 	if a.Spool.Failed != nil {
 		return a.Spool.Failed
 	}
-	batch := Batch{Lifecycle: a.Spool.State.Lifecycle}
-	for _, r := range a.Spool.State.Records {
+	count := len(a.Spool.State.Lifecycle)
+	if count > 1000 {
+		count = 1000
+	}
+	batch := Batch{Lifecycle: a.Spool.State.Lifecycle[:count]}
+	ids := make([]string, 0, len(a.Spool.State.Records))
+	for id := range a.Spool.State.Records {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		r := a.Spool.State.Records[id]
 		if r.Acked < r.Interval.Sequence {
 			batch.Intervals = append(batch.Intervals, r.Interval)
+			if len(batch.Intervals) == 1000 {
+				break
+			}
 		}
 	}
 	if len(batch.Intervals) == 0 && len(batch.Lifecycle) == 0 {
@@ -62,7 +76,7 @@ func (a *Agent) Flush(ctx context.Context) error {
 			a.Spool.State.Records[id] = r
 		}
 	}
-	a.Spool.State.Lifecycle = nil
+	a.Spool.State.Lifecycle = a.Spool.State.Lifecycle[count:]
 	return a.Spool.Save()
 }
 func (a *Agent) put(iv usage.IntervalUsage, now time.Time) error {
@@ -126,7 +140,8 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 	if p.Labels[LabelBillingMode] == "node" {
 		return true, nil
 	}
-	var start, finish time.Time
+	var start, finish, restartedAt time.Time
+	allStopped := true
 	var restart int32
 	statuses := append(slices.Clone(p.Status.InitContainerStatuses), p.Status.ContainerStatuses...)
 	for _, c := range statuses {
@@ -134,7 +149,14 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 			restart = c.RestartCount
 		}
 		if c.State.Running != nil {
+			allStopped = false
 			start = earlier(start, c.State.Running.StartedAt.Time)
+			if c.RestartCount > 0 {
+				restartedAt = later(restartedAt, c.State.Running.StartedAt.Time)
+			}
+		}
+		if c.State.Waiting != nil {
+			allStopped = false
 		}
 		if c.State.Terminated != nil {
 			start = earlier(start, c.State.Terminated.StartedAt.Time)
@@ -147,11 +169,30 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 	if a.BillPull && p.Status.StartTime != nil {
 		start = p.Status.StartTime.Time
 	}
+	product := usage.Product(p.Labels[api.LabelProduct])
+	issued := time.Time{}
+	if product == usage.ProductSandbox {
+		var err error
+		issued, err = time.Parse(time.RFC3339Nano, p.Annotations["ai.aenix.io/issued-at"])
+		if err != nil {
+			return false, fmt.Errorf("sandbox %s requires issued-at timestamp", p.Name)
+		}
+		start = issued
+	}
 	id := usage.PodIntervalID(string(p.UID), restart)
+	if product == usage.ProductSandboxWarm {
+		id += "/warm"
+	}
 	previous := time.Time{}
 	for key, r := range a.Spool.State.Records {
 		if strings.HasPrefix(key, string(p.UID)+"/") && key != id && r.Interval.End == nil {
-			end := start
+			end := restartedAt
+			if !issued.IsZero() {
+				end = issued
+			}
+			if end.IsZero() {
+				end = now
+			}
 			if end.IsZero() {
 				end = now
 			}
@@ -201,7 +242,7 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 		iv.EndSource = usage.EndContainerTerminated
 	case p.DeletionTimestamp != nil:
 		end := p.DeletionTimestamp.Time
-		if !finish.IsZero() && finish.Before(end) {
+		if allStopped && !finish.IsZero() && finish.Before(end) {
 			end = finish
 		}
 		iv.End = &end

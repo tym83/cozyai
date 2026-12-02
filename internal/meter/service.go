@@ -135,7 +135,7 @@ func (s *Service) Settle(ctx context.Context) error {
 
 // Available includes observed but unsettled usage and projected open intervals.
 func (s *Service) Available(ctx context.Context, tenant string, now time.Time) (*big.Rat, *big.Rat, error) {
-	balance, err := s.Store.Get(ctx, tenant)
+	balance, rows, err := s.Store.BillingSnapshot(ctx, tenant)
 	if errors.Is(err, store.ErrNotFound) {
 		balance = store.Balance{}
 	} else if err != nil {
@@ -151,10 +151,6 @@ func (s *Service) Available(ctx context.Context, tenant string, now time.Time) (
 	}
 	a.Add(a, credit)
 	burn := new(big.Rat)
-	rows, err := s.unsettled(ctx, tenant)
-	if err != nil {
-		return nil, nil, err
-	}
 	b, err := s.Config.Rates(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -352,24 +348,4 @@ func (s *Service) Report(ctx context.Context, tenant string, from, to time.Time)
 	}
 	out.Total = rating.Format(sum)
 	return out, nil
-}
-
-func (s *Service) unsettled(ctx context.Context, tenant string) ([]store.IntervalRecord, error) {
-	var out []store.IntervalRecord
-	after := ""
-	for {
-		rows, err := s.Store.ListUnsettled(ctx, after, 500)
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) == 0 {
-			return out, nil
-		}
-		for _, r := range rows {
-			if r.Tenant == tenant {
-				out = append(out, r)
-			}
-			after = r.IntervalID
-		}
-	}
 }

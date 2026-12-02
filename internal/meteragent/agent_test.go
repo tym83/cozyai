@@ -147,3 +147,58 @@ func TestNodeBillingExcludesPod(t *testing.T) {
 		t.Fatal("double billing")
 	}
 }
+
+func TestCompletedInitContainerDoesNotShortenDeletion(t *testing.T) {
+	a, _ := newAgent(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at.Add(time.Second))
+	p.Status.InitContainerStatuses = []core.ContainerStatus{{Name: "init", State: core.ContainerState{Terminated: &core.ContainerStateTerminated{StartedAt: metav1.NewTime(at), FinishedAt: metav1.NewTime(at.Add(time.Second))}}}}
+	end := at.Add(time.Hour)
+	p.DeletionTimestamp = &metav1.Time{Time: end}
+	if _, err := a.ObservePod(p, nil, end); err != nil {
+		t.Fatal(err)
+	}
+	got := a.Spool.State.Records["pod-uid/0"].Interval
+	if got.End == nil || !got.End.Equal(end) {
+		t.Fatalf("init termination shortened interval: %+v", got)
+	}
+}
+func TestRestartWithInitPreservesBoundary(t *testing.T) {
+	a, _ := newAgent(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at.Add(time.Second))
+	p.Status.InitContainerStatuses = []core.ContainerStatus{{Name: "init", State: core.ContainerState{Terminated: &core.ContainerStateTerminated{StartedAt: metav1.NewTime(at), FinishedAt: metav1.NewTime(at.Add(time.Second))}}}}
+	if _, err := a.ObservePod(p, nil, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	p.Status.ContainerStatuses[0].RestartCount = 1
+	boundary := at.Add(time.Minute)
+	p.Status.ContainerStatuses[0].State.Running.StartedAt = metav1.NewTime(boundary)
+	if _, err := a.ObservePod(p, nil, boundary); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Spool.State.Records["pod-uid/0"].Interval.End; got == nil || !got.Equal(boundary) {
+		t.Fatal(got)
+	}
+}
+
+func TestSandboxWarmToClaim(t *testing.T) {
+	a, _ := newAgent(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at)
+	p.Labels[api.LabelProduct] = string(usage.ProductSandboxWarm)
+	if _, err := a.ObservePod(p, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	issued := at.Add(2 * time.Minute)
+	p.Labels[api.LabelProduct] = string(usage.ProductSandbox)
+	p.Annotations = map[string]string{"ai.aenix.io/issued-at": issued.Format(time.RFC3339Nano)}
+	if _, err := a.ObservePod(p, nil, issued.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	warm := a.Spool.State.Records["pod-uid/0/warm"].Interval
+	active := a.Spool.State.Records["pod-uid/0"].Interval
+	if warm.End == nil || !warm.End.Equal(issued) || !active.Start.Equal(issued) || active.Product != usage.ProductSandbox {
+		t.Fatal(warm, active)
+	}
+}

@@ -500,3 +500,28 @@ WHERE $1 = '' OR workload_cluster = $1 ORDER BY window_end DESC, id DESC LIMIT $
 	}
 	return out, rows.Err()
 }
+
+// BillingSnapshot prevents concurrent settlement from double-subtracting or
+// omitting charges while admission calculates the available balance.
+func (p *PGMeter) BillingSnapshot(ctx context.Context, tenant string) (Balance, []IntervalRecord, error) {
+	tx, err := p.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return Balance{}, nil, err
+	}
+	defer tx.Rollback(ctx)
+	b, err := scanBalance(tx.QueryRow(ctx, `SELECT tenant,currency,balance::text,credit_limit::text,updated_at FROM balances WHERE tenant=$1`, tenant))
+	if errors.Is(err, ErrNotFound) {
+		b = Balance{Tenant: tenant}
+	} else if err != nil {
+		return b, nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+intervalColumns+` FROM usage_intervals WHERE tenant=$1 AND billable AND (end_at IS NULL OR charged_until IS DISTINCT FROM end_at) ORDER BY id`, tenant)
+	if err != nil {
+		return b, nil, err
+	}
+	intervals, err := collectIntervals(rows)
+	if err != nil {
+		return b, nil, err
+	}
+	return b, intervals, tx.Commit(ctx)
+}
