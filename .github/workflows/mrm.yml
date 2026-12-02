@@ -8,6 +8,8 @@ permissions:
 jobs:
   controls:
     runs-on: ubuntu-latest
+    env:
+      MRM_EVIDENCE_DIR: /tmp/mrm-api-evidence
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -30,6 +32,11 @@ jobs:
           go build -o /tmp/mrm-controller ./cmd/controller
           python3 tests/e2e/controller_flags.py /tmp/mrm-controller
       - run: go test -race ./internal/mrm ./internal/telemetry ./internal/enterprise ./internal/controller/aisystem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mrm-api-evidence
+          path: /tmp/mrm-api-evidence
+          if-no-files-found: error
   collectors:
     runs-on: ubuntu-latest
     steps:

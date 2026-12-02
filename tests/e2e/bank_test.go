@@ -1,7 +1,12 @@
 package e2e
 
 import (
+	"encoding/json"
+	apiext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +32,9 @@ func TestBankControlsAPI(t *testing.T) {
 		t.Skip("real Kubernetes API runs in CI")
 	}
 	env := &envtest.Environment{CRDDirectoryPaths: []string{"../../config/crd"}, ErrorIfCRDPathMissing: true}
+	// API-compatible fixture for the read-only AEP consumer, not an AEP controller.
+	preserve := true
+	env.CRDs = []*apiext.CustomResourceDefinition{{ObjectMeta: metav1.ObjectMeta{Name: "changerequests.aep.aenix.io"}, Spec: apiext.CustomResourceDefinitionSpec{Group: "aep.aenix.io", Scope: apiext.NamespaceScoped, Names: apiext.CustomResourceDefinitionNames{Plural: "changerequests", Singular: "changerequest", Kind: "ChangeRequest", ListKind: "ChangeRequestList"}, Versions: []apiext.CustomResourceDefinitionVersion{{Name: "v1alpha1", Served: true, Storage: true, Schema: &apiext.CustomResourceValidation{OpenAPIV3Schema: &apiext.JSONSchemaProps{Type: "object", XPreserveUnknownFields: &preserve}}, Subresources: &apiext.CustomResourceSubresources{Status: &apiext.CustomResourceSubresourceStatus{}}}}}}}
 	cfg, err := env.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -147,5 +155,48 @@ func TestBankControlsAPI(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("access review omitted API grant")
+	}
+
+	// A separate auditor can read evidence but cannot write ChangeRequests.
+	reader := &rbac.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "evidence-reader"}, Rules: []rbac.PolicyRule{{APIGroups: []string{api.GroupVersion.Group, rbac.GroupName, "aep.aenix.io"}, Resources: []string{"*"}, Verbs: []string{"get", "list"}}}}
+	must(c.Create(ctx, reader))
+	must(c.Create(ctx, &rbac.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "evidence-reader"}, RoleRef: rbac.RoleRef{APIGroup: rbac.GroupName, Kind: "ClusterRole", Name: reader.Name}, Subjects: []rbac.Subject{{Kind: "User", Name: "evidence-auditor", APIGroup: rbac.GroupName}}}))
+	user, err := env.AddUser(envtest.User{Name: "evidence-auditor"}, cfg)
+	must(err)
+	auditor, err := client.New(user.Config(), client.Options{Scheme: scheme})
+	must(err)
+	must(c.Create(ctx, &core.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tenant-bank"}}))
+	approved := time.Now().UTC().Add(-24 * time.Hour).Truncate(time.Second)
+	change := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "aep.aenix.io/v1alpha1", "kind": "ChangeRequest", "metadata": map[string]any{"name": "promote", "namespace": "tenant-bank"}, "spec": map[string]any{"organization": "bank", "operation": "model-promote", "requester": "developer", "target": map[string]any{"environment": "prod"}, "desired": map[string]any{"digest": digest}}}}
+	must(c.Create(ctx, change))
+	change.Object["status"] = map[string]any{"phase": "Applied", "approvals": []any{map[string]any{"user": "validator", "time": approved.Format(time.RFC3339)}}}
+	must(c.Status().Update(ctx, change))
+	version := change.GetResourceVersion()
+	changes, err := enterprise.ChangeEvidenceForPeriod(ctx, auditor, "bank", approved, approved.Add(time.Hour))
+	must(err)
+	if len(changes) != 1 || changes[0].UID == "" || changes[0].ResourceVersion != version || changes[0].Requester != "developer" || len(changes[0].Approvals) != 1 || len(changes[0].DesiredSHA256) != 64 {
+		t.Fatalf("incomplete change evidence: %+v", changes)
+	}
+	excluded, err := enterprise.ChangeEvidenceForPeriod(ctx, auditor, "bank", approved.Add(-time.Hour), approved)
+	must(err)
+	if len(excluded) != 0 {
+		t.Fatal("exclusive period end included approval")
+	}
+	if err := auditor.Update(ctx, change); !apierrors.IsForbidden(err) {
+		t.Fatalf("auditor unexpectedly authorized to write: %v", err)
+	}
+	must(c.Get(ctx, client.ObjectKeyFromObject(change), change))
+	if change.GetResourceVersion() != version {
+		t.Fatal("export mutated ChangeRequest")
+	}
+	_, err = enterprise.Discover(ctx, auditor, ns)
+	must(err)
+	_, err = enterprise.AccessReview(ctx, auditor, ns)
+	must(err)
+	if dir := os.Getenv("MRM_EVIDENCE_DIR"); dir != "" {
+		must(os.MkdirAll(dir, 0755))
+		data, err := json.MarshalIndent(map[string]any{"source": "envtest Kubernetes API; fixture evaluation scores and AEP objects", "collectedAt": time.Now().UTC(), "inventory": inventory, "mapping": mapping, "grants": grants, "changes": changes}, "", "  ")
+		must(err)
+		must(os.WriteFile(filepath.Join(dir, "bank-api.json"), data, 0644))
 	}
 }

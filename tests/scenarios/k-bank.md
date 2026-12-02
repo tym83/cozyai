@@ -357,3 +357,8 @@ boundaries and breaches, 301-second expiry, discovered relationships, four RMF
 functions and a resolved RBAC grant. Scores are explicit fixtures; this does not
 claim a model inference run. CI provides envtest binaries; missing binaries skip
 this integration test locally and do not replace the live installation driver.
+The same API integration test reads a fixture AEP ChangeRequest as an auditor
+with only `get/list`, includes an approval at the interval start, excludes one
+at the interval end, confirms writes receive HTTP 403 and verifies unchanged
+resourceVersion. `mrm-api-evidence` contains the resulting API evidence, clearly
+marked as fixtures rather than an AEP deployment or actual model evaluation.
