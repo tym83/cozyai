@@ -307,3 +307,13 @@ claim. Fixture users are prelinked by immutable upstream identifier and have no
 initial platform group; production provisioning must likewise establish account
 ownership rather than auto-linking unverified email addresses. This protocol
 fixture does not certify a particular Entra, Okta or Ping deployment.
+
+For a deployed PAM integration, run `python tests/e2e/identity_pam.py --help`
+against a dedicated test target with an enrolled operator token and the PAM
+proxy's client certificate. Supply a read-only Kubernetes probe URL authorized
+by that target's ServiceAccount. The driver checks four denial cases, verifies
+the minted credential against the real API, and bounds its lifetime to 605
+seconds (600 seconds requested plus the handler's five-second tolerance).
+It never prints or persists the credential. Match the emitted session ID and
+ticket to the recorder's stored session and the SIEM's request/issuance receipts;
+the driver cannot prove persistence inside a bank-owned recorder.

@@ -68,3 +68,14 @@ platform groups, so the assertion tests the upstream mapper rather than a
 preassigned membership. This fixture is not Entra/Okta/Ping certification; run
 the bank's six vendor/protocol combinations with its actual metadata separately.
 Driver: `tests/identity/broker_ci.py` (isolated CI only).
+
+### K6 — deployed PAM handoff (identity)
+
+Run `tests/e2e/identity_pam.py` on a dedicated test target: four unauthorized
+requests must return the specified 4xx; one approved recorded handoff must yield
+a token accepted by the real Kubernetes API within 60 seconds. JWT subject and
+audience must equal the configured target, and lifetime must be <=605 seconds.
+No credential may appear in evidence output. For the emitted session ID, require
+exactly one durable recording and both correlated request/issuance receipts in
+the bank SIEM. Recorder/SIEM inspection is an external integration check, not
+inferred from the hook's HTTP 200.
