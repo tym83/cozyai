@@ -1,0 +1,15 @@
+# Smoke check for a ComputePlane: one simulated GPU, fake nvidia-smi output.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gpu-smoke
+  namespace: default
+spec:
+  restartPolicy: Never
+  containers:
+    - name: smi
+      image: ubuntu:24.04
+      command: ["nvidia-smi"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1

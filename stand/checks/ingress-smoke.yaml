@@ -1,0 +1,36 @@
+# Smoke check for the public path into a ComputePlane. Replace TENANT.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ingress-smoke
+  namespace: default
+  labels: {app: ingress-smoke}
+spec:
+  containers:
+    - name: echo
+      image: hashicorp/http-echo:1.0
+      args: ["-listen=:8888", "-text=hello from TENANT"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingress-smoke
+  namespace: default
+spec:
+  selector: {app: ingress-smoke}
+  ports: [{port: 8888}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ingress-smoke
+  namespace: default
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: ingress-smoke-8888.TENANT.workshop.aenix.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: ingress-smoke, port: {number: 8888}}}

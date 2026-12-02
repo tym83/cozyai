@@ -1,0 +1,152 @@
+# fake-gpu-operator in each customer ComputePlane: 4 simulated H100 80GB per node.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: fake-gpu-operator
+  namespace: tenant-aicust1
+spec:
+  interval: 1h
+  url: oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator
+  ref:
+    tag: 0.2.1
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fake-gpu-operator-values
+  namespace: tenant-aicust1
+data:
+  values.yaml: |
+    # Every ComputePlane node is a GPU node on the stand, and the ComputePlane
+    # module does not forward custom node labels, so the simulated pool is
+    # selected by the OS label that every node already carries.
+    topology:
+      nodePoolLabelKey: kubernetes.io/os
+      nodePools:
+        linux:
+          gpuProduct: NVIDIA-H100-80GB-HBM3
+          gpuCount: 4
+          gpuMemory: 81559
+    # Nothing on the stand needs KWOK nodes or MIG.
+    kwokGpuDevicePlugin:
+      enabled: false
+    migFaker:
+      enabled: false
+    statusExporter:
+      kwok:
+        prometheusRule:
+          enabled: false
+---
+# Installed into the ComputePlane (not the management cluster) through its
+# admin kubeconfig, the same way the platform installs its add-ons.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: fake-gpu-operator
+  labels:
+    # The unsharded Flux controller runs on the host network and cannot
+    # resolve the in-cluster ComputePlane API name; the tenant shards can.
+    sharding.fluxcd.io/key: tenants
+  namespace: tenant-aicust1
+spec:
+  interval: 10m
+  chartRef:
+    kind: OCIRepository
+    name: fake-gpu-operator
+  kubeConfig:
+    secretRef:
+      name: computeplane-cluster-admin-kubeconfig
+      key: super-admin.svc
+  releaseName: fake-gpu-operator
+  targetNamespace: gpu-operator
+  storageNamespace: gpu-operator
+  install:
+    createNamespace: true
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+  valuesFrom:
+    - kind: ConfigMap
+      name: fake-gpu-operator-values
+      valuesKey: values.yaml
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: fake-gpu-operator
+  namespace: tenant-aicust2
+spec:
+  interval: 1h
+  url: oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator
+  ref:
+    tag: 0.2.1
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fake-gpu-operator-values
+  namespace: tenant-aicust2
+data:
+  values.yaml: |
+    # Every ComputePlane node is a GPU node on the stand, and the ComputePlane
+    # module does not forward custom node labels, so the simulated pool is
+    # selected by the OS label that every node already carries.
+    topology:
+      nodePoolLabelKey: kubernetes.io/os
+      nodePools:
+        linux:
+          gpuProduct: NVIDIA-H100-80GB-HBM3
+          gpuCount: 4
+          gpuMemory: 81559
+    # Nothing on the stand needs KWOK nodes or MIG.
+    kwokGpuDevicePlugin:
+      enabled: false
+    migFaker:
+      enabled: false
+    statusExporter:
+      kwok:
+        prometheusRule:
+          enabled: false
+---
+# Installed into the ComputePlane (not the management cluster) through its
+# admin kubeconfig, the same way the platform installs its add-ons.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: fake-gpu-operator
+  labels:
+    # The unsharded Flux controller runs on the host network and cannot
+    # resolve the in-cluster ComputePlane API name; the tenant shards can.
+    sharding.fluxcd.io/key: tenants
+  namespace: tenant-aicust2
+spec:
+  interval: 10m
+  chartRef:
+    kind: OCIRepository
+    name: fake-gpu-operator
+  kubeConfig:
+    secretRef:
+      name: computeplane-cluster-admin-kubeconfig
+      key: super-admin.svc
+  releaseName: fake-gpu-operator
+  targetNamespace: gpu-operator
+  storageNamespace: gpu-operator
+  install:
+    createNamespace: true
+    remediation:
+      retries: -1
+  upgrade:
+    remediation:
+      retries: -1
+  valuesFrom:
+    - kind: ConfigMap
+      name: fake-gpu-operator-values
+      valuesKey: values.yaml

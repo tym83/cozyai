@@ -1,0 +1,34 @@
+# Platform database (accounting, catalog, API keys) and the rate-limit store,
+# both in the provider tenant. Postgres keeps one synchronous replica, as
+# DESIGN.md section 3.2 requires for accounting.
+apiVersion: apps.cozystack.io/v1alpha1
+kind: Postgres
+metadata:
+  name: cozyai
+  namespace: tenant-aiprov
+spec:
+  replicas: 2
+  size: 10Gi
+  storageClass: replicated
+  resourcesPreset: t1.small
+  quorum:
+    minSyncReplicas: 1
+    maxSyncReplicas: 1
+  users:
+    cozyai: {}
+  databases:
+    cozyai:
+      roles:
+        admin: [cozyai]
+---
+apiVersion: apps.cozystack.io/v1alpha1
+kind: Valkey
+metadata:
+  name: cozyai
+  namespace: tenant-aiprov
+spec:
+  replicas: 2
+  size: 1Gi
+  storageClass: replicated
+  resourcesPreset: t1.small
+  authEnabled: true

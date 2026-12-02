@@ -1,0 +1,54 @@
+# Public entry to each customer ComputePlane: every name under
+# <tenant>.workshop.aenix.io goes over plain HTTP from the root ingress
+# (*.workshop.aenix.io resolves to it) to the ComputePlane's own ingress-nginx.
+# HTTPS is not wired: the root issuer is HTTP-01 only (no wildcard
+# certificate), and SSL passthrough on the root ingress does not match
+# wildcard hosts. See stand/README.md.
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: computeplane-wildcard
+  namespace: tenant-aicust1
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+spec:
+  ingressClassName: tenant-root
+  rules:
+    - host: "*.aicust1.workshop.aenix.io"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: computeplane-cluster-ingress-nginx
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: computeplane-wildcard
+  namespace: tenant-aicust2
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+spec:
+  ingressClassName: tenant-root
+  rules:
+    - host: "*.aicust2.workshop.aenix.io"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: computeplane-cluster-ingress-nginx
+                port:
+                  number: 80
