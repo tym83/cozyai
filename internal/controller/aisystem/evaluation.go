@@ -14,6 +14,7 @@ import (
 	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -56,6 +57,10 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	name := jobName(&e)
 	if !e.DeletionTimestamp.IsZero() {
+		policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: e.Namespace}}
+		if err = cl.Client.Delete(ctx, policy); err != nil && !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, err
+		}
 		job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: e.Namespace}}
 		if err = cl.Client.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationForeground)); err != nil && !apierrors.IsNotFound(err) {
 			return ctrl.Result{}, err
@@ -85,13 +90,19 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	job := &batchv1.Job{}
 	err = cl.Client.Get(ctx, types.NamespacedName{Namespace: e.Namespace, Name: name}, job)
 	if apierrors.IsNotFound(err) {
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: e.Namespace, Labels: map[string]string{api.LabelManaged: "true", api.LabelTenant: e.Namespace, "pod-security.kubernetes.io/enforce": "restricted"}}}
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: e.Namespace, Labels: map[string]string{api.LabelManaged: "true", api.LabelTenant: e.Namespace, "pod-security.kubernetes.io/enforce": "baseline"}}}
 		if err = apply(ctx, cl.Client, ns); err != nil {
 			return ctrl.Result{}, err
 		}
 		desired, err := BuildJob(&e, r.Image, target, model)
 		if err != nil {
 			return r.fail(ctx, &e, "InvalidSuite", err)
+		}
+		// Endpoint policies otherwise admit the gateway only. Grant this
+		// evaluation pod access solely to its selected revision.
+		policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: e.Namespace, Labels: map[string]string{api.LabelManaged: "true", api.LabelTenant: e.Namespace}}, Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{api.LabelEndpoint: e.Spec.Endpoint, api.LabelRevision: e.Spec.Revision}}, PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{evaluationLabel: name}}}}}}}}
+		if err = apply(ctx, cl.Client, policy); err != nil {
+			return ctrl.Result{}, err
 		}
 		if err = apply(ctx, cl.Client, desired); err != nil {
 			return ctrl.Result{}, err
@@ -259,7 +270,7 @@ func BuildJob(e *api.Evaluation, image, target, model string) (*batchv1.Job, err
 		return nil, fmt.Errorf("unknown suite kind")
 	}
 	config, _ := json.Marshal(map[string]any{"evaluation": e.Spec, "targetURL": target, "targetModel": model})
-	labels := map[string]string{api.LabelManaged: "true", api.LabelTenant: e.Namespace, api.LabelProduct: "evaluation", api.LabelAISystem: e.Spec.AISystem, api.LabelEndpoint: e.Spec.Endpoint, api.LabelRevision: e.Spec.Revision, evaluationLabel: e.Name}
+	labels := map[string]string{api.LabelManaged: "true", api.LabelTenant: e.Namespace, api.LabelProduct: "evaluation", api.LabelAISystem: e.Spec.AISystem, api.LabelEndpoint: e.Spec.Endpoint, api.LabelRevision: e.Spec.Revision, evaluationLabel: jobName(e)}
 	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: jobName(e), Namespace: e.Namespace, Labels: labels}, Spec: batchv1.JobSpec{BackoffLimit: ptr(int32(0)), ActiveDeadlineSeconds: ptr(int64(3600)), Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{AutomountServiceAccountToken: ptr(false), RestartPolicy: corev1.RestartPolicyNever, SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: ptr(true), RunAsUser: ptr(int64(65532)), FSGroup: ptr(int64(65532)), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, Containers: []corev1.Container{{Name: "runner", Image: image, Env: []corev1.EnvVar{{Name: "EVALUATION_CONFIG", Value: string(config)}, {Name: "HOME", Value: "/tmp"}}, EnvFrom: []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: e.Spec.Credentials}}}}, TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageReadFile, SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr(false), ReadOnlyRootFilesystem: ptr(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}, Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("512Mi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi")}}, VolumeMounts: []corev1.VolumeMount{{Name: "tmp", MountPath: "/tmp"}}}}, Volumes: []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: ptr(resource.MustParse("2Gi"))}}}}}}}}, nil
 }
 func ParseScores(message, kind string) (map[string]float64, error) {

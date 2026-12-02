@@ -71,6 +71,7 @@ spec:
                       for golden and RAG suites.
                     type: string
                   judgeDigest:
+                    pattern: ^sha256:[0-9a-f]{64}$
                     type: string
                   key:
                     type: string
@@ -93,6 +94,10 @@ spec:
                 - sha256
                 - versionID
                 type: object
+                x-kubernetes-validations:
+                - message: golden and rag suites require a pinned judge
+                  rule: '!(self.kind in [''golden'',''rag'']) || (has(self.judge)
+                    && has(self.judgeDigest))'
             required:
             - aisystem
             - bucketEndpoint

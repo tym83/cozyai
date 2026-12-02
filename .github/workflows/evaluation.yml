@@ -25,3 +25,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=evaluation
       - name: Import actual runner dependencies
         run: docker run --rm --entrypoint python cozyai-evaluation:test -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
+
+  envtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install envtest
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.35.x!)" >> "$GITHUB_ENV"
+      - run: go test -count=1 -run Envtest -v ./internal/controller/aisystem

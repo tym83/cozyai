@@ -304,3 +304,8 @@ resourceId, from, to, amount, currency, rateCard, capacityGPUSeconds. Returns
 marked Unallocated and `ai.aenix.io/allocation=true`. These replace the source
 capacity allocation and never add a charge. Existing routes are unchanged.
 The feed retains AEP currency; consumers must reject mismatched currencies.
+
+Remote evaluation NetworkPolicies grant only the evaluation pod selector
+access to the chosen endpoint/revision in the same namespace; endpoint policies
+otherwise remain gateway-only. Evaluation deletion removes this policy with
+the Job. Runner pods themselves satisfy the restricted pod security profile.

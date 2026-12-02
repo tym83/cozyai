@@ -80,6 +80,7 @@ type AISystemList struct {
 }
 
 // EvaluationSuite pins an immutable object version in the model bucket.
+// +kubebuilder:validation:XValidation:rule="!(self.kind in ['golden','rag']) || (has(self.judge) && has(self.judgeDigest))",message="golden and rag suites require a pinned judge"
 type EvaluationSuite struct {
 	// +kubebuilder:validation:Enum=general;golden;rag;safety
 	Kind      string `json:"kind"`
@@ -89,7 +90,8 @@ type EvaluationSuite struct {
 	// +kubebuilder:validation:Pattern=`^[a-f0-9]{64}$`
 	SHA256 string `json:"sha256"`
 	// Judge is a gateway model name pinned by digest, required for golden and RAG suites.
-	Judge       string `json:"judge,omitempty"`
+	Judge string `json:"judge,omitempty"`
+	// +kubebuilder:validation:Pattern=`^sha256:[0-9a-f]{64}$`
 	JudgeDigest string `json:"judgeDigest,omitempty"`
 }
 

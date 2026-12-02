@@ -18,6 +18,7 @@ func TestScheduleCreatesOneRollback(t *testing.T) {
 	scheme.AddKnownTypeWithName(gv.WithKind("ChangeRequest"), &unstructured.Unstructured{})
 	scheme.AddKnownTypeWithName(gv.WithKind("ChangeRequestList"), &unstructured.UnstructuredList{})
 	current := evaluation()
+	current.Namespace = "tenant-bank-prod"
 	current.Spec.Revision = "canary"
 	current.Status = api.EvaluationStatus{Phase: "Complete", Scores: map[string]float64{"score": 0.7}}
 	baseline := current.DeepCopy()
