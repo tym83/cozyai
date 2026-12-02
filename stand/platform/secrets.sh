@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Values stay in process memory and stdin, never argv, logs or files.
+set -euo pipefail
+set +x
+python3 - <<'PY'
+import base64, json, os, secrets, subprocess, urllib.parse
+k = ['kubectl', '--kubeconfig', os.path.expanduser('~/workshop.txt'),
+     '--context', 'admin@workshop', '--request-timeout=30s']
+def secret(ns, name):
+    p = subprocess.run(k + ['-n', ns, 'get', 'secret', name,
+                           '--ignore-not-found', '-o', 'json'], capture_output=True)
+    if p.returncode:
+        raise SystemExit('Cannot read Secret ' + ns + '/' + name)
+    return json.loads(p.stdout) if p.stdout.strip() else None
+if secret('cozy-ai', 'cozyai-serverless'):
+    print('Existing platform secret retained')
+    raise SystemExit(0)
+p = secret('tenant-aiprov', 'postgres-cozyai-credentials')
+v = secret('tenant-aiprov', 'valkey-cozyai-auth')
+if not p or not v:
+    raise SystemExit('Stand data credentials are missing')
+def decode(obj, key):
+    return base64.b64decode(obj['data'][key]).decode()
+password = urllib.parse.quote(decode(p, 'cozyai'), safe='')
+values = {
+    'COZYAI_PG_DSN': 'postgres://cozyai:' + password + '@postgres-cozyai-rw.tenant-aiprov.svc:5432/cozyai?sslmode=require',
+    'COZYAI_VALKEY_ADDR': 'rfrm-valkey-cozyai.tenant-aiprov.svc:6379',
+    'COZYAI_VALKEY_PASSWORD': decode(v, 'password'),
+    'COZYAI_HMAC_KEY_ID': 'v1',
+    'COZYAI_HMAC_SECRET': secrets.token_hex(32),
+    'COZYAI_WORKER_HMAC_SECRET': secrets.token_hex(32),
+    'COZYAI_WEBHOOK_SECRET': secrets.token_hex(32),
+}
+obj = {'apiVersion':'v1', 'kind':'Secret', 'metadata':{
+    'name':'cozyai-serverless', 'namespace':'cozy-ai'}, 'stringData':values}
+# Create, not apply: a competing invocation must never rotate live peppers.
+r = subprocess.run(k + ['create', '-f', '-'], input=json.dumps(obj).encode(), capture_output=True)
+if r.returncode:
+    raise SystemExit('Secret creation failed; no credential output retained')
+print('Created platform secret')
+PY

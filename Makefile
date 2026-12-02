@@ -34,3 +34,11 @@ charts-lint:
 binaries-start:
 	@mkdir -p bin && go build -o bin/ ./cmd/...
 	@for b in $(BINARIES); do out=$$(bin/$$b -h 2>&1 || true); if echo "$$out" | grep -q '^panic: '; then echo "$$b: $$out"; exit 1; fi; done
+
+# Stand requests are explicit. Group is one of A B C D G J R S; empty runs all.
+.PHONY: e2e e2e-local
+e2e:
+	@case "$(GROUP)" in ''|A|B|C|D|G|J|R|S) ;; *) echo 'invalid GROUP'; exit 2;; esac
+	COZYAI_E2E=1 GOFLAGS=-p=2 nice -n 10 go test -count=1 -tags=e2e -timeout=90m -v ./tests/e2e -run '^Test$(if $(GROUP),$(GROUP),[A-Z])[0-9_]'
+e2e-local:
+	GOFLAGS=-p=2 nice -n 10 go test -count=1 -tags=e2e ./tests/e2e -run '^TestLocal'
