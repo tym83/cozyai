@@ -5,6 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: serverless-sdk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   sdk:
     runs-on: ubuntu-latest
