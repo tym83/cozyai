@@ -1,0 +1,45 @@
+apiVersion: ai.aenix.io/v1alpha1
+kind: GPUClass
+metadata:
+  name: h100-sim
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  displayName: Simulated H100 (acceptance only)
+  vendor: NVIDIA
+  model: H100
+  mode: passthrough
+  memory: 80Gi
+  maxCount: 8
+  source:
+    devicePlugin:
+      resourceName: nvidia.com/gpu
+---
+apiVersion: ai.aenix.io/v1alpha1
+kind: RateCard
+metadata:
+  name: e2e-default-20261202
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  series: default
+  effectiveFrom: "2026-12-02T23:00:00Z"
+  currency: USD
+  gpu:
+    h100-sim:
+      onDemandPerSecond: "0.001"
+      interruptiblePerSecond: "0.0005"
+      warmNodePerSecond: "0.0001"
+  cpu:
+    vcpuPerSecond: "0.00001"
+    memoryGiBPerSecond: "0.000001"
+  sandbox:
+    activePerSecond: "0.00001"
+    warmPerSecond: "0.000001"
+  storage:
+    "": {perGiBHour: "0.001"}
+    replicated: {perGiBHour: "0.001"}
+    local: {perGiBHour: "0.001"}
+  tokens:
+    e2e-qwen: {inputPerMillion: "1", outputPerMillion: "2"}
+    e2e-embedding: {inputPerMillion: "0.1", outputPerMillion: "0"}

@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"testing"
 	"time"
 
@@ -57,6 +59,12 @@ func keyRevocation(t *testing.T, r *result) {
 				if err != nil || code != 200 {
 					t.Fatal("cannot warm replica key cache")
 				}
+				if outage {
+					status, err := databaseReadProbe(port, adminToken, 3*time.Second)
+					if err != nil || status != 200 {
+						t.Fatal("database positive control failed before outage")
+					}
+				}
 			}
 			started := time.Now()
 			code, _, err := tenantRequest(ctx, "tenant-aicust1", adminToken, "DELETE", "/admin/v1/keys/"+id, nil)
@@ -65,6 +73,21 @@ func keyRevocation(t *testing.T, r *result) {
 			}
 			if outage {
 				denyGatewayDatabase(t)
+				// An uncached key-list read must fail on each replica while its
+				// cached authentication path remains responsive below.
+				proof := make(chan bool, len(ports))
+				for _, port := range ports {
+					go func(port int) {
+						status, err := databaseReadProbe(port, adminToken, time.Second)
+						proof <- err != nil || status >= 500
+					}(port)
+				}
+				for range ports {
+					if !<-proof {
+						t.Fatal("database deny policy did not interrupt an uncached replica read")
+					}
+				}
+				r.Measured["databaseOutageVerifiedReplicas"] = len(ports)
 			}
 			maxDelay := float64(0)
 			for _, port := range ports {
@@ -93,6 +116,23 @@ func keyRevocation(t *testing.T, r *result) {
 		})
 	}
 }
+func databaseReadProbe(port int, token string, timeout time.Duration) (int, error) {
+	ctx, c := context.WithTimeout(context.Background(), timeout)
+	defer c()
+	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("http://127.0.0.1:%d/admin/v1/keys", port), nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Tenant", "tenant-aicust1")
+	response, err := (&http.Client{Timeout: timeout}).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<20))
+	return response.StatusCode, nil
+}
 func denyGatewayDatabase(t *testing.T) {
 	t.Helper()
 	d, err := dynamic.NewForConfig(managementConfig(t))
@@ -116,10 +156,18 @@ func denyGatewayDatabase(t *testing.T) {
 	})
 }
 func modelIsolation(t *testing.T, r *result) {
+	private := map[string]string{}
+	for _, tenant := range []string{"tenant-aicust1", "tenant-aicust2"} {
+		model, _ := clonedModel(t, r, tenant, false, "")
+		approveModel(t, model, false)
+		endpoint := modelEndpoint(t, model)
+		endpointState(t, endpoint.api, endpoint.name, "Ready", 10*time.Minute)
+		private[tenant] = model.name
+	}
 	for _, tenant := range []string{"tenant-aicust1", "tenant-aicust2"} {
 		t.Run(tenant, func(t *testing.T) {
 			key, _, _ := issueKey(t, tenant, nil, nil)
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 			defer cancel()
 			code, raw, err := tenantRequest(ctx, tenant, key, "GET", "/v1/models", nil)
 			if err != nil || code != 200 {
@@ -141,10 +189,19 @@ func modelIsolation(t *testing.T, r *result) {
 			if !seen["e2e-qwen"] {
 				t.Error("provider model missing")
 			}
-			if seen[other+"-e2e-private"] {
+			if !seen[private[tenant]] {
+				t.Error("own private model missing")
+			}
+			for _, model := range []string{"e2e-qwen", private[tenant]} {
+				code, _, err := tenantRequest(ctx, tenant, key, "POST", "/v1/chat/completions", map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "hello"}}, "max_tokens": 1})
+				if err != nil || code != 200 {
+					t.Fatalf("authorized model positive control HTTP %d", code)
+				}
+			}
+			if seen[private[other]] {
 				t.Error("foreign private model disclosed")
 			}
-			code, _, err = tenantRequest(ctx, tenant, key, "POST", "/v1/chat/completions", map[string]any{"model": other + "-e2e-private", "messages": []any{map[string]any{"role": "user", "content": "hello"}}})
+			code, _, err = tenantRequest(ctx, tenant, key, "POST", "/v1/chat/completions", map[string]any{"model": private[other], "messages": []any{map[string]any{"role": "user", "content": "hello"}}})
 			r.Measured[tenant+"/foreignStatus"] = code
 			if err != nil || (code != 403 && code != 404) {
 				t.Errorf("foreign model returned %d", code)

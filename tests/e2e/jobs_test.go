@@ -13,6 +13,7 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -58,9 +59,11 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 		c, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		foreground := metav1.DeletePropagationForeground
-		_ = k.BatchV1().Jobs(ns).Delete(c, name, metav1.DeleteOptions{PropagationPolicy: &foreground})
-		_ = k.CoreV1().Secrets(ns).Delete(c, name, metav1.DeleteOptions{})
-		_ = k.CoreV1().ConfigMaps(ns).Delete(c, name, metav1.DeleteOptions{})
+		for _, err := range []error{k.BatchV1().Jobs(ns).Delete(c, name, metav1.DeleteOptions{PropagationPolicy: &foreground}), k.CoreV1().Secrets(ns).Delete(c, name, metav1.DeleteOptions{}), k.CoreV1().ConfigMaps(ns).Delete(c, name, metav1.DeleteOptions{})} {
+			if err != nil && !apierrors.IsNotFound(err) {
+				t.Error("in-cluster Job fixture cleanup failed")
+			}
+		}
 	})
 	if _, err = k.CoreV1().ConfigMaps(ns).Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name}, Data: map[string]string{"run.py": script}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -94,6 +97,9 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 			}
 		}
 		if state.Status.Succeeded > 0 || state.Status.Failed > 0 {
+			if state.Status.Succeeded != 1 {
+				t.Fatal("in-cluster Job failed; raw logs and credentials redacted")
+			}
 			break
 		}
 		select {
@@ -117,6 +123,10 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 	}
 	r.Measured["job"] = ns + "/" + name
 	r.Measured["jobPodUID"] = string(pod.UID)
+	if pod.Status.Phase != corev1.PodSucceeded {
+		t.Fatal("Job result came from an unsuccessful Pod")
+	}
+	r.Evidence = append(r.Evidence, fmt.Sprintf("Job %s/%s Pod UID %s", ns, name, pod.UID))
 	if len(pod.Status.ContainerStatuses) > 0 {
 		r.Measured["jobImageID"] = pod.Status.ContainerStatuses[0].ImageID
 	}
