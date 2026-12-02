@@ -277,12 +277,22 @@ func (r *EvaluationReconciler) target(ctx context.Context, e *api.Evaluation) (s
 			return "", "", err
 		}
 		valid := false
+		matches := 0
 		for _, judge := range endpoints.Items {
+			if judge.Spec.Publish != nil && judge.Spec.Publish.Name == e.Spec.Suite.Judge {
+				matches++
+			}
+			for _, adapter := range judge.Spec.LoRAAdapters {
+				if adapter.Name == e.Spec.Suite.Judge {
+					matches++
+				}
+			}
+
 			if judge.Spec.Publish != nil && judge.Spec.Publish.Name == e.Spec.Suite.Judge && len(judge.Spec.Revisions) == 1 && judge.Spec.Revisions[0].Digest == e.Spec.Suite.JudgeDigest && judge.Status.State == api.EndpointReady && len(judge.Status.Revisions) == 1 && judge.Status.Revisions[0].Digest == e.Spec.Suite.JudgeDigest {
 				valid = true
 			}
 		}
-		if !valid {
+		if !valid || matches != 1 {
 			return "", "", fmt.Errorf("judge must be a ready, single-revision, digest-pinned gateway endpoint: %w", errRevisionNotReady)
 		}
 	}

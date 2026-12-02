@@ -98,3 +98,27 @@ func TestRegression(t *testing.T) {
 		}
 	}
 }
+
+func TestJudgeNameMustResolveUnambiguously(t *testing.T) {
+	s := scheme()
+	e := evaluation()
+	target := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: e.Spec.Endpoint, Namespace: e.Namespace}, Spec: api.InferenceEndpointSpec{Revisions: []api.EndpointRevision{{Name: e.Spec.Revision, Digest: e.Spec.Digest}}}, Status: api.InferenceEndpointStatus{State: api.EndpointReady, ServiceURL: "http://revision/v1", Revisions: []api.RevisionStatus{{Name: e.Spec.Revision, Digest: e.Spec.Digest}}}}
+	judge := target.DeepCopy()
+	judge.Name = "judge"
+	judge.Spec.Publish = &api.Publish{Name: e.Spec.Suite.Judge}
+	judge.Spec.Revisions = []api.EndpointRevision{{Name: "j", Digest: e.Spec.Suite.JudgeDigest}}
+	judge.Status.Revisions = []api.RevisionStatus{{Name: "j", Digest: e.Spec.Suite.JudgeDigest}}
+	duplicate := judge.DeepCopy()
+	duplicate.Name = "another"
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(target, judge, duplicate).Build()
+	r := &EvaluationReconciler{Client: c}
+	if _, _, err := r.target(t.Context(), e); err == nil {
+		t.Fatal("ambiguous judge accepted")
+	}
+	if err := c.Delete(t.Context(), duplicate); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.target(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+}
