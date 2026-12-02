@@ -5,7 +5,7 @@ on:
       component:
         description: Image to publish from the selected ref
         type: choice
-        options: [downloader, controller]
+        options: [downloader, controller, runtime-audit]
         default: downloader
   push:
     branches: [main]
@@ -17,6 +17,7 @@ permissions:
   id-token: write
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.component != 'runtime-audit'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -62,3 +63,44 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE,,}@${DIGEST}"
+  runtime-audit:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'runtime-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [vllmGPU, vllmCPU, triton]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install PyYAML==6.0.3
+      - name: Read the exact deployed image
+        id: image
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          python3 - <<'PY'
+          import os, yaml
+          with open('charts/cozyai-platform/values.yaml') as source:
+              ref = yaml.safe_load(source)['controller']['runtimeImages'][os.environ['RUNTIME']]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('ref=' + ref + '\n')
+          PY
+      - name: Produce the runtime vulnerability inventory
+        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+        env:
+          SYFT_PARALLELISM: "2"
+        with:
+          image: registry:${{ steps.image.outputs.ref }}
+          grype-version: v0.122.1
+          output-format: json
+          output-file: vulnerabilities.json
+          # This is the complete inventory, not an assertion of zero upstream CVEs.
+          fail-build: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vulnerabilities-${{ matrix.runtime }}
+          path: vulnerabilities.json
+          retention-days: 90

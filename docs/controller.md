@@ -36,6 +36,10 @@ workload namespace. OCI authentication uses a mounted Docker config. Destination
 credentials use the separately provisioned `--model-bucket-secret`, containing
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 
+Chat templates in tokenizer configuration or Jinja files are parsed without
+rendering. Imports, private/dynamic lookups and unsupported calls/filters are
+rejected before scanning and upload.
+
 The pipeline builds a canonical sorted manifest of relative paths, sizes and
 SHA-256 hashes. It rejects symlinks, special files and traversal. The manifest's
 SHA-256 is the Model digest. ModelScan and the format allow-list precede upload;
@@ -114,19 +118,33 @@ do not include workload kubeconfigs.
 `--backend-proxy`; it must be digest-pinned. Provider endpoints use the direct
 management-cluster Service protected by gateway pod/namespace selectors.
 
-## Remaining integration work
+## Deployment validation
 
-Final image publication and complete CI checks are still pending.
 GPU loading and real workload ingress connectivity require deployment validation;
-unit tests exercise rendering and the authenticated streaming proxy.
+unit tests exercise rendering and the authenticated streaming proxy. Artifact
+weights currently use a per-pod emptyDir; node-local NVMe cache placement and
+hardware cold-start measurements from DESIGN 3.3 are separate infrastructure
+integration work. No models are downloaded and no workload cluster is modified
+by the unit tests.
+
+Dynamo and KServe are explicit adapter stubs: choosing them reports Failed with
+reason ModelLoad and an adapter-not-installed message. They never silently use
+vLLM. This is the first-version backend boundary described in DESIGN 3.5.
+
+For runtime updates, resolve the candidate upstream release's manifest digest,
+change `controller.runtimeImages`, run the controller/rendering/Helm checks and
+validate a model rollout before promoting the values. Preserve the previous
+values for rollback. Security fixes use the same path; pinned images do not
+update themselves. Image publication uses the `images` workflow and signs the
+published manifest digest with keyless cosign.
 
 ## Validation
 
 Run lightweight checks locally:
 
 ```sh
-GOFLAGS=-p=2 nice -n 10 go test ./internal/controller/... ./internal/modelartifact ./cmd/controller
-GOFLAGS=-p=2 nice -n 10 go vet ./internal/controller/... ./internal/modelartifact ./cmd/controller
+GOFLAGS=-p=2 nice -n 10 go test ./internal/controller/... ./internal/modelartifact ./internal/inferenceproxy ./internal/gateway/... ./cmd/controller
+GOFLAGS=-p=2 nice -n 10 go vet ./internal/controller/... ./internal/modelartifact ./internal/inferenceproxy ./internal/gateway/... ./cmd/controller
 python3 -m pip install -r images/downloader/requirements-test.txt
 python3 -m unittest discover -s images/downloader -v
 helm lint --strict charts/cozyai-platform
@@ -154,3 +172,10 @@ The controller does not run pickle conversion. Configure CPU instances in the
 repository's config when using CPU compute. See the upstream
 [FIL model formats](https://github.com/triton-inference-server/fil_backend/blob/main/docs/model_support.md)
 and [repository configuration](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/fil_backend/docs/model_config.html).
+
+The `images` workflow's `runtime-audit` dispatch scans the exact vLLM GPU/CPU and
+Triton values with a pinned Grype version and uploads per-runtime JSON vulnerability
+inventories for 90 days. Run it when changing runtime digests and periodically
+as vulnerability databases change. The job fails on scanner errors; reported
+upstream CVEs remain visible in the inventory and are not suppressed or treated
+as an assertion that the upstream image is vulnerability-free.
