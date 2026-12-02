@@ -742,7 +742,7 @@ SELECT w.worker_id, w.first_seen, w.last_seen, coalesce(w.last_busy, w.first_see
 	EXISTS (SELECT 1 FROM serverless_jobs j WHERE j.endpoint_id = w.endpoint_id
 		AND j.worker_id = w.worker_id AND j.lease_token::text = ANY (w.reported_jobs)
 		AND j.state IN ('CANCELLED', 'TIMED_OUT')
-		AND coalesce(j.stop_sent_at, j.completed_at) < now() - $3 `+usInterval+`) AS stuck,
+		AND j.completed_at < now() - $3 `+usInterval+`) AS stuck,
 	w.sdk_version
 FROM serverless_workers w
 WHERE w.endpoint_id = $1 AND w.last_seen > now() - $2 `+usInterval+`
