@@ -1,0 +1,64 @@
+# OCI manifest digests resolved from Docker Hub; no layers are downloaded.
+# Provider CRs with the same id/version override these entries.
+- id: pytorch-jupyter
+  version: "2.8.0"
+  displayName: PyTorch with JupyterLab
+  description: CUDA 12.8 PyTorch notebook. Jupyter generates an access token in pod logs.
+  image: docker.io/runpod/pytorch@sha256:cb154fcca15d1d6ce858cfa672b76505e30861ef981d28ec94bd44168767d853
+  command: [jupyter, lab]
+  args: [--ip=0.0.0.0, --port=8888, --no-browser, --allow-root]
+  ports:
+    - port: 8888
+      protocol: http
+  volumeMountPath: /workspace
+  recommendedGPUClass: nvidia
+  author: RunPod
+- id: comfyui
+  version: "cu128-1"
+  displayName: ComfyUI
+  description: ComfyUI CUDA 12.8. Provision models on the volume and explicitly allow required bootstrap egress.
+  image: docker.io/yanwk/comfyui-boot@sha256:4172d960fe57c630d33f6bd8891aa7ecf55e7768559565c6b74e8d57e44512a9
+  ports:
+    - port: 8188
+      protocol: http
+  volumeMountPath: /root
+  recommendedGPUClass: nvidia
+  author: yanwk
+- id: vllm
+  version: "0.11.0"
+  displayName: vLLM OpenAI server
+  description: Set args to --model and a local model directory on the network volume.
+  image: docker.io/vllm/vllm-openai@sha256:014a95f21c9edf6abe0aea6b07353f96baa4ec291c427bb1176dc7c93a85845c
+  ports:
+    - port: 8000
+      protocol: http
+  volumeMountPath: /models
+  recommendedGPUClass: nvidia
+  env:
+    - name: HF_HUB_OFFLINE
+      value: "1"
+    - name: DO_NOT_TRACK
+      value: "1"
+  author: vLLM
+- id: ollama
+  version: "0.12.3"
+  displayName: Ollama
+  description: Provision models on the volume; network access requires an explicit provider policy.
+  image: docker.io/ollama/ollama@sha256:c622a7adec67cf5bd7fe1802b7e26aa583a955a54e91d132889301f50c3e0bd0
+  ports:
+    - port: 11434
+      protocol: http
+  volumeMountPath: /root/.ollama
+  env:
+    - name: OLLAMA_HOST
+      value: "0.0.0.0:11434"
+  author: Ollama
+- id: cuda
+  version: "12.8.1"
+  displayName: Base CUDA
+  description: CUDA 12.8 base environment with a persistent workspace and optional SSH sidecar.
+  image: docker.io/nvidia/cuda@sha256:001469ea0f3dec85a1ca929aeea3b58ae369d4c11228b10aec1f642bb6ca7a6f
+  command: [sleep, infinity]
+  volumeMountPath: /workspace
+  recommendedGPUClass: nvidia
+  author: NVIDIA

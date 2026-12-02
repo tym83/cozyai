@@ -49,6 +49,12 @@ spec:
             - --service-monitors={{ .Values.controller.serviceMonitors }}
             - --monitoring-namespace={{ .Values.controller.monitoringNamespace }}
             - --dns-namespace={{ .Values.controller.dnsNamespace }}
+            - {{ printf "--gpupod-proxy-domain=%s" .Values.gpupod.proxyDomain | quote }}
+            - {{ printf "--gpupod-host-template=%s" .Values.gpupod.hostTemplate | quote }}
+            - {{ printf "--gpupod-ingress-class=%s" .Values.gpupod.ingressClass | quote }}
+            - {{ printf "--gpupod-tls-secret=%s" .Values.gpupod.tlsSecret | quote }}
+            - {{ printf "--gpupod-cluster-issuer=%s" .Values.gpupod.clusterIssuer | quote }}
+            - {{ printf "--gpupod-ssh-image=%s" .Values.gpupod.sshImage | quote }}
             {{- range .Values.controller.extraArgs }}
             - {{ . | quote }}
             {{- end }}

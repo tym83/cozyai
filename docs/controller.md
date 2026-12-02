@@ -183,3 +183,9 @@ inventories for 90 days. Run it when changing runtime digests and periodically
 as vulnerability databases change. The job fails on scanner errors; reported
 upstream CVEs remain visible in the inventory and are not suppressed or treated
 as an assertion that the upstream image is vulnerability-free.
+The leader-elected manager registers component packages through their
+`Setup(ctrl.Manager, core.Options)` entry points. Customer workloads are resolved
+through the tenant workload-cluster resolver.
+
+For interactive Pods, the template catalog, workload exposure, storage attachment,
+admission and stop/start behavior, see [GPUPod controller](gpupod.md).

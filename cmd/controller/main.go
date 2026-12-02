@@ -11,6 +11,7 @@ import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/approval"
 	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/controller/gpupod"
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/controller/model"
 	"github.com/tym83/cozyai/internal/controller/volume"
@@ -70,6 +71,12 @@ func run() error {
 		opts.ModelBucketPort = int32(n)
 		return nil
 	})
+	flag.StringVar(&opts.GPUPodProxyDomain, "gpupod-proxy-domain", "", "HTTP proxy domain in workload clusters")
+	flag.StringVar(&opts.GPUPodHostTemplate, "gpupod-host-template", "", "Go template with Name, Tenant and Domain")
+	flag.StringVar(&opts.GPUPodIngressClass, "gpupod-ingress-class", "", "Workload ingress class")
+	flag.StringVar(&opts.GPUPodTLSSecret, "gpupod-tls-secret", "", "Wildcard TLS Secret in each workload namespace")
+	flag.StringVar(&opts.GPUPodClusterIssuer, "gpupod-cluster-issuer", "", "Workload cert-manager ClusterIssuer")
+	flag.StringVar(&opts.GPUPodSSHImage, "gpupod-ssh-image", "", "Digest-pinned LinuxServer openssh-server image")
 	flag.Parse()
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)
@@ -107,6 +114,7 @@ func run() error {
 		model.Setup,
 		inference.Setup,
 		approval.Setup,
+		gpupod.Setup,
 	}
 	for _, setup := range setups {
 		if err := setup(mgr, opts); err != nil {

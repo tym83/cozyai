@@ -55,6 +55,16 @@ Labels set by the controller on every workload object: `ai.aenix.io/managed=true
 
 Endpoint states follow §4.3 exactly: `Pending → Loading → Ready ↔ Scaling → Idle → Activating → Ready`, `Failed` with reason `NoCapacity | QuotaExceeded | ImagePull | ModelLoad | Unapproved`. Suspension does not add a state: a suspended endpoint is `Idle` with condition `Suspended=True`.
 
+### 3.1 GPUPod template catalog
+
+The provider catalog is ConfigMap `cozyai-gpupod-templates` in the controller
+namespace, with `templates.yaml` holding a list of `GPUPodTemplateSpec` entries.
+Existing cluster-scoped `GPUPodTemplate` CRs override matching id/version entries;
+no additional catalog CRD is required. Images are pinned by digest. Versions are
+immutable catalog identities: retain old entries for restart and publish a new
+version for changes. The controller records a selected version in GPUPod status
+before creating its Pod. Workload resources carry template id/version labels.
+
 ## 4. Database ownership
 
 The platform database contains runtime state only: usage, intervals, the job queue, balances, key hashes and export progress. No setting lives only in the database. Where a row mirrors configuration (a GitOps key, a credit limit), the Kubernetes object is the source and the row is a projection rewritten from it.

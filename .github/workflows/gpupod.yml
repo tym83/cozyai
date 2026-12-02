@@ -1,0 +1,19 @@
+name: gpupod
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  envtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Validate remote resources and repeated server-side apply
+        env:
+          COZYAI_GPUPOD_ENVTEST: "1"
+        run: go test -count=1 -run TestEnvtestApply -v ./internal/controller/gpupod

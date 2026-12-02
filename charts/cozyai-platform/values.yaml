@@ -189,3 +189,13 @@ controller:
       memory: 128Mi
     limits:
       memory: 512Mi
+
+# These settings refer to workload clusters, not the management cluster.
+gpupod:
+  catalogEnabled: true
+  proxyDomain: ""
+  hostTemplate: ""
+  ingressClass: ""
+  tlsSecret: ""
+  clusterIssuer: ""
+  sshImage: "docker.io/linuxserver/openssh-server@sha256:6e3ca2367a25ad4601ccc5170c283314bbe8ae3d472ede127a606a751cba5efb"

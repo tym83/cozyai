@@ -58,6 +58,13 @@ type Options struct {
 	ModelBucketEndpoint string
 	ModelBucketSecret   string
 	HFEndpoint          string
+	// GPUPod exposure settings apply to workload clusters only.
+	GPUPodProxyDomain   string
+	GPUPodHostTemplate  string
+	GPUPodIngressClass  string
+	GPUPodTLSSecret     string
+	GPUPodClusterIssuer string
+	GPUPodSSHImage      string
 	// Resolver never falls back to the management cluster for tenant workloads.
 	Resolver workload.ClusterResolver
 	// Images contains digest-pinned runtime and helper images.
