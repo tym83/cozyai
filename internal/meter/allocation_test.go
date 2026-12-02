@@ -20,6 +20,7 @@ func TestAllocationConservesCapacityCharge(t *testing.T) {
 	iv.Project = "risk"
 	iv.AISystem = "credit"
 	iv.Product = usage.ProductInferenceEndpoint
+	iv.ObjectKind = "InferenceEndpoint"
 	if _, err := db.UpsertInterval(t.Context(), iv); err != nil {
 		t.Fatal(err)
 	}

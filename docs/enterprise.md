@@ -43,7 +43,7 @@ Suite JSON formats:
 ```
 
 - `general`: installed lm-eval task names, using its OpenAI-compatible
-  completions adapter. Scores preserve task/metric names. Task datasets must
+  completions adapter without a local tokenizer (generation tasks). Scores preserve task/metric names. Task datasets must
   be available to the runner (pre-cache them for disconnected installations).
 - `golden`: organization samples evaluated by an LLM judge; status metric
   `score` is the mean correctness score in [0, 1].
@@ -131,6 +131,10 @@ role or configured internal service account. Parameters: `organization`, `tier`,
 `cluster`, `gpuClass`, `resourceId`, `from`, `to`, `amount`, `currency`,
 `rateCard`, `capacityGPUSeconds`. The interval is at most 24h; all amounts and
 capacity are nonnegative decimal strings (capacity must be positive).
+
+Endpoint pods must carry `ai.aenix.io/aisystem` and `aep.aenix.io/project`
+labels for those allocation dimensions; the meter agent preserves them and
+uses the owning endpoint name rather than a transient pod name.
 
 The AEP collector supplies its existing capacity charge and capacity seconds
 for the same cluster/class/window. The meter clips confirmed workload

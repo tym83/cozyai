@@ -70,7 +70,11 @@ func (s *Service) Allocation(ctx context.Context, q AllocationRequest) ([]AEPRow
 		}
 		seconds := new(big.Rat).SetFrac(big.NewInt(end.Sub(start).Nanoseconds()), big.NewInt(1e9))
 		seconds.Mul(seconds, new(big.Rat).SetInt64(int64(iv.GPUCount)))
-		key := dimension{project: iv.Project, system: iv.AISystem, endpoint: iv.ObjectName}
+		endpoint := ""
+		if iv.Product == usage.ProductInferenceEndpoint && iv.ObjectKind == "InferenceEndpoint" {
+			endpoint = iv.ObjectName
+		}
+		key := dimension{project: iv.Project, system: iv.AISystem, endpoint: endpoint}
 		if weights[key] == nil {
 			weights[key] = new(big.Rat)
 		}

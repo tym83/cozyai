@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   runner:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,8 +24,8 @@ jobs:
           file: Dockerfile.evaluation
           load: true
           tags: cozyai-evaluation:test
-          cache-from: type=gha,scope=evaluation
-          cache-to: type=gha,mode=max,scope=evaluation
+          cache-from: type=gha,scope=evaluation-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=evaluation-${{ runner.arch }}
       - name: Import actual runner dependencies
         run: |
           docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --entrypoint python cozyai-evaluation:test -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
