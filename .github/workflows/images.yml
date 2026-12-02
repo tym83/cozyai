@@ -5,8 +5,8 @@ on:
       component:
         description: Image to publish from the selected ref
         type: choice
-        options: [downloader, controller, pod-access, runtime-audit]
-        default: downloader
+        options: [all, downloader, controller, pod-access, gateway, serverless, meter, meter-agent, sandbox-api, runtime-audit]
+        default: all
   push:
     branches: [main]
     tags: ["v*"]
@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        name: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access"]') }}
+        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

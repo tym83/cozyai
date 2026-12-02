@@ -93,3 +93,38 @@ spec:
               service:
                 name: cozyai-gateway
                 port: {name: health}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-controller-health
+  namespace: cozy-ai
+spec:
+  selector:
+    app.kubernetes.io/name: cozyai-controller
+  ports:
+    - {name: health, port: 8081, targetPort: health}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-controller-health
+  namespace: cozy-ai
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /healthz
+spec:
+  ingressClassName: tenant-root
+  tls:
+    - hosts: [ai.workshop.aenix.io]
+      secretName: ai-workshop-tls
+  rules:
+    - host: ai.workshop.aenix.io
+      http:
+        paths:
+          - path: /healthz/controller
+            pathType: Exact
+            backend:
+              service:
+                name: cozyai-controller-health
+                port: {name: health}
