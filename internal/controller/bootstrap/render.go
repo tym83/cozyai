@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -119,8 +121,15 @@ func Quotas(c Config, classes map[string]api.GPUClass) ([]client.Object, error) 
 			}
 			tolerations = append(tolerations, m)
 		}
-		flavor := "cozyai-" + c.Tenant + "-" + b.Class
-		out = append(out, object("kueue.x-k8s.io", "v1beta2", "ResourceFlavor", "", flavor, map[string]any{"nodeLabels": nodeLabels, "tolerations": tolerations}, c.Tenant))
+		// Cohort borrowing requires the SAME flavor identity in every member queue.
+		// Hash placement constraints, not tenant/budget, so incompatible placements never alias.
+		flavorSpec := map[string]any{"nodeLabels": nodeLabels, "tolerations": tolerations}
+		data, _ := json.Marshal(flavorSpec)
+		digest := sha256.Sum256(data)
+		flavor := fmt.Sprintf("cozyai-%s-%x", b.Class, digest[:8])
+		rf := object("kueue.x-k8s.io", "v1beta2", "ResourceFlavor", "", flavor, flavorSpec, c.Tenant)
+		rf.SetLabels(map[string]string{api.LabelManaged: "true", Label: "true", "ai.aenix.io/gpu-class": b.Class})
+		out = append(out, rf)
 		resourceQuota := map[string]any{"name": res, "nominalQuota": b.Nominal}
 		if c.Cohort != "" {
 			resourceQuota["borrowingLimit"] = b.Hard - b.Nominal
@@ -145,6 +154,7 @@ func Quotas(c Config, classes map[string]api.GPUClass) ([]client.Object, error) 
 		cq := map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{api.LabelManaged: "true", api.LabelTenant: c.Tenant}}, "resourceGroups": resourceGroups, "queueingStrategy": "BestEffortFIFO", "preemption": map[string]any{"withinClusterQueue": "LowerPriority", "reclaimWithinCohort": "LowerPriority"}}
 		if c.Cohort != "" {
 			cq["cohortName"] = c.Cohort
+			cq["fairSharing"] = map[string]any{"weight": "1"}
 		}
 		out = append(out, object("kueue.x-k8s.io", "v1beta2", "ClusterQueue", "", qname, cq, c.Tenant), object("kueue.x-k8s.io", "v1beta2", "LocalQueue", c.Tenant, "cozyai", map[string]any{"clusterQueue": qname}, c.Tenant))
 	}

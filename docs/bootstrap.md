@@ -58,10 +58,12 @@ addresses on management.
 
 Each `budgets` item names a GPUClass, a `nominal` queue allocation and a `hard`
 ceiling. `hard >= nominal`; a larger ceiling requires a `cohort` and allows
-borrowing up to `hard - nominal`. The controller creates one ResourceFlavor per
-class, a ClusterQueue scoped to this tenant's labelled namespace, and LocalQueue
+borrowing up to `hard - nominal`. The controller creates one shared ResourceFlavor per
+class and placement constraints, a ClusterQueue scoped to this tenant's labelled namespace, and LocalQueue
 `cozyai`. Flavors use the configured `nodeLabels` and GPUClass tolerations.
-Within-queue and cohort reclaim preemption select lower-priority workloads.
+Shared immutable flavors remain after budget removal, allowing other cohort
+members to continue borrowing; they may be garbage-collected when no queue refers
+to them. Within-queue and cohort reclaim preemption select lower-priority workloads.
 Workload controllers own priority, interruptible labels, SIGTERM handling and
 preemption notifications; bootstrap does not execute or stop customer workloads.
 

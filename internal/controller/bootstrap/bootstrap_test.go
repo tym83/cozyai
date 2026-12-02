@@ -277,3 +277,41 @@ func TestReconcileAndCredentials(t *testing.T) {
 		t.Fatal("workload quota reached management")
 	}
 }
+
+func TestCohortFlavorIdentity(t *testing.T) {
+	c := config()
+	c.Cohort = "shared"
+	c.Budgets[0].Hard = 4
+	first, err := Quotas(c, catalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Tenant = "tenant-two"
+	c.Budgets[0].Nominal = 1
+	second, err := Quotas(c, catalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first[1].GetName() != second[1].GetName() {
+		t.Fatal("cohort members cannot borrow across different flavor names")
+	}
+	cq := first[2].(*unstructured.Unstructured)
+	cohort, _, _ := unstructured.NestedString(cq.Object, "spec", "cohortName")
+	if cohort != "shared" {
+		t.Fatal("wrong v1beta2 cohort field")
+	}
+	c.Budgets[0].NodeLabels = map[string]string{"hardware": "other"}
+	different, err := Quotas(c, catalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if different[1].GetName() == first[1].GetName() {
+		t.Fatal("incompatible placements share a flavor")
+	}
+	classes := catalog()
+	classes["alias"] = classes["h100"]
+	c.Budgets = append(c.Budgets, Budget{Class: "alias", Nominal: 1, Hard: 1})
+	if _, err := Quotas(c, classes); err == nil {
+		t.Fatal("independent hard budgets for aliases accepted")
+	}
+}

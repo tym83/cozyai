@@ -25,7 +25,7 @@ data:
       "charts": {
         "kueue": {
           "url": "https://github.com/kubernetes-sigs/kueue",
-          "revision": "c57878f971d7de7061118da03ca23fb468b5a4a6",
+          "revision": "4a96ab96c2a68a43d735d70bf75d2d7f38f47b17",
           "path": "charts/kueue",
           "version": "0.21.0",
           "values": {
@@ -42,7 +42,7 @@ data:
         },
         "agent-sandbox": {
           "url": "https://github.com/kubernetes-sigs/agent-sandbox",
-          "revision": "a678eb325c8f147e023e3857bdfc2b4b018898b0",
+          "revision": "4863a629bd6ea0c53a70c1712c46058f4b46f81b",
           "path": "helm",
           "version": "0.1.5",
           "values": {

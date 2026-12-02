@@ -200,8 +200,8 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 			return err
 		}
 	}
-	// Remove obsolete flavors and queues when budgets are removed.
-	for _, kind := range []string{"LocalQueue", "ClusterQueue", "ResourceFlavor"} {
+	// Remove obsolete tenant queues. Shared immutable flavors survive tenant removal.
+	for _, kind := range []string{"LocalQueue", "ClusterQueue"} {
 		keep := map[string]bool{}
 		for _, o := range objects {
 			if o.(*unstructured.Unstructured).GetKind() == kind {
@@ -267,6 +267,30 @@ func (r *Reconciler) cleanup(ctx context.Context, tenant string) (bool, error) {
 	if err := core.DeleteIgnoreNotFound(ctx, r.Client, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "meter-" + tenant, Namespace: r.Namespace}}); err != nil {
 		return false, err
 	}
+	cl, err := r.Resolver.Resolve(ctx, tenant)
+	if err != nil && !core.IsNoCluster(err) {
+		return false, err
+	}
+	if err == nil {
+		// Kueue must still be running to release queue/workload finalizers.
+		pending := 0
+		for _, kind := range []string{"LocalQueue", "ClusterQueue"} {
+			list := &unstructured.UnstructuredList{}
+			list.SetGroupVersionKind(schema.GroupVersionKind{Group: "kueue.x-k8s.io", Version: "v1beta2", Kind: kind + "List"})
+			ns := ""
+			if kind == "LocalQueue" {
+				ns = tenant
+			}
+			n, e := core.PruneList(ctx, cl.Client, list, ns, labels(tenant), map[string]bool{})
+			if e != nil {
+				return false, e
+			}
+			pending += n
+		}
+		if pending > 0 {
+			return false, nil
+		}
+	}
 	remaining := false
 	for _, name := range []string{"kueue", "agent-sandbox", "meter-agent", "spegel"} {
 		u := core.Object(schema.GroupVersionKind{Group: "helm.toolkit.fluxcd.io", Version: "v2", Kind: "HelmRelease"}, tenant, "cozyai-"+name)
@@ -287,7 +311,6 @@ func (r *Reconciler) cleanup(ctx context.Context, tenant string) (bool, error) {
 			return false, err
 		}
 	}
-	cl, err := r.Resolver.Resolve(ctx, tenant)
 	if core.IsNoCluster(err) {
 		return true, nil
 	}
