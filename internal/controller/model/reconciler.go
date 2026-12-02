@@ -102,6 +102,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	err = cl.Client.Get(ctx, key, job)
 	if apierrors.IsNotFound(err) {
+		if !r.ClusterScoped {
+			if err := ProjectSourceSecrets(ctx, r.Client, cl.Client, tenant, *spec); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 		job, err = RenderJob(name, cl.TenantNamespace, tenant, r.Options.Images.Downloader, *spec)
 		if err != nil {
 			return ctrl.Result{}, err
