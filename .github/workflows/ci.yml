@@ -47,10 +47,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Migrations and schema contracts against Postgres
+      - name: Migrations, schema contracts and Postgres integration tests
         env:
           COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
-        run: go test -count=1 -run Postgres -v ./internal/store/
+        run: go test -count=1 -run Postgres -v ./internal/...
   charts:
     runs-on: ubuntu-latest
     steps:
