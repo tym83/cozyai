@@ -17,7 +17,7 @@ func TestThreeReplicas(t *testing.T) {
 		limit        Limit
 		tokens, cost int64
 		want         int64
-	}{{"rpm", Limit{RPM: 60}, 1, 0, 60}, {"tpm", Limit{TPM: 10000}, 200, 0, 50}, {"concurrency", Limit{Concurrency: 12}, 1, 0, 12}, {"budget", Limit{Budget: 1000}, 1, 100, 10}} {
+	}{{"rpm", Limit{RPM: 60}, 1, 0, 60}, {"tpm", Limit{TPM: 10000}, 200, 0, 50}, {"concurrency", Limit{Concurrency: 12}, 1, 0, 12}, {"budget", Limit{Budget: 1000}, 1, 100, 3}} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := miniredis.RunT(t)
 			rd := redis.NewClient(&redis.Options{Addr: srv.Addr()})
@@ -100,5 +100,34 @@ func TestRollbackFallbackAndMoney(t *testing.T) {
 	}
 	if n, e := Cost("0.123456789", 1); e != nil || n != 124 {
 		t.Fatalf("cost %d %v", n, e)
+	}
+}
+
+func TestBudgetOverrunStopsFurtherAdmission(t *testing.T) {
+	ctx := context.Background()
+	srv := miniredis.RunT(t)
+	rd := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	defer rd.Close()
+	m := &Manager{Redis: rd, Replica: "a", Replicas: 3}
+	l := Limit{Entity: "k:budget", Budget: 100, Period: "month"}
+	ticket, err := m.Acquire(ctx, []Limit{l}, 10, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Acquire(ctx, []Limit{l}, 10, 10); err == nil {
+		t.Fatal("second unsettled budget request admitted")
+	}
+	if err = ticket.Settle(ctx, 20, 120); err != nil {
+		t.Fatal(err)
+	}
+	if err = ticket.Settle(ctx, 20, 120); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Acquire(ctx, []Limit{l}, 1, 1); err == nil {
+		t.Fatal("overspent budget admitted")
+	}
+	spent, err := rd.Get(ctx, "cozyai:budget:{k:budget}:month").Int64()
+	if err != nil || spent != 120 {
+		t.Fatal("settlement was not idempotent", spent, err)
 	}
 }

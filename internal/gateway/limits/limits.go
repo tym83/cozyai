@@ -92,6 +92,7 @@ if tonumber(ARGV[1])>0 and rpm+1>tonumber(ARGV[1]) then return 1 end
 if tonumber(ARGV[2])>0 and tpm+tonumber(ARGV[4])>tonumber(ARGV[2]) then return 1 end
 if tonumber(ARGV[3])>0 and cc+1>tonumber(ARGV[3]) then return 1 end
 if tonumber(ARGV[6])>0 and spent+reserved+tonumber(ARGV[5])>tonumber(ARGV[6]) then return 2 end
+if tonumber(ARGV[6])>0 and tonumber(redis.call('HGET',KEYS[3],ARGV[7]) or '0')>0 then return 1 end
 redis.call('INCR',KEYS[1]);redis.call('EXPIRE',KEYS[1],120)
 redis.call('INCRBY',KEYS[2],ARGV[4]);redis.call('EXPIRE',KEYS[2],120)
 redis.call('HINCRBY',KEYS[3],ARGV[7],1)
@@ -130,7 +131,11 @@ func (m *Manager) acquire(ctx context.Context, l Limit, tokens, cost int64) (res
 	m.mu.Lock()
 	c := m.counter(l.Entity, minute)
 	fallback := c.fallbackMinute == minute
+	busyBudget := l.Budget > 0 && c.inflight > 0
 	m.mu.Unlock()
+	if busyBudget {
+		return r, denied(1)
+	}
 	if m.Redis != nil && !fallback {
 		_ = m.Redis.Set(ctx, "cozyai:gw:"+m.Replica+":alive", "1", 15*time.Second).Err()
 		m.reap(ctx, r.keys)

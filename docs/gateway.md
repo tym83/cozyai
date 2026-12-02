@@ -105,17 +105,23 @@ unavailable. This is intentionally stricter than the general local-limit
 fallback. Configure replica count to include the maximum concurrent replicas,
 including rollout surge, when relying on fallback bounds.
 
-With healthy Valkey admission itself has zero counter overshoot. The design
-allows one request per replica beyond a limit. Tokenizers, remote multimodal
-inputs, upstream noncompliance with maximum tokens and estimated abort usage can
-make settlement exceed a reservation; those are not hard token bounds. Budget
-state seeds from usage totals and UsagePolicy status. Unflushed journals and a
-loss of Valkey state enlarge the uncertainty; do not claim a hard monetary
-overspend bound across that failure. Budgeted requests are refused if their
-price or durable seed cannot be read. The default RateCard series is used;
-key budget history is priced with the immutable card effective at each request
-start, including cached input and batch discounts. Missing historical prices
-fail closed. Tenant budget state comes from the meter-owned UsagePolicy status.
+With healthy Valkey admission itself has zero counter overshoot. To bound
+settlement overspend, a budget entity permits at most one unsettled request per
+replica, even if the key concurrency cap is higher. Tokenizers, remote multimodal
+inputs and upstream noncompliance can make an actual request cost exceed its
+reservation; the additional exposure is bounded by those in-flight requests
+(one per replica), plus events still in journals after loss of shared state.
+Budgeted calls fail closed while Valkey is unavailable. Rate fallback is an
+availability tradeoff: a partial network partition with some replicas still
+using shared counters cannot guarantee the same bound as a healthy shared
+limiter. Whole-service fallback applies floor(limit/replicas).
+
+Budget state seeds from usage history and UsagePolicy status. Calls are refused
+if their price or durable seed cannot be read. The default RateCard series is
+used; key budget history is priced with the immutable card effective at each
+request start, including cached input and batch discounts. Missing historical
+prices fail closed. Tenant budget state comes from the meter-owned UsagePolicy
+status. Persist journals and run meter evaluation to bound unflushed exposure.
 
 ## Usage, audit and guardrails
 
