@@ -2,6 +2,7 @@ package serverless
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -112,7 +113,8 @@ func TestWebhookSignatureAndRetry(t *testing.T) {
 		if json.Unmarshal(b, &v) != nil || v["id"] != "job" {
 			t.Error(string(b))
 		}
-		if r.Header.Get("X-CozyAI-Signature") == "" || r.Header.Get("X-CozyAI-Timestamp") == "" {
+		want := "sha256=" + hex.EncodeToString(Digest(Digest(s.WebhookSecret, "one"), r.Header.Get("X-CozyAI-Timestamp")+"."+string(b)))
+		if r.Header.Get("X-CozyAI-Signature") != want || r.Header.Get("X-CozyAI-Timestamp") == "" {
 			t.Error("missing signature")
 		}
 		if calls == 1 {

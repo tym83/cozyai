@@ -83,7 +83,7 @@ type ServerlessEndpoint struct {
 	// QueueLimit is the tenant's open-job limit; 0 means the server default.
 	QueueLimit int
 	Suspended  SuspendReason
-	// WorkerTokenHMAC is the digest of the per-endpoint worker token.
+	// WorkerTokenHMAC is the keyed digest of the per-endpoint worker token.
 	WorkerTokenHMAC []byte
 	CreatedAt       time.Time
 	UpdatedAt       time.Time

@@ -54,8 +54,8 @@ queue and partition after the controller stops its workers.
 
 GET `.../{id}/queue` returns inQueue, inProgress, scalingQueue (excluding
 low-priority), busyWorkers, stopWorkers, oldestQueuedAt and worker presence.
-The controller uses `internal/controller/serverless.Size` and `Apply` from its
-leader-elected reconciliation loop. Desired workers are bounded
+The controller calls `internal/controller/serverless.ReconcileWorkers` from its
+leader-elected reconciliation loop after resolving the workload cluster and preparing the worker pod template. The library includes the HTTP queue client, Secret-based SDK environment templates, drain fencing and UID-preconditioned pod deletion. Desired workers are bounded
 ceil((scalingQueue + inProgress)/jobsPerWorker). Pass all existing worker pods,
 including starting pods, to prevent duplicate creation during cold start.
 

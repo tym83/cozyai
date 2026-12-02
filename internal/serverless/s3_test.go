@@ -1,0 +1,46 @@
+package serverless
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestS3RoundTrip(t *testing.T) {
+	var data []byte
+	calls := 0
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/bucket/endpoint/object" {
+			t.Error(r.URL.Path)
+		}
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=test/") || r.Header.Get("X-Amz-Content-Sha256") == "" || r.Header.Get("X-Amz-Date") == "" {
+			t.Error("missing SigV4 headers")
+		}
+		switch r.Method {
+		case "PUT":
+			data, _ = io.ReadAll(r.Body)
+		case "GET":
+			_, _ = w.Write(data)
+		case "DELETE":
+			data = nil
+		}
+	}))
+	defer ts.Close()
+	s := &S3{Endpoint: ts.URL, Bucket: "bucket", Region: "us-east-1", AccessKey: "test", SecretKey: "secret", Client: ts.Client()}
+	if e := s.Put(t.Context(), "endpoint/object", []byte(`{"test":1}`)); e != nil {
+		t.Fatal(e)
+	}
+	b, e := s.Get(t.Context(), "endpoint/object")
+	if e != nil || string(b) != `{"test":1}` {
+		t.Fatalf("%s %v", b, e)
+	}
+	if e := s.Delete(t.Context(), "endpoint/object"); e != nil {
+		t.Fatal(e)
+	}
+	if data != nil || calls != 3 {
+		t.Fatal("delete not sent")
+	}
+}

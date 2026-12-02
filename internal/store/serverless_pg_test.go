@@ -182,3 +182,97 @@ func TestServerlessPostgres(t *testing.T) {
 		}
 	})
 }
+
+func TestServerlessFencingPostgres(t *testing.T) {
+	p := testPool(t)
+	ctx := t.Context()
+	if _, e := Migrate(ctx, p, 0); e != nil {
+		t.Fatal(e)
+	}
+	q := NewPGJobs(p)
+	ep := ServerlessEndpoint{ID: "fencingep00001", Tenant: "tenant-fence", MaxAttempts: 2, ExecutionTimeout: time.Minute, ResultTTL: time.Hour}
+	if e := q.UpsertEndpoint(ctx, ep); e != nil {
+		t.Fatal(e)
+	}
+	j := Job{ID: uuid.NewString(), EndpointID: ep.ID, Tenant: ep.Tenant, Input: []byte(`{}`), MaxAttempts: 2, ExecutionTimeout: time.Minute, TTL: time.Hour}
+	if e := q.Enqueue(ctx, j, 1); e != nil {
+		t.Fatal(e)
+	}
+	first, e := q.Lease(ctx, ep.ID, "same-pod", 1, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, p, `UPDATE serverless_jobs SET lease_until=now()-interval '1 second' WHERE id=$1`, j.ID)
+	if _, e := q.ExpireLeases(ctx); e != nil {
+		t.Fatal(e)
+	}
+	second, e := q.Lease(ctx, ep.ID, "same-pod", 1, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if first[0].LeaseToken == second[0].LeaseToken {
+		t.Fatal("attempt token reused")
+	}
+	stale := JobResult{State: JobCompleted, Output: []byte(`1`), LeaseToken: first[0].LeaseToken}
+	if e := q.Complete(ctx, ep.ID, j.ID, "same-pod", stale); !errors.Is(e, ErrLeaseLost) {
+		t.Fatalf("stale attempt completed: %v", e)
+	}
+	if _, e := q.AppendStream(ctx, ep.ID, j.ID, "same-pod", []byte(`{"output":1}`), time.Minute, first[0].LeaseToken); !errors.Is(e, ErrLeaseLost) {
+		t.Fatalf("stale stream accepted: %v", e)
+	}
+	stop, e := q.Heartbeat(ctx, ep.ID, "same-pod", []string{first[0].LeaseToken, second[0].LeaseToken}, "2.4.1", 2*time.Minute)
+	if e != nil || len(stop) != 1 || stop[0] != first[0].LeaseToken {
+		t.Fatalf("heartbeat fencing %v %v", stop, e)
+	}
+	current, e := q.Get(ctx, ep.ID, j.ID)
+	if e != nil || time.Until(*current.LeaseUntil) < time.Minute {
+		t.Fatalf("lease not extended: %+v %v", current, e)
+	}
+	// A second repository instance represents an API restart; it sees the lease.
+	restarted := NewPGJobs(p)
+	if _, e := restarted.GetByLease(ctx, ep.ID, "same-pod", second[0].LeaseToken); e != nil {
+		t.Fatal(e)
+	}
+	mustExec(t, p, `UPDATE serverless_jobs SET lease_until=now()-interval '1 second' WHERE id=$1`, j.ID)
+	c, e := restarted.ExpireLeases(ctx)
+	if e != nil || c.Failed != 1 {
+		t.Fatalf("attempt budget: %+v %v", c, e)
+	}
+}
+
+func TestServerlessConcurrentTenantLimitPostgres(t *testing.T) {
+	p := testPool(t)
+	ctx := t.Context()
+	if _, e := Migrate(ctx, p, 0); e != nil {
+		t.Fatal(e)
+	}
+	q := NewPGJobs(p)
+	for _, id := range []string{"limitendpoint1", "limitendpoint2"} {
+		if e := q.UpsertEndpoint(ctx, ServerlessEndpoint{ID: id, Tenant: "limited", MaxAttempts: 1, ExecutionTimeout: time.Minute, ResultTTL: time.Hour, QueueLimit: 5}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	accepted := 0
+	for i := range 30 {
+		wg.Go(func() {
+			id := "limitendpoint1"
+			if i%2 == 0 {
+				id = "limitendpoint2"
+			}
+			e := q.Enqueue(ctx, Job{ID: uuid.NewString(), EndpointID: id, Tenant: "limited", Input: []byte(`{}`), MaxAttempts: 1, ExecutionTimeout: time.Minute, TTL: time.Hour}, 5)
+			mu.Lock()
+			defer mu.Unlock()
+			if e == nil {
+				accepted++
+			} else if !errors.Is(e, ErrQueueFull) {
+				t.Error(e)
+			}
+		})
+	}
+	wg.Wait()
+	if accepted != 5 {
+		t.Fatalf("accepted %d, want 5", accepted)
+	}
+}
