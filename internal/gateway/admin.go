@@ -10,8 +10,8 @@ import (
 	"github.com/google/uuid"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
-	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/gateway/keys"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )

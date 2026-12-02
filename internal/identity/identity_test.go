@@ -174,3 +174,60 @@ func TestGroupAuthorizer(t *testing.T) {
 		}
 	}
 }
+
+func TestCorporateMFAAndMappings(t *testing.T) {
+	fi := newFakeIssuer(t)
+	a, err := NewOIDC(context.Background(), OIDCConfig{IssuerURL: fi.srv.URL, ClientID: "cozyai", RequiredACR: []string{"urn:bank:mfa"}, GroupMappings: map[string][]Membership{"bank-developers": {{Tenant: "tenant-bank", Role: RoleUse}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		acr     any
+		groups  []string
+		allowed bool
+	}{
+		{"MFA", "urn:bank:mfa", []string{"bank-developers"}, true},
+		{"missing MFA", nil, []string{"bank-developers"}, false},
+		{"password only", "1", []string{"bank-developers"}, false},
+		{"unmapped tenant group", "urn:bank:mfa", []string{"tenant-attacker-admin"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u, e := a.Authenticate(context.Background(), fi.token(t, map[string]any{"sub": "person", "acr": tc.acr, "groups": tc.groups}))
+			if e == nil {
+				_, e = Key(u, "")
+			}
+			if (e == nil) != tc.allowed {
+				t.Fatalf("allowed=%v error=%v", tc.allowed, e)
+			}
+		})
+	}
+}
+
+func TestAMRAndTokenAge(t *testing.T) {
+	fi := newFakeIssuer(t)
+	a, err := NewOIDC(context.Background(), OIDCConfig{IssuerURL: fi.srv.URL, ClientID: "cozyai", RequiredAMR: []string{"mfa"}, MaxTokenAgeSeconds: 300, MaxTokenLifetimeSeconds: 7200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		claims map[string]any
+		ok     bool
+	}{
+		{"mfa", map[string]any{"amr": []string{"pwd", "mfa"}}, true},
+		{"password", map[string]any{"amr": []string{"pwd"}}, false},
+		{"string instead of array", map[string]any{"amr": "mfa"}, false},
+		{"stale", map[string]any{"amr": []string{"mfa"}, "iat": time.Now().Add(-301 * time.Second).Unix()}, false},
+		{"future issued", map[string]any{"amr": []string{"mfa"}, "iat": time.Now().Add(time.Minute).Unix()}, false},
+		{"not before", map[string]any{"amr": []string{"mfa"}, "nbf": time.Now().Add(time.Minute).Unix()}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.claims["sub"] = "person"
+			_, e := a.Authenticate(context.Background(), fi.token(t, tc.claims))
+			if (e == nil) != tc.ok {
+				t.Fatalf("ok=%v err=%v", tc.ok, e)
+			}
+		})
+	}
+}

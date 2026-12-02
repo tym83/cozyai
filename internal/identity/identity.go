@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	authnv1 "k8s.io/api/authentication/v1"
@@ -33,6 +34,9 @@ const (
 	RoleAdmin      = "admin"
 	RoleUse        = "use"
 	RoleView       = "view"
+	RoleDeveloper  = "developer"
+	RoleViewer     = "viewer"
+	RoleBilling    = "billing"
 )
 
 // Membership is a user's role in a tenant namespace.
@@ -45,6 +49,7 @@ type Membership struct {
 type User struct {
 	// Subject is the stable id: OIDC "sub" or the Kubernetes username.
 	Subject string
+	Issuer  string
 	// Username is the Kubernetes-style user name used in
 	// SubjectAccessReviews ("oidc:<preferred_username>" style mapping is
 	// configurable; ServiceAccounts are system:serviceaccount:<ns>:<name>).
@@ -100,9 +105,9 @@ const DefaultGroupPattern = `^(?P<tenant>tenant-[a-z0-9-]+?)-(?P<role>super-admi
 
 // OIDCConfig configures Keycloak token validation.
 type OIDCConfig struct {
-	IssuerURL string
+	IssuerURL string `json:"issuerURL"`
 	// ClientID is the expected audience.
-	ClientID string
+	ClientID string `json:"clientID"`
 	// GroupsClaim defaults to "groups".
 	GroupsClaim string
 	// UsernamePrefix is prepended to preferred_username for
@@ -115,7 +120,14 @@ type OIDCConfig struct {
 	// groups "tenant" and "role".
 	GroupPattern string
 	// Verifier overrides discovery (tests).
-	Verifier *oidc.IDTokenVerifier
+	Verifier *oidc.IDTokenVerifier `json:"-"`
+	// GroupMappings disables regex mapping when nonempty. Keys are exact upstream group IDs.
+	GroupMappings map[string][]Membership `json:"groupMappings,omitempty"`
+	// RequiredACR accepts only explicitly configured authentication assurance levels.
+	RequiredAMR             []string `json:"requiredAMR,omitempty"`
+	MaxTokenAgeSeconds      int      `json:"maxTokenAgeSeconds,omitempty"`
+	MaxTokenLifetimeSeconds int      `json:"maxTokenLifetimeSeconds,omitempty"`
+	RequiredACR             []string `json:"requiredACR,omitempty"`
 }
 
 // OIDC validates Keycloak tokens.
@@ -173,7 +185,43 @@ func (o *OIDC) Authenticate(ctx context.Context, raw string) (User, error) {
 	if tok.Subject == "" {
 		return User{}, errors.New("OIDC subject is required")
 	}
-	u := User{Subject: tok.Subject}
+	if len(o.cfg.RequiredACR) > 0 {
+		acr, _ := claims["acr"].(string)
+		if !slices.Contains(o.cfg.RequiredACR, acr) {
+			return User{}, errors.New("required authentication assurance missing")
+		}
+	}
+	if len(o.cfg.RequiredAMR) > 0 {
+		values, _ := claims["amr"].([]any)
+		for _, required := range o.cfg.RequiredAMR {
+			found := false
+			for _, v := range values {
+				if v == required {
+					found = true
+				}
+			}
+			if !found {
+				return User{}, errors.New("required authentication method missing")
+			}
+		}
+	}
+	if o.cfg.MaxTokenAgeSeconds > 0 {
+		iat, ok := claims["iat"].(float64)
+		if !ok || time.Since(time.Unix(int64(iat), 0)) > time.Duration(o.cfg.MaxTokenAgeSeconds)*time.Second {
+			return User{}, errors.New("token requires refresh")
+		}
+	}
+	if o.cfg.MaxTokenLifetimeSeconds > 0 {
+		iat, ok := claims["iat"].(float64)
+		issued := time.Unix(int64(iat), 0)
+		if !ok || issued.After(time.Now().Add(30*time.Second)) || tok.Expiry.Sub(issued) > time.Duration(o.cfg.MaxTokenLifetimeSeconds)*time.Second {
+			return User{}, errors.New("token lifetime exceeds policy")
+		}
+	}
+	if nbf, ok := claims["nbf"].(float64); ok && time.Now().Before(time.Unix(int64(nbf), 0)) {
+		return User{}, errors.New("token not yet valid")
+	}
+	u := User{Subject: tok.Subject, Issuer: o.cfg.IssuerURL}
 	name, _ := claims["preferred_username"].(string)
 	if name == "" {
 		name = tok.Subject
@@ -190,7 +238,9 @@ func (o *OIDC) Authenticate(ctx context.Context, raw string) (User, error) {
 			}
 			s = strings.TrimPrefix(s, "/")
 			u.Groups = append(u.Groups, o.cfg.GroupsPrefix+s)
-			if m := o.groupRE.FindStringSubmatch(s); m != nil {
+			if len(o.cfg.GroupMappings) > 0 {
+				u.Memberships = append(u.Memberships, o.cfg.GroupMappings[s]...)
+			} else if m := o.groupRE.FindStringSubmatch(s); m != nil {
 				u.Memberships = append(u.Memberships, Membership{Tenant: m[o.groupRE.SubexpIndex("tenant")], Role: m[o.groupRE.SubexpIndex("role")]})
 			}
 		}
@@ -311,7 +361,7 @@ func (GroupAuthorizer) Allowed(_ context.Context, u User, verb, tenant string) (
 		switch m.Role {
 		case RoleAdmin, RoleSuperAdmin:
 			return true, nil
-		case RoleView:
+		case RoleView, RoleViewer:
 			if verb == "get" || verb == "list" {
 				return true, nil
 			}

@@ -277,6 +277,23 @@ Credentials travel only in a non-echoed WebSocket protocol header, not URLs. SSH
 and web exec select only container `workload`. Sessions have structured audit
 start/end events and periodic revocation checks. See [pod access](pod-access.md)
 for the complete wire protocol, deployment, RBAC and audit retention contract.
+
+## Enterprise identity (K6/K7)
+
+`internal/identity` is shared by gateway and serverless; neither imports another
+component's implementation. Corporate issuer/group/MFA policy and exact SPIFFE
+bindings come from the `cozyai-identity` ConfigMap. Verified identities are projected
+into the same authorization/limits path as API keys, with issuer-scoped IDs.
+Certificate headers never authenticate a request. Direct mTLS requires TLS
+passthrough. Worker tokens and controller TokenReview remain independent.
+
+Keycloak is the directory authority for SCIM users/groups; realm configuration is
+reconciled from Kubernetes, not stored in the platform runtime database. External
+KMS credentials stay in Secrets. OpenBao initialization and recovery are bank-owned.
+PAM's gateway endpoint mints only named, pre-authorized ServiceAccount credentials
+for a recording proxy, after synchronous approval/recording/audit acknowledgements.
+See `docs/identity.md` for the lifecycle and trust boundaries.
+
 ## Workload bootstrap and GitOps helpers
 
 Provider-owned ConfigMaps in `cozy-ai`, named after the tenant and labelled

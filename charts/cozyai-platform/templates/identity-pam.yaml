@@ -1,0 +1,29 @@
+{{- with .Values.gateway.config.pam }}
+{{- range $name, $target := .targets }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cozyai-pam-{{ $name }}
+  namespace: {{ $target.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [{{ $target.serviceAccount | quote }}]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cozyai-pam-{{ $name }}
+  namespace: {{ $target.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cozyai-pam-{{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: cozyai-gateway
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}

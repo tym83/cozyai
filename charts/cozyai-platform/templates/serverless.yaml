@@ -12,6 +12,8 @@ spec:
       app.kubernetes.io/name: cozyai-serverless
   template:
     metadata:
+      annotations:
+        checksum/identity: {{ .Values.identity | toJson | sha256sum }}
       labels:
         app.kubernetes.io/name: cozyai-serverless
     spec:
@@ -25,11 +27,20 @@ spec:
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.serverless) | quote }}
           args: ["--namespace={{ .Release.Namespace }}"]
           env:
+            {{- if .Values.identity.enabled }}
+            - {name: COZYAI_IDENTITY_FILE, value: /etc/cozyai/identity/identity.json}
+            {{- end }}
             - name: COZYAI_PEPPER_DIR
               value: /etc/cozyai/pepper
             - name: COZYAI_TRUSTED_PROXY_CIDRS
               value: {{ join "," .Values.serverless.trustedProxyCIDRs | quote }}
           volumeMounts:
+            {{- if .Values.identity.enabled }}
+            - {name: identity, mountPath: /etc/cozyai/identity, readOnly: true}
+            {{- if .Values.identity.tlsSecret }}
+            - {name: identity-tls, mountPath: /etc/cozyai/identity-tls, readOnly: true}
+            {{- end }}
+            {{- end }}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           envFrom:
             - secretRef:
@@ -50,6 +61,14 @@ spec:
             capabilities:
               drop: [ALL]
       volumes:
+        {{- if .Values.identity.enabled }}
+        - name: identity
+          configMap: {name: cozyai-identity}
+        {{- if .Values.identity.tlsSecret }}
+        - name: identity-tls
+          secret: {secretName: {{ .Values.identity.tlsSecret }}, defaultMode: 288}
+        {{- end }}
+        {{- end }}
         - name: pepper
           secret: {secretName: {{ .Values.serverless.pepperSecret }}, defaultMode: 288}
 ---

@@ -1,0 +1,81 @@
+{{- if .Values.openbao.enabled }}
+{{- $b := .Values.openbao }}
+{{- if not (has $b.seal (list "kmip" "awskms" "azurekeyvault" "gcpckms" "transit")) }}{{ fail "unsupported external OpenBao seal" }}{{ end }}
+{{- if not (hasPrefix "2.6." $b.imageTag) }}{{ fail "OpenBao seal configuration is qualified for 2.6.x; 2.7 requires external cloud KMS plugins" }}{{ end }}
+{{- if not $b.secretEnvironment }}{{ fail "OpenBao seal Secret environment references are required" }}{{ end }}
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: cozyai-openbao
+spec:
+  interval: 1h
+  url: https://openbao.github.io/openbao-helm
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cozyai-openbao
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: openbao
+      version: {{ $b.chartVersion | quote }}
+      sourceRef: {kind: HelmRepository, name: cozyai-openbao}
+  values:
+    injector: {enabled: false}
+    global: {tlsDisable: false}
+    server:
+      image: {repository: openbao/openbao, tag: {{ $b.imageTag | quote }}}
+      serviceAccount:
+        annotations: {{ $b.serviceAccountAnnotations | toJson }}
+      extraEnvironmentVars:
+        BAO_CACERT: /openbao/tls/ca.crt
+      extraSecretEnvironmentVars: {{ $b.secretEnvironment | toJson }}
+      volumes:
+        - name: kms
+          secret: {secretName: {{ $b.sealCredentialsSecret }}, defaultMode: 288}
+        - name: tls
+          secret: {secretName: {{ $b.tlsSecret }}, defaultMode: 288}
+      volumeMounts:
+        - {name: kms, mountPath: /openbao/kms, readOnly: true}
+        - {name: tls, mountPath: /openbao/tls, readOnly: true}
+      dataStorage:
+        size: {{ $b.storageSize }}
+        {{- if $b.storageClass }}
+        storageClass: {{ $b.storageClass | quote }}
+        {{- end }}
+      auditStorage: {enabled: true, size: 10Gi}
+      standalone: {enabled: false}
+      ha:
+        enabled: true
+        replicas: 3
+        raft:
+          enabled: true
+          setNodeId: true
+          config: |
+            ui = false
+            disable_mlock = true
+            listener "tcp" {
+              address = "[::]:8200"
+              cluster_address = "[::]:8201"
+              tls_cert_file = "/openbao/tls/tls.crt"
+              tls_key_file = "/openbao/tls/tls.key"
+              tls_min_version = "tls12"
+            }
+            seal {{ $b.seal | quote }} {
+              {{- if eq $b.seal "kmip" }}
+              client_cert = "/openbao/kms/client.crt"
+              client_key = "/openbao/kms/client.key"
+              ca_cert = "/openbao/kms/ca.crt"
+              {{- end }}
+            }
+            storage "raft" {
+              path = "/openbao/data"
+              retry_join {
+                leader_api_addr = "https://cozyai-openbao-0.cozyai-openbao-internal:8200"
+                leader_ca_cert_file = "/openbao/tls/ca.crt"
+              }
+            }
+            service_registration "kubernetes" {}
+{{- end }}
