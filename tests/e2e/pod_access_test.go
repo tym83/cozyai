@@ -42,6 +42,7 @@ func notebookFixture(t *testing.T, r *result, volume string) *crFixture {
 	}
 	f := createCR(t, "tenant-aicust1", "gpupods", "GPUPod", spec)
 	obj := f.phase("Running")
+	workloadTLS(t, f.tenant, "ai.aenix.io/gpupod="+f.name)
 	endpoints, _, _ := unstructured.NestedSlice(obj.Object, "status", "endpoints")
 	notebook := ""
 	for _, e := range endpoints {
