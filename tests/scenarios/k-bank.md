@@ -39,3 +39,20 @@ snapshot erasure, and an external KMS call for every DEK operation are separate
 qualification gates: a transit dev instance or successful seal render proves none
 of those. KMIP appliance probes require bank hardware/service credentials, not GPU
 hardware. Shared seal destruction is prohibited in the tenant-offboarding test.
+
+### K7 isolated tenant custody and restored-copy retirement
+
+- Render `openbao.tenantInstances` for two tenants: two distinct Raft releases,
+  explicit bank key IDs and TLS Secrets, no shared release/PVC identity; duplicate
+  key IDs and environment key overrides must yield **0 accepted renders**.
+- `TestBootstrapRejectsTenantBeforeRemoteCalls`: malformed/non-tenant names cause
+  **0 OpenBao calls**, including mount and audit setup.
+- `tests/identity/retirement_ci.py` in CI uses real Raft snapshots. Restore a tenant
+  snapshot and prove successful decryption before retirement. Stop all live copies,
+  delete its bank wrapping key, restart original and restored copies: **10 denials
+  per copy**, **10 successful decrypts** for the unaffected tenant, total denial
+  observation **≤30 s**. Recreate the same bank key name: **10 more unseal denials**.
+- Bank appliance/cloud probe adds destruction receipts for **100% of wrapping-key
+  versions and recoverable copies**. Scheduled deletion is not counted as final
+  destruction until the bank KMS confirms completion. This credential-dependent
+  check uses the same retirement order; it is not replaced by a render test.

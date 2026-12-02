@@ -320,6 +320,9 @@ openbao:
   chartVersion: 0.30.8
   imageTag: 2.6.6
   seal: kmip
+  sealKeyID: ""
+  # Per-tenant isolated Raft stores with dedicated bank wrapping keys.
+  tenantInstances: {}
   tlsSecret: cozyai-openbao-tls
   # KMIP files: client.crt, client.key, ca.crt; also usable for cloud credential files.
   sealCredentialsSecret: cozyai-openbao-kms

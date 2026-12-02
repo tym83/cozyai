@@ -235,3 +235,66 @@ Upstream references: [Keycloak 26.8 support status](https://www.keycloak.org/202
 [config-cli 6.6](https://github.com/adorsys/keycloak-config-cli/releases/tag/v6.6.0),
 [OpenBao KMIP](https://openbao.org/docs/2.6.x/configuration/seal/kmip/),
 [OpenBao seal lifecycle](https://openbao.org/docs/concepts/seal/).
+
+### Per-tenant bank custody and backup-safe retirement
+
+Use `openbao.tenantInstances` when one tenant must be cryptographically retired
+without destroying other tenants' data. Each entry creates a separate three-node
+Raft release, PVCs, ServiceAccount and bank wrapping key. It is independent of the
+optional shared `openbao.enabled` instance. Example:
+
+```yaml
+openbao:
+  enabled: false
+  tenantInstances:
+    tenant-bank-blue:
+      seal: transit
+      sealKeyID: bank-blue-wrapping-key
+      tlsSecret: bank-blue-bao-tls
+      sealCredentialsSecret: bank-kms-client-files
+      secretEnvironment:
+        - {envName: BAO_ADDR, secretName: bank-blue-seal, secretKey: address}
+        - {envName: BAO_TOKEN, secretName: bank-blue-seal, secretKey: token}
+        - {envName: VAULT_TRANSIT_SEAL_MOUNT_PATH, secretName: bank-blue-seal, secretKey: mount}
+        - {envName: BAO_CACERT, secretName: bank-blue-seal, secretKey: caPath}
+```
+
+The external transit service is operated by the bank; its own KMS/HSM custody and
+backups stay outside platform recovery. `sealKeyID` selects the bank key for each
+supported seal type. Tenant key IDs must be distinct, including from an explicitly
+named shared-instance key. Environment overrides of the tenant seal type/key are
+rejected. Different aliases of the same physical bank key cannot be detected by
+Helm: the bank must bind each ID to a separate key and restrict its credential to
+that key's encrypt/decrypt operations. Tenant credentials must not create, export,
+restore or delete bank keys. Supply explicit Secret references for each tenant;
+never reuse a broad bank administration credential.
+
+Release names are deterministic: `cozyai-bao-<first-24-tenant-chars>-<8-char-SHA256>`.
+The TLS certificate covers that Service and the per-release Raft peer names. Each
+HelmRelease is labelled `ai.aenix.io/tenant`; inventory by that label rather than
+reconstructing the name. `sealCredentialsSecret` may be empty for cloud workload
+identity, but is required for KMIP. Point encryption consumers at the corresponding
+tenant transit Service. Do not put unrelated tenants' KEKs into an isolated store.
+
+Retirement order is mandatory:
+
+1. Approve the tenant retirement in the bank change/PAM process; inventory all live
+   OpenBao replicas, DEK caches, disaster-recovery copies and snapshot copies.
+2. Stop consumers and all key-holding processes, including DR replicas. Remove
+   their ability to restart through reviewed GitOps changes. Seal-only key revocation
+   does not invalidate an already unsealed process's memory.
+3. The bank destroys **all versions** of that tenant's external wrapping key and
+   its recoverable copies. For cloud KMS with scheduled deletion, revocation is
+   reversible until the provider's destruction period completes; do not report
+   irreversible erasure before final destruction evidence exists.
+4. Attempt to recover the original store and a known-good restored snapshot. Both
+   must fail to unseal/decrypt. An unrelated tenant must still decrypt successfully.
+   Recreating a key with the same name must not restore old key material.
+5. Retain the bank destruction receipt, copy inventory, approvals and denial evidence
+   in SIEM. Recovery shares cannot substitute for a destroyed external seal key.
+
+`tests/identity/retirement_ci.py` exercises this sequence with real OpenBao Raft
+snapshots and an independent bank transit service. It proves the snapshot was
+readable before destroying its external key, then checks two copies, a surviving
+tenant and same-name key recreation. It does not claim that a bank has destroyed
+its own KMS backups: those remain under the bank's custody and evidence process.

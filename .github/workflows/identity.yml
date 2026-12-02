@@ -68,6 +68,9 @@ jobs:
       - name: Bank custody and external seal recovery
         if: ${{ !cancelled() }}
         run: python tests/identity/seal_ci.py | tee /tmp/k7-seal-evidence.json
+      - name: Tenant retirement defeats restored Raft snapshots
+        if: ${{ !cancelled() }}
+        run: python tests/identity/retirement_ci.py | tee /tmp/k7-retirement-evidence.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
