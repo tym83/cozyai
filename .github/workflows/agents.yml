@@ -7,7 +7,11 @@ permissions:
   contents: read
 jobs:
   redteam:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,8 +25,8 @@ jobs:
           file: Dockerfile.redteam
           load: true
           tags: cozyai-redteam:test
-          cache-from: type=gha,scope=redteam
-          cache-to: type=gha,mode=max,scope=redteam
+          cache-from: type=gha,scope=redteam-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=redteam-${{ runner.arch }}
       - name: Execute actual red-team engines without GPUs
         run: docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 -v "$PWD/images/redteam/smoke.py:/opt/cozyai/smoke.py:ro" --entrypoint /opt/pyrit/bin/python cozyai-redteam:test /opt/cozyai/smoke.py
   governance:

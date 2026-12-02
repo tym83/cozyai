@@ -12,6 +12,6 @@ COPY --from=build /usr/local /usr/local
 COPY --from=build /opt/garak /opt/garak
 COPY --from=build /opt/pyrit /opt/pyrit
 COPY images/redteam/runner.py /opt/cozyai/runner.py
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 DO_NOT_TRACK=1 WANDB_MODE=disabled
 USER 65532:65532
 ENTRYPOINT ["/opt/pyrit/bin/python", "/opt/cozyai/runner.py"]

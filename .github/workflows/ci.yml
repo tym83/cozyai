@@ -61,6 +61,7 @@ jobs:
         with:
           version: v3.17.3
       - run: make charts-lint
+      - run: tests/e2e/agents-chart.sh
   downloader:
     runs-on: ubuntu-latest
     steps:
@@ -76,3 +77,4 @@ jobs:
           file: Dockerfile.downloader
           push: false
           platforms: linux/amd64
+

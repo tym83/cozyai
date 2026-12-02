@@ -169,3 +169,8 @@ A key bound by any AgentPolicy cannot bypass governance through ordinary
 inference/files/batches/models routes: the gateway returns 403. The internal
 model route therefore needs a separate, unbound model credential. If policy
 listing fails, legacy routes fail closed while the agents module is enabled.
+
+Deploy all gateway replicas at the agent-aware version before issuing agent-bound
+keys; older binaries do not understand their confinement field. Revoke those keys
+before rolling back to a pre-agents version. Migration 0006 is additive and keeps
+ordinary keys unchanged. Never detach a binding to make rollback convenient.

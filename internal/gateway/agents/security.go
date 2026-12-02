@@ -78,17 +78,22 @@ func filter(ctx context.Context, hook guardrails.Hook, tenant, model, phase stri
 	}
 	d, err := hook.Check(ctx, guardrails.Request{Tenant: tenant, Model: model, Phase: phase, Body: body})
 	if err != nil {
-		return nil, ErrDenied
+		if errors.Is(err, guardrails.ErrBlocked) {
+			return nil, ErrDenied
+		}
+		return nil, ErrUnavailable
 	}
 	switch d.Action {
 	case "allow":
 		return body, nil
+	case "block":
+		return nil, ErrDenied
 	case "mask":
 		if len(d.Body) <= maxBody && json.Valid(d.Body) {
 			return d.Body, nil
 		}
 	}
-	return nil, ErrDenied
+	return nil, ErrUnavailable
 }
 
 func secureURL(raw string) error {

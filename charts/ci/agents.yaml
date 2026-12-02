@@ -1,0 +1,18 @@
+gateway:
+  spool:
+    existingClaim: agent-audit-pvc
+  agentCredentialSecrets:
+    tenant-bank:
+      - internal-model-key
+      - azure-key
+  config:
+    agentsEnabled: true
+    guardrailsURL: https://guardrails.bank/check
+    guardrailsFailOpen: false
+    oidcIssuer: https://id.bank/realms/bank
+    oidcAudience: cozyai
+    agentExchangeURL: https://id.bank/token
+    agentExchangeClientID: gateway
+    agentExchangeSecret: agent-sts
+    agentAuditURL: https://audit.bank/cozyai
+    agentAuditSecret: agent-audit

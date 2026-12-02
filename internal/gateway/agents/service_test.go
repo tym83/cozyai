@@ -139,7 +139,7 @@ func TestToolBoundary(t *testing.T) {
 			s.Guard = guardFunc(func(context.Context, guardrails.Request) (guardrails.Decision, error) {
 				return guardrails.Decision{}, errors.New("down")
 			})
-		}, 403, 0},
+		}, 503, 0},
 		{"audit failure", func(s *Service, _ *store.APIKey, _ *ai.AgentPolicy, _ *mcpFake) { s.Audit = &auditFake{fail: true} }, 503, 0},
 		{"rate exceeded", func(s *Service, _ *store.APIKey, _ *ai.AgentPolicy, _ *mcpFake) { s.Limits = limiterFake{ErrRate} }, 429, 0},
 		{"rate dependency down", func(s *Service, _ *store.APIKey, _ *ai.AgentPolicy, _ *mcpFake) {
@@ -376,5 +376,15 @@ func TestDeletedPolicyDoesNotDetachAgentKey(t *testing.T) {
 	w := request(s, k, toolBody, "tools/call")
 	if w.Code != 403 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestInvalidDLPResponseIsNotAPolicyPass(t *testing.T) {
+	for _, decision := range []guardrails.Decision{{Action: "unknown"}, {Action: "mask", Body: json.RawMessage(`not-json`)}} {
+		s, k, _, m := fixture(t)
+		s.Guard = guardFunc(func(context.Context, guardrails.Request) (guardrails.Decision, error) { return decision, nil })
+		if w := request(s, k, toolBody, "tools/call"); w.Code != 503 || m.calls != 0 {
+			t.Fatal(w.Code, m.calls)
+		}
 	}
 }
