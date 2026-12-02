@@ -49,6 +49,10 @@ func issueKey(t *testing.T, tenant string, allowed []string, limits map[string]a
 	identity := realIdentity(t, tenant, "tenant-admin")
 	spec := map[string]any{"owner": map[string]any{"kind": "service", "name": "e2e"}, "expiresAt": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "allowedModels": allowed}
 	if limits != nil {
+		if budget, ok := limits["budget"]; ok {
+			spec["budget"] = budget
+			delete(limits, "budget")
+		}
 		spec["limits"] = limits
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

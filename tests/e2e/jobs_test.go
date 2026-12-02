@@ -36,7 +36,7 @@ type loadResult struct {
 	ElapsedSeconds float64       `json:"elapsedSeconds"`
 }
 
-func pythonJob(t *testing.T, r *result, script string, config any, key string, deadline time.Duration) []byte {
+func pythonJob(t *testing.T, r *result, script string, config any, key string, deadline time.Duration, during ...func()) []byte {
 	t.Helper()
 	k, err := kubernetes.NewForConfig(managementConfig(t))
 	if err != nil {
@@ -73,10 +73,25 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 	if _, err = k.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	called := len(during) == 0
 	for {
 		state, err := k.BatchV1().Jobs(ns).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
 			t.Fatal("read load Job failed")
+		}
+		if !called {
+			running, err := k.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + name})
+			if err == nil {
+				for _, pod := range running.Items {
+					if pod.Status.Phase == corev1.PodRunning {
+						for _, f := range during {
+							f()
+						}
+						called = true
+						break
+					}
+				}
+			}
 		}
 		if state.Status.Succeeded > 0 || state.Status.Failed > 0 {
 			break
@@ -86,6 +101,9 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 			t.Fatal("load Job deadline exceeded")
 		case <-time.After(2 * time.Second):
 		}
+	}
+	if !called {
+		t.Error("load completed before concurrent action could execute")
 	}
 	pods, err := k.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + name})
 	if err != nil || len(pods.Items) != 1 {
@@ -110,9 +128,9 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 	t.Fatal("Job failed without a structured result; credentials and raw logs redacted")
 	return nil
 }
-func loadJob(t *testing.T, r *result, key, model string, n, concurrency int, simultaneous bool) loadResult {
+func loadJob(t *testing.T, r *result, key, model string, n, concurrency int, simultaneous bool, during ...func()) loadResult {
 	config := map[string]any{"url": publicBase + "/v1/chat/completions", "requests": n, "concurrency": concurrency, "simultaneous": simultaneous, "timeout": 135, "body": map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "Say hello."}}, "max_tokens": 16, "stream": true, "stream_options": map[string]any{"include_usage": true}}}
-	raw := pythonJob(t, r, loadScript, config, key, 25*time.Minute)
+	raw := pythonJob(t, r, loadScript, config, key, 25*time.Minute, during...)
 	var out loadResult
 	if json.Unmarshal(raw, &out) != nil || len(out.Requests) != n {
 		t.Fatal("invalid load result count")
