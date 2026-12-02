@@ -1,4 +1,4 @@
--- 0002_gateway_batches: files and batches of the OpenAI-compatible batch API
+-- 0005_gateway_batches: files and batches of the OpenAI-compatible batch API
 -- (DESIGN §4.4). Written only by the gateway. Batch requests run as jobs of
 -- the serverless queue (serverless_jobs, queue id "batch-<tenant hash>"); the
 -- tables below hold the batch envelope, per-request results and file bytes.

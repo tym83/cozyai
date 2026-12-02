@@ -4,7 +4,7 @@ package limits
 import (
 	"context"
 	"fmt"
-	"math/big"
+	"github.com/tym83/cozyai/internal/rating"
 	"strconv"
 	"sync"
 	"time"
@@ -16,31 +16,15 @@ import (
 
 // Money converts decimal currency to integer nanounits without floating point.
 func Money(s string) (int64, error) {
-	r, ok := new(big.Rat).SetString(s)
-	if !ok {
-		return 0, fmt.Errorf("invalid decimal")
+	r, err := rating.ParseDecimal(s)
+	if err != nil {
+		return 0, err
 	}
-	r.Mul(r, big.NewRat(1e9, 1))
-	if !r.IsInt() || !r.Num().IsInt64() {
+	n := rating.Nano(r)
+	if !n.IsInt64() {
 		return 0, fmt.Errorf("amount outside nanounit range")
 	}
-	return r.Num().Int64(), nil
-}
-func Cost(price string, tokens int64) (int64, error) {
-	r, ok := new(big.Rat).SetString(price)
-	if !ok || r.Sign() < 0 || tokens < 0 {
-		return 0, fmt.Errorf("invalid token price")
-	}
-	r.Mul(r, new(big.Rat).SetInt(new(big.Int).Mul(big.NewInt(tokens), big.NewInt(1000))))
-	q, rem := new(big.Int), new(big.Int)
-	q.QuoRem(r.Num(), r.Denom(), rem)
-	if rem.Sign() > 0 {
-		q.Add(q, big.NewInt(1))
-	}
-	if !q.IsInt64() {
-		return 0, fmt.Errorf("token cost overflow")
-	}
-	return q.Int64(), nil
+	return n.Int64(), nil
 }
 
 type Limit struct {

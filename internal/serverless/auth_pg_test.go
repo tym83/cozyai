@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/store"
 )
 
@@ -45,12 +46,16 @@ func TestKeyValidationPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	secret := []byte("test-only-012345678901234567890123456789")
-	token := "sk-cozy-test0001_test-secret"
+	token := "externally-provisioned-test-secret"
 	id := uuid.NewString()
 	if _, e = p.Exec(t.Context(), `INSERT INTO api_keys(id,prefix,hmac,hmac_key_id,owner_kind,owner,tenant) VALUES($1,'test0001',$2,'v1','service','test','tenant')`, id, Digest(secret, token)); e != nil {
 		t.Fatal(e)
 	}
-	a := PGAuthenticator{Pool: p, Secrets: map[string][]byte{"v1": secret}}
+	ring, e := keymaterial.NewKeyring("v2", map[string][]byte{"v1": secret, "v2": []byte("another-test-only-012345678901234567890123456789")})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := PGAuthenticator{Pool: p, Ring: ring}
 	for _, tc := range []struct {
 		name, sql, address string
 		allowed            bool

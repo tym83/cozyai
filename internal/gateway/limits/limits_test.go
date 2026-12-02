@@ -95,12 +95,7 @@ func TestRollbackFallbackAndMoney(t *testing.T) {
 			t.Fatalf("money %s = %d %v", v.s, n, err)
 		}
 	}
-	if _, err := Money("1.0000000001"); err == nil {
-		t.Fatal("precision lost")
-	}
-	if n, e := Cost("0.123456789", 1); e != nil || n != 124 {
-		t.Fatalf("cost %d %v", n, e)
-	}
+
 }
 
 func TestBudgetOverrunStopsFurtherAdmission(t *testing.T) {

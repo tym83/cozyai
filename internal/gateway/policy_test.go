@@ -34,7 +34,7 @@ func TestHistoricalBudgetAndUsagePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ls[0].Spent != 1500000 || ls[1].Spent != 2000000000 || price.Input != "10" {
+	if ls[0].Spent != 1500000 || ls[1].Spent != 2000000000 || price.book == nil {
 		t.Fatal(ls, price)
 	}
 	up.Status.State = ai.UsageBlocked

@@ -3,12 +3,13 @@ package keymaterial
 import (
 	"bytes"
 	"context"
-	"github.com/tym83/cozyai/internal/store"
-	"github.com/tym83/cozyai/internal/store/storetest"
 	"net/http/httptest"
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/store/storetest"
 )
 
 func TestSharedVerification(t *testing.T) {

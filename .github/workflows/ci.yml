@@ -18,8 +18,8 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go test ./...
-      - name: Gateway race checks
-        run: go test -race ./internal/gateway/... ./internal/controller/apikey/...
+      - name: Gateway and shared authentication race checks
+        run: go test -race ./internal/gateway/... ./internal/controller/apikey/... ./internal/keymaterial/... ./internal/serverless/...
       - name: Binaries start
         run: make binaries-start
   generate:

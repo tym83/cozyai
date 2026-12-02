@@ -3,16 +3,18 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"time"
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/gateway/apierr"
-	"github.com/tym83/cozyai/internal/gateway/limits"
-	"github.com/tym83/cozyai/internal/store"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/gateway/apierr"
+	"github.com/tym83/cozyai/internal/gateway/limits"
+	"github.com/tym83/cozyai/internal/rating"
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/usage"
 )
 
 type Policy struct {
@@ -21,25 +23,25 @@ type Policy struct {
 	TenantRPM, TenantTPM                       int64
 	DefaultRPM, DefaultTPM, DefaultConcurrency int64
 }
-type Price struct{ Input, Output, Cached string }
+type Price struct {
+	book          *rating.Book
+	series, model string
+	at            time.Time
+}
 
 func (p Price) Cost(input, output, cached int64) (int64, error) {
-	a, e := limits.Cost(p.Input, max(0, input-cached))
-	if e != nil {
-		return 0, e
+	if p.book == nil {
+		return 0, nil
 	}
-	b, e := limits.Cost(p.Output, output)
-	if e != nil {
-		return 0, e
+	cost, err := p.book.TokenCost(p.series, usage.TokenUsage{Attribution: usage.Attribution{Model: p.model}, StartedAt: p.at, InputTokens: input, OutputTokens: output, CachedInputTokens: cached})
+	if err != nil {
+		return 0, err
 	}
-	c, e := limits.Cost(p.Cached, cached)
-	if e != nil {
-		return 0, e
-	}
-	if a > 1<<52 || b > 1<<52-a || c > 1<<52-a-b {
+	n := rating.Nano(cost.Amount)
+	if !n.IsInt64() || n.Sign() < 0 || n.Int64() > 1<<52 {
 		return 0, fmt.Errorf("token cost exceeds exact counter range")
 	}
-	return a + b + c, nil
+	return n.Int64(), nil
 }
 func validBudget(b *ai.Budget) bool {
 	n, e := limits.Money(string(b.Amount))
@@ -67,28 +69,29 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 	if k.MaxConcurrency != nil {
 		l.Concurrency = int64(*k.MaxConcurrency)
 	}
-	price := Price{"0", "0", "0"}
+	price := Price{at: time.Now()}
+	var u ai.UsagePolicy
+	err := p.Client.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &u)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, price, err
+	}
+	series := rating.SeriesOf(&u)
+
 	var cards ai.RateCardList
 	if err := p.Client.List(ctx, &cards); err != nil {
 		return nil, price, err
 	}
-	var latest *ai.RateCard
-	for i := range cards.Items {
-		c := &cards.Items[i]
-		if (c.Spec.Series == "" || c.Spec.Series == "default") && !c.Spec.EffectiveFrom.After(time.Now()) && (latest == nil || c.Spec.EffectiveFrom.After(latest.Spec.EffectiveFrom.Time)) {
-			latest = c
-		}
+	book, err := rating.NewBook(cards.Items)
+	if err != nil {
+		return nil, price, err
 	}
-	prices := map[string]ai.TokenPrice{}
-	if latest != nil {
-		prices = latest.Spec.Tokens
+	now := price.at
+	card, cardErr := book.At(series, now)
+	prices := card.Spec.Tokens
+	if _, ok := prices[model]; ok && cardErr == nil {
+		price = Price{book: book, series: series, model: model, at: now}
 	}
-	if v, ok := prices[model]; ok {
-		price = Price{string(v.InputPerMillion), string(v.OutputPerMillion), string(v.InputPerMillion)}
-		if v.CachedInputPerMillion != nil {
-			price.Cached = string(*v.CachedInputPerMillion)
-		}
-	}
+
 	if k.Budget != nil {
 		var err error
 		l.Budget, err = limits.Money(string(*k.Budget))
@@ -109,23 +112,16 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 			return nil, price, err
 		}
 		for _, event := range events {
-			pr, discount, err := historicalPrice(cards.Items, event.Model, event.StartedAt)
+			cost, err := book.TokenCost(series, event)
 			if err != nil {
 				return nil, price, err
 			}
-			n, err := pr.Cost(event.InputTokens, event.OutputTokens, event.CachedInputTokens)
-			if err != nil {
-				return nil, price, err
+			units := rating.Nano(cost.Amount)
+			if !units.IsInt64() {
+				return nil, price, fmt.Errorf("budget cost overflow")
 			}
-			if event.Batch {
-				v := new(big.Int).Mul(big.NewInt(n), big.NewInt(int64(100-discount)))
-				v.Add(v, big.NewInt(99))
-				v.Quo(v, big.NewInt(100))
-				if !v.IsInt64() {
-					return nil, price, fmt.Errorf("budget cost overflow")
-				}
-				n = v.Int64()
-			}
+			n := units.Int64()
+
 			if n > 1<<52-l.Spent {
 				return nil, price, apierr.New(503, apierr.CodeUnavailable, "budget history exceeds exact counter range")
 			}
@@ -134,14 +130,6 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 
 	}
 	out := []limits.Limit{l, {Entity: "t:" + k.Tenant, RPM: p.TenantRPM, TPM: p.TenantTPM, Period: period("month").Format(time.RFC3339)}}
-	var u ai.UsagePolicy
-	err := p.Client.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &u)
-	if apierrors.IsNotFound(err) {
-		return out, price, nil
-	}
-	if err != nil {
-		return nil, price, err
-	}
 	if u.Status.State == ai.UsageBlocked || u.Status.State == ai.UsageSuspended {
 		return nil, price, apierr.New(402, apierr.CodeInsufficientBalance, "usage policy blocks new requests")
 	}
@@ -168,24 +156,4 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 		out[1].Period = period(string(u.Spec.Budget.Period)).Format(time.RFC3339)
 	}
 	return out, price, nil
-}
-
-func historicalPrice(cards []ai.RateCard, model string, at time.Time) (Price, int32, error) {
-	var card *ai.RateCard
-	for i := range cards {
-		c := &cards[i]
-		if (c.Spec.Series == "" || c.Spec.Series == "default") && !c.Spec.EffectiveFrom.After(at) && (card == nil || c.Spec.EffectiveFrom.After(card.Spec.EffectiveFrom.Time)) {
-			card = c
-		}
-	}
-	if card != nil {
-		if p, ok := card.Spec.Tokens[model]; ok {
-			v := Price{string(p.InputPerMillion), string(p.OutputPerMillion), string(p.InputPerMillion)}
-			if p.CachedInputPerMillion != nil {
-				v.Cached = string(*p.CachedInputPerMillion)
-			}
-			return v, card.Spec.BatchDiscountPercent, nil
-		}
-	}
-	return Price{}, 0, apierr.New(503, apierr.CodeUnavailable, "historical token price unavailable")
 }

@@ -330,7 +330,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := counts{Input: prompt}
 	reached := false
 	status := 0
-	started := time.Now().UTC()
+	// Use the pricing timestamp in usage so a RateCard boundary cannot change
+	// the ledger price after admission.
+	started := price.at.UTC()
+	if started.IsZero() {
+		started = time.Now().UTC()
+	}
 	id := uuid.NewString()
 	defer func() {
 		settleCtx, done := context.WithTimeout(context.Background(), 5*time.Second)

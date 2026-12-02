@@ -204,7 +204,7 @@ an RFC3339 millisecond timestamp. The active sandbox interval starts there, and 
 preceding warm interval (`<UID>/<restartCount>/warm`) ends at exactly that instant.
 Warm-node intervals use `<UID>/<reservationEpoch>` when a node leaves and later
 re-enters the warm pool; completed reservations are never reopened.
-## 10. Gateway implementation additions
+## 11. Gateway implementation additions
 
 - `InferenceEndpoint.status.revisions[].serviceURL` is the reachable address of
   that revision. The controller supplies it for every weighted or shadow

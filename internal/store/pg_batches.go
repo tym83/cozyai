@@ -23,7 +23,7 @@ var (
 	_ Batches = (*PGBatches)(nil)
 )
 
-func nullString(s string) any {
+func gatewayNullableString(s string) any {
 	if s == "" {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (s *PGBatches) CreateFile(ctx context.Context, f File) error {
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO gateway_files (id, tenant, key_id, purpose, filename, bytes, sha256, content, ref, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		f.ID, f.Tenant, f.KeyID, f.Purpose, f.Filename, f.Bytes, f.SHA256, content, nullString(f.Ref), f.ExpiresAt)
+		f.ID, f.Tenant, f.KeyID, f.Purpose, f.Filename, f.Bytes, f.SHA256, content, gatewayNullableString(f.Ref), f.ExpiresAt)
 	return mapUnique(err)
 }
 
@@ -262,7 +262,7 @@ func (s *PGBatches) Finish(ctx context.Context, id string, status BatchStatus, o
 	}
 	col := statusTimeColumn(status)
 	tag, err := s.pool.Exec(ctx, `UPDATE gateway_batches SET status = $2, output_file_id = $3, error_file_id = $4, `+col+` = coalesce(`+col+`, $5)
-		WHERE id = $1 AND status NOT IN ('failed', 'completed', 'expired', 'cancelled')`, id, string(status), nullString(outputFileID), nullString(errorFileID), at)
+		WHERE id = $1 AND status NOT IN ('failed', 'completed', 'expired', 'cancelled')`, id, string(status), gatewayNullableString(outputFileID), gatewayNullableString(errorFileID), at)
 	if err != nil {
 		return err
 	}

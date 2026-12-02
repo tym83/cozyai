@@ -117,8 +117,9 @@ using shared counters cannot guarantee the same bound as a healthy shared
 limiter. Whole-service fallback applies floor(limit/replicas).
 
 Budget state seeds from usage history and UsagePolicy status. Calls are refused
-if their price or durable seed cannot be read. The default RateCard series is
-used; key budget history is priced with the immutable card effective at each
+if their price or durable seed cannot be read. The UsagePolicy annotation `ai.aenix.io/rate-card-series` selects the series
+(default otherwise). Both gateway and meter use `internal/rating` Book.At,
+TokenCost and Nano with exact big.Rat arithmetic and identical final rounding; key budget history is priced with the immutable card effective at each
 request start, including cached input and batch discounts. Missing historical
 prices fail closed. Tenant budget state comes from the meter-owned UsagePolicy
 status. Persist journals and run meter evaluation to bound unflushed exposure.

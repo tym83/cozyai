@@ -3,12 +3,13 @@ package keymaterial
 import (
 	"context"
 	"errors"
-	"github.com/tym83/cozyai/internal/store"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tym83/cozyai/internal/store"
 )
 
 var ErrUnauthorized = errors.New("invalid API key")
@@ -43,7 +44,7 @@ func Verify(ctx context.Context, st store.APIKeys, ring *Keyring, token string, 
 			return store.APIKey{}, err
 		}
 		if k.HMACKeyID != candidate.KeyID {
-			return store.APIKey{}, ErrUnauthorized
+			continue
 		}
 		return k, Validate(k, addr, time.Now())
 	}

@@ -218,5 +218,5 @@ var (
 	_ store.UsageEvents = (*UsageEvents)(nil)
 	_ store.Files       = (*Batches)(nil)
 	_ store.Batches     = (*Batches)(nil)
-	_ store.Jobs        = (*Jobs)(nil)
+	_ store.BatchQueue  = (*Jobs)(nil)
 )

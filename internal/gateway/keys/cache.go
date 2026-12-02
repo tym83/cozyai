@@ -249,9 +249,10 @@ func (c *Cache) Authenticate(ctx context.Context, material string, remote netip.
 		found bool
 	)
 	for _, cd := range cands {
-		if k, found = c.byHMAC[string(cd.HMAC)]; found {
+		if k, found = c.byHMAC[string(cd.HMAC)]; found && k.HMACKeyID == cd.KeyID {
 			break
 		}
+		found = false
 	}
 	synced := !c.lastSync.IsZero() && now.Sub(c.lastSync) <= c.o.MaxStale
 	negative := false
@@ -273,6 +274,9 @@ func (c *Cache) Authenticate(ctx context.Context, material string, remote netip.
 		// material may have been hashed with any id.
 		for _, cd := range cands {
 			got, err := c.st.GetByHMAC(ctx, cd.HMAC)
+			if err == nil && got.HMACKeyID != cd.KeyID {
+				continue
+			}
 			if err == nil {
 				c.Put(got)
 				k, found = got, true
