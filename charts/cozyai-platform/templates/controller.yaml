@@ -20,6 +20,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
+        runAsGroup: 65532
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
@@ -54,7 +55,17 @@ spec:
             - {{ printf "--gpupod-ingress-class=%s" .Values.gpupod.ingressClass | quote }}
             - {{ printf "--gpupod-tls-secret=%s" .Values.gpupod.tlsSecret | quote }}
             - {{ printf "--gpupod-cluster-issuer=%s" .Values.gpupod.clusterIssuer | quote }}
-            - {{ printf "--gpupod-ssh-image=%s" .Values.gpupod.sshImage | quote }}
+            {{- $sshAddress := .Values.gpupod.sshAddress }}
+            {{- $tcpDomain := .Values.gpupod.tcpDomain }}
+            {{- $tcpPort := .Values.gpupod.tcpPort }}
+            {{- if .Values.podAccess.enabled }}
+            {{- $sshAddress = default (printf "%s:%v" (required "podAccess.sshHost is required" .Values.podAccess.sshHost) .Values.podAccess.service.sshPort) $sshAddress }}
+            {{- $tcpDomain = default .Values.podAccess.tcpDomain $tcpDomain }}
+            {{- $tcpPort = .Values.podAccess.service.tcpPort }}
+            {{- end }}
+            - {{ printf "--gpupod-ssh-address=%s" $sshAddress | quote }}
+            - {{ printf "--gpupod-tcp-domain=%s" $tcpDomain | quote }}
+            - {{ printf "--gpupod-tcp-port=%v" $tcpPort | quote }}
             {{- range .Values.controller.extraArgs }}
             - {{ . | quote }}
             {{- end }}

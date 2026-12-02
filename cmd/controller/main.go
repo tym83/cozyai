@@ -76,7 +76,9 @@ func run() error {
 	flag.StringVar(&opts.GPUPodIngressClass, "gpupod-ingress-class", "", "Workload ingress class")
 	flag.StringVar(&opts.GPUPodTLSSecret, "gpupod-tls-secret", "", "Wildcard TLS Secret in each workload namespace")
 	flag.StringVar(&opts.GPUPodClusterIssuer, "gpupod-cluster-issuer", "", "Workload cert-manager ClusterIssuer")
-	flag.StringVar(&opts.GPUPodSSHImage, "gpupod-ssh-image", "", "Digest-pinned LinuxServer openssh-server image")
+	flag.StringVar(&opts.GPUPodSSHAddress, "gpupod-ssh-address", "", "Shared provider SSH host:port")
+	flag.StringVar(&opts.GPUPodTCPDomain, "gpupod-tcp-domain", "", "Shared provider TCP SNI domain")
+	flag.IntVar(&opts.GPUPodTCPPort, "gpupod-tcp-port", 443, "Shared provider TLS TCP port")
 	flag.Parse()
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"golang.org/x/crypto/ssh"
 	"strings"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
@@ -31,7 +32,9 @@ type Config struct {
 	IngressClass  string
 	TLSSecret     string
 	ClusterIssuer string
-	SSHImage      string
+	SSHAddress    string
+	TCPDomain     string
+	TCPPort       int
 }
 
 func Name(p *api.GPUPod) string { return "gpupod-" + string(p.UID) }
@@ -106,27 +109,17 @@ func Render(p *api.GPUPod, s api.GPUPodSpec, compute core.Compute, claim, namesp
 	var objects []client.Object
 	ports := append([]api.PodPort(nil), s.Ports...)
 	if len(s.SSHPublicKeys) > 0 {
-		if !digestImage.MatchString(cfg.SSHImage) {
-			return nil, nil, fmt.Errorf("SSH sidecar image must be configured and pinned by sha256")
+		if cfg.SSHAddress == "" {
+			return nil, nil, fmt.Errorf("shared SSH address is required")
 		}
-		for _, pt := range ports {
-			if pt.Port == 2222 {
-				return nil, nil, fmt.Errorf("port 2222 is reserved for the SSH sidecar")
-			}
-		}
-		// The public keys are data, never shell input. sshd reads the mounted file.
-		for _, key := range s.SSHPublicKeys {
-			if strings.ContainsAny(key, "\r\n") || !(strings.HasPrefix(key, "ssh-") || strings.HasPrefix(key, "ecdsa-") || strings.HasPrefix(key, "sk-")) {
+		for _, entry := range s.SSHPublicKeys {
+			_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(entry))
+			if err != nil || len(options) > 0 || len(strings.TrimSpace(string(rest))) > 0 {
 				return nil, nil, fmt.Errorf("invalid SSH public key")
 			}
 		}
-		objects = append(objects, &corev1.ConfigMap{ObjectMeta: meta(name + "-ssh"), Data: map[string]string{"authorized_keys": strings.Join(s.SSHPublicKeys, "\n") + "\n"}})
-		pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: "ssh-keys", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: name + "-ssh"}, DefaultMode: core.Ptr(int32(0444))}}})
-		sidecar := corev1.Container{Name: "ssh", Image: cfg.SSHImage, Env: []corev1.EnvVar{{Name: "USER_NAME", Value: "cozy"}, {Name: "PUBLIC_KEY_FILE", Value: "/keys/authorized_keys"}, {Name: "PASSWORD_ACCESS", Value: "false"}, {Name: "SUDO_ACCESS", Value: "false"}, {Name: "LOG_STDOUT", Value: "true"}}, Ports: []corev1.ContainerPort{{Name: "ssh", ContainerPort: 2222}}, VolumeMounts: []corev1.VolumeMount{{Name: "ssh-keys", MountPath: "/keys", ReadOnly: true}}, Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("64Mi")}, Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("256Mi")}}}
-		sidecar.VolumeMounts = append(sidecar.VolumeMounts, c.VolumeMounts...)
-		pod.Spec.Containers = append(pod.Spec.Containers, sidecar)
-		ports = append(ports, api.PodPort{Port: 2222, Protocol: "tcp"})
 	}
+
 	seen := map[int32]bool{}
 	var allowed []netv1.NetworkPolicyPort
 	for _, pt := range ports {
@@ -139,7 +132,12 @@ func Render(p *api.GPUPod, s api.GPUPodSpec, compute core.Compute, claim, namesp
 		allowed = append(allowed, netv1.NetworkPolicyPort{Protocol: core.Ptr(corev1.ProtocolTCP), Port: core.Ptr(intstr.FromInt32(pt.Port))})
 		switch pt.Protocol {
 		case "tcp":
-			svc.Spec.Type = corev1.ServiceTypeLoadBalancer
+			if cfg.TCPDomain == "" || len(validation.IsDNS1123Subdomain(cfg.TCPDomain)) > 0 {
+				return nil, nil, fmt.Errorf("shared TCP domain is required")
+			}
+			// The provider gateway forwards via the workload API. No public
+			// LoadBalancer or SSH sidecar is created for an individual pod.
+			svc.Spec.Type = corev1.ServiceTypeClusterIP
 		case "", "http":
 			if cfg.ProxyDomain == "" {
 				return nil, nil, fmt.Errorf("proxy domain is required for HTTP ports")

@@ -1,0 +1,12 @@
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG COZYAI_VERSION=dev
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-X github.com/tym83/cozyai/internal/version.Version=${COZYAI_VERSION}" -trimpath -o /pod-access ./cmd/pod-access
+FROM gcr.io/distroless/static:nonroot
+COPY --from=build /pod-access /pod-access
+USER 65532:65532
+ENTRYPOINT ["/pod-access"]

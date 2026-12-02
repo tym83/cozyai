@@ -42,12 +42,12 @@ func TestEnvtestApply(t *testing.T) {
 	if err := core.Apply(ctx, remote, ns); err != nil {
 		t.Fatal(err)
 	}
-	p := &api.GPUPod{ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: ns.Name, UID: "12345678"}, Spec: api.GPUPodSpec{Image: pinnedImage, CPU: &api.CPURequest{}, SSHPublicKeys: []string{"ssh-ed25519 example"}, Ports: []api.PodPort{{Port: 8888, Protocol: "http"}, {Port: 9000, Protocol: "tcp"}}}}
+	p := &api.GPUPod{ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: ns.Name, UID: "12345678"}, Spec: api.GPUPodSpec{Image: pinnedImage, CPU: &api.CPURequest{}, SSHPublicKeys: []string{testPublicKey(t)}, Ports: []api.PodPort{{Port: 8888, Protocol: "http"}, {Port: 9000, Protocol: "tcp"}}}}
 	compute, err := core.ResolveCompute(ctx, remote, nil, p.Spec.CPU)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pod, objects, err := Render(p, p.Spec, compute, "", ns.Name, Config{ProxyDomain: "example.test", ClusterIssuer: "letsencrypt", SSHImage: pinnedImage})
+	pod, objects, err := Render(p, p.Spec, compute, "", ns.Name, Config{ProxyDomain: "example.test", ClusterIssuer: "letsencrypt", SSHAddress: "ssh.example.test:2222", TCPDomain: "tcp.example.test"})
 	if err != nil {
 		t.Fatal(err)
 	}

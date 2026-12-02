@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ func Setup(mgr ctrl.Manager, opts core.Options) error {
 		resolver = &workload.SecretResolver{Management: mgr.GetClient(), Scheme: mgr.GetScheme()}
 	}
 	r := &Reconciler{Client: mgr.GetClient(), Resolver: resolver, Admitter: opts.Admitter, Recorder: mgr.GetEventRecorderFor("gpupod"), CatalogNamespace: opts.ControllerNamespace,
-		Config: Config{ProxyDomain: opts.GPUPodProxyDomain, HostTemplate: opts.GPUPodHostTemplate, IngressClass: opts.GPUPodIngressClass, TLSSecret: opts.GPUPodTLSSecret, ClusterIssuer: opts.GPUPodClusterIssuer, SSHImage: opts.GPUPodSSHImage}}
+		Config: Config{ProxyDomain: opts.GPUPodProxyDomain, HostTemplate: opts.GPUPodHostTemplate, IngressClass: opts.GPUPodIngressClass, TLSSecret: opts.GPUPodTLSSecret, ClusterIssuer: opts.GPUPodClusterIssuer, SSHAddress: opts.GPUPodSSHAddress, TCPDomain: opts.GPUPodTCPDomain, TCPPort: opts.GPUPodTCPPort}}
 	return ctrl.NewControllerManagedBy(mgr).For(&api.GPUPod{}).Complete(r)
 }
 
@@ -277,31 +278,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		case *netv1.Ingress:
 			p.Status.Endpoints = append(p.Status.Endpoints, api.PortEndpoint{Port: o.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Port.Number, URL: "https://" + o.Spec.Rules[0].Host})
 		case *corev1.Service:
-			if o.Spec.Type != corev1.ServiceTypeLoadBalancer {
-				continue
-			}
-			var svc corev1.Service
-			if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(o), &svc); err != nil {
-				return ctrl.Result{}, err
-			}
-			if len(svc.Status.LoadBalancer.Ingress) == 0 {
-				continue
-			}
-			lb := svc.Status.LoadBalancer.Ingress[0]
-			host := lb.Hostname
-			if host == "" {
-				host = lb.IP
-			}
-			if host == "" {
-				continue
-			}
 			port := o.Spec.Ports[0].Port
-			url := net.JoinHostPort(host, strconv.Itoa(int(port)))
-			p.Status.Endpoints = append(p.Status.Endpoints, api.PortEndpoint{Port: port, URL: url})
-			if port == 2222 && len(s.SSHPublicKeys) > 0 {
-				p.Status.SSH = "ssh://cozy@" + url
+			for _, pt := range s.Ports {
+				if pt.Port == port && pt.Protocol == "tcp" {
+					publicPort := r.Config.TCPPort
+					if publicPort == 0 {
+						publicPort = 443
+					}
+					host := fmt.Sprintf("%s-%d.%s", p.UID, port, r.Config.TCPDomain)
+					p.Status.Endpoints = append(p.Status.Endpoints, api.PortEndpoint{Port: port, URL: "tls://" + net.JoinHostPort(host, strconv.Itoa(publicPort))})
+				}
 			}
 		}
+
+	}
+	if len(s.SSHPublicKeys) > 0 {
+		p.Status.SSH = "ssh://" + url.User(p.Namespace+"/"+p.Name).String() + "@" + r.Config.SSHAddress
 	}
 	phase, reason, message := podState(&current)
 	p.Status.StartedAt = current.Status.StartTime

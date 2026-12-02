@@ -38,7 +38,8 @@ Configure the `gpupod` chart values (the manager has matching `--gpupod-*` flags
 | `ingressClass` | empty | Workload ingress controller class |
 | `tlsSecret` | empty | Existing wildcard Secret in each workload namespace |
 | `clusterIssuer` | empty | Alternatively, workload cert-manager ClusterIssuer |
-| `sshImage` | pinned LinuxServer openssh-server | Optional SSH sidecar |
+| `sshAddress` | shared gateway setting | Shared provider SSH host:port |
+| `tcpDomain`, `tcpPort` | shared gateway setting, 443 | TLS/SNI TCP routing |
 
 Name is `gpupod-<GPUPod UID>-<port>` to avoid collisions between tenants and object
 lifetimes. Every HTTP port receives its own Service and TLS Ingress. HTTP exposure
@@ -47,13 +48,11 @@ to the workload ingress. With cert-manager, enable certificate Secret owner
 references for automatic cleanup of issued Secrets. Shared wildcard Secrets are
 provider-owned and never deleted by this controller.
 
-TCP ports receive individual `LoadBalancer` Services. Addresses appear in
-`status.endpoints` after the workload load-balancer controller assigns them.
-The workload must provide ingress, a load-balancer implementation and (when
-selected) cert-manager. The controller's kubeconfig must permit namespaces, Pods,
-Services, Ingresses, NetworkPolicies and ConfigMaps; PVCs are read for attachment.
-Management access needs GPUPods/status/finalizers, GPUPodTemplates, GPUClasses,
-NetworkVolumes, catalog ConfigMaps, kubeconfig Secrets and event creation.
+TCP ports use ClusterIP Services and the shared provider access gateway. Status
+publishes TLS/SNI routes through one public address; no per-pod LoadBalancer is
+created. See [shared provider access](pod-access.md) for SSH, TCP and authenticated
+browser-terminal deployment and protocols. Workload HTTP ingress and storage
+remain separate from the management gateway.
 
 ## Compute, storage and access
 
@@ -89,15 +88,11 @@ mirror/image; vLLM expects model files provisioned on the mounted volume. Jupyte
 keeps token authentication enabled; retrieve its generated token from pod logs.
 Applications such as Ollama need their own authentication before public exposure.
 
-With `sshPublicKeys`, a LinuxServer openssh-server sidecar reads an authorized-key
-ConfigMap. Password and sudo access are disabled; port 2222 is reserved and exposed
-by LoadBalancer. `status.ssh` is `ssh://cozy@host:2222`; use
-`ssh -p 2222 cozy@host`. Key changes recreate the Pod so removed keys cannot linger.
-The shell sees the sidecar and shared network volume, not the main container's root
-filesystem or processes ([upstream behavior](https://docs.linuxserver.io/images/docker-openssh-server/)).
-This is the sidecar/LoadBalancer alternative permitted by task 12b, rather than
-the shared routing SSH gateway described in DESIGN §4.6. A platform web-terminal
-API is outside task 12b and is not implemented here.
+With `sshPublicKeys`, the shared provider SSH gateway validates the key against
+this tenant/GPUPod and executes directly in the main `workload` container. There
+is no SSH sidecar, additional workload port or injected administrative token.
+The browser terminal uses the same exec path after management identity and
+namespace-scoped RBAC checks. Both are audited. See [access](pod-access.md).
 
 ## Verification
 
@@ -107,6 +102,6 @@ TLS/TCP/SSH, stale exposure cleanup, admission rejection, failure states, stop/s
 meter finalizer delays and volume retention. The `gpupod` GitHub Actions workflow
 runs envtest on Linux with a real API server to validate resource schemas and
 repeat SSA without changing Service allocation. No image layers, model weights,
-containers or Kubernetes control-plane processes are started locally. Real GPU,
-CNI, ingress, SSH connectivity and billing intervals require the separate cluster
-end-to-end task; fake/envtest checks do not establish those properties.
+containers or Kubernetes control-plane processes are started locally. Real main-container SSH, browser-terminal exec, identity/RBAC and shared TCP are
+covered in the Linux kind CI job. Real GPU, external ingress, CNI and billing
+intervals still require the platform cluster end-to-end task.

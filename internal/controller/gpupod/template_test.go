@@ -104,9 +104,9 @@ func TestRenderValidationAndOverrides(t *testing.T) {
 		{"missing tls", func(s *api.GPUPodSpec, c *Config) { c.ClusterIssuer = "" }},
 		{"invalid host", func(s *api.GPUPodSpec, c *Config) { c.ProxyDomain = "https://wrong" }},
 		{"duplicate port", func(s *api.GPUPodSpec, c *Config) { s.Ports = append(s.Ports, s.Ports[0]) }},
-		{"ssh mutable image", func(s *api.GPUPodSpec, c *Config) {
+		{"missing shared SSH address", func(s *api.GPUPodSpec, c *Config) {
 			s.SSHPublicKeys = []string{"ssh-ed25519 key"}
-			c.SSHImage = "ssh:latest"
+			c.SSHAddress = ""
 		}},
 		{"ssh newline", func(s *api.GPUPodSpec, c *Config) { s.SSHPublicKeys = []string{"ssh-ed25519 key\ncommand=bad"} }},
 	} {

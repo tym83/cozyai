@@ -64,7 +64,9 @@ type Options struct {
 	GPUPodIngressClass  string
 	GPUPodTLSSecret     string
 	GPUPodClusterIssuer string
-	GPUPodSSHImage      string
+	GPUPodSSHAddress    string
+	GPUPodTCPDomain     string
+	GPUPodTCPPort       int
 	// Resolver never falls back to the management cluster for tenant workloads.
 	Resolver workload.ClusterResolver
 	// Images contains digest-pinned runtime and helper images.

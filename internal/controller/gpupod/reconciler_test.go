@@ -2,6 +2,9 @@ package gpupod
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"golang.org/x/crypto/ssh"
 	"strings"
 	"testing"
 
@@ -59,7 +62,7 @@ func newHarness(t *testing.T) *harness {
 	resolver := workload.NewFake()
 	resolver.Add(p.Namespace, workload.KindComputePlane, remote)
 	a := &admission{allowed: true}
-	return &harness{r: &Reconciler{Client: mgmt, Resolver: resolver, Admitter: a, Config: Config{ProxyDomain: "proxy.example.test", ClusterIssuer: "letsencrypt", IngressClass: "nginx", SSHImage: pinnedImage}}, mgmt: mgmt, remote: remote, p: p, a: a}
+	return &harness{r: &Reconciler{Client: mgmt, Resolver: resolver, Admitter: a, Config: Config{ProxyDomain: "proxy.example.test", ClusterIssuer: "letsencrypt", IngressClass: "nginx", SSHAddress: "ssh.example.test:2222", TCPDomain: "tcp.example.test", TCPPort: 443}}, mgmt: mgmt, remote: remote, p: p, a: a}
 }
 func (h *harness) step(t *testing.T) {
 	t.Helper()
@@ -172,7 +175,7 @@ func TestLifecycle(t *testing.T) {
 
 func TestExposureAndPruning(t *testing.T) {
 	h := newHarness(t)
-	h.p.Spec.SSHPublicKeys = []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"}
+	h.p.Spec.SSHPublicKeys = []string{testPublicKey(t)}
 	h.update(t)
 	h.step(t)
 	h.step(t)
@@ -184,25 +187,26 @@ func TestExposureAndPruning(t *testing.T) {
 		t.Fatal(ing.Spec)
 	}
 	var svc corev1.Service
-	if err := h.remote.Get(ctx, client.ObjectKey{Namespace: h.p.Namespace, Name: Name(h.p) + "-2222"}, &svc); err != nil {
+	if err := h.remote.Get(ctx, client.ObjectKey{Namespace: h.p.Namespace, Name: Name(h.p) + "-9000"}, &svc); err != nil {
 		t.Fatal(err)
 	}
-	if svc.Spec.Type != corev1.ServiceTypeLoadBalancer || h.a.request.CPUMillis != 2050 {
+	if svc.Spec.Type != corev1.ServiceTypeClusterIP || h.a.request.CPUMillis != 2000 {
 		t.Fatal(svc.Spec)
 	}
-	svc.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: "2001:db8::1"}}
-	if err := h.remote.Status().Update(ctx, &svc); err != nil {
-		t.Fatal(err)
-	}
-	h.step(t)
-	if h.p.Status.SSH != "ssh://cozy@[2001:db8::1]:2222" {
+	if h.p.Status.SSH != "ssh://tenant-a%2Fnotebook@ssh.example.test:2222" {
 		t.Fatal(h.p.Status.SSH)
+	}
+	if len(h.pod(t).Spec.Containers) != 1 {
+		t.Fatal("unexpected SSH sidecar")
+	}
+	if h.p.Status.Endpoints[1].URL != "tls://12345678-9000.tcp.example.test:443" {
+		t.Fatal(h.p.Status.Endpoints)
 	}
 	var policy netv1.NetworkPolicy
 	if err := h.remote.Get(ctx, client.ObjectKey{Namespace: h.p.Namespace, Name: Name(h.p)}, &policy); err != nil {
 		t.Fatal(err)
 	}
-	if len(policy.Spec.Egress) != 0 || len(policy.Spec.PolicyTypes) != 2 || len(policy.Spec.Ingress[0].Ports) != 3 {
+	if len(policy.Spec.Egress) != 0 || len(policy.Spec.PolicyTypes) != 2 || len(policy.Spec.Ingress[0].Ports) != 2 {
 		t.Fatal(policy.Spec)
 	}
 	h.p.Spec.Ports = []api.PodPort{{Port: 8888, Protocol: "tcp"}}
@@ -347,4 +351,17 @@ func TestMeteringLabelDrift(t *testing.T) {
 	if h.pod(t).Labels[labelCapacityClass] != "on-demand" {
 		t.Fatal("metering label drift not repaired")
 	}
+}
+
+func testPublicKey(t *testing.T) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(ssh.MarshalAuthorizedKey(key))
 }
