@@ -7,6 +7,14 @@ import time
 import urllib.error
 import urllib.request
 
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
 config = json.loads(os.environ['CONFIG'])
 barrier = threading.Barrier(config['concurrency']) if config.get('simultaneous') else None
 
@@ -20,7 +28,7 @@ def request(index):
                                           'Content-Type': 'application/json'})
     result = {'status': 0, 'tokens': 0, 'retryAfter': False, 'chunks': 0}
     try:
-        with urllib.request.urlopen(req, timeout=config.get('timeout', 135)) as response:
+        with opener.open(req, timeout=config.get('timeout', 135)) as response:
             result['status'] = response.status
             result['retryAfter'] = bool(response.headers.get('Retry-After'))
             if 'text/event-stream' in response.headers.get('Content-Type', ''):

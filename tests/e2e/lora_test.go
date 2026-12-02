@@ -109,11 +109,11 @@ func lora(t *testing.T, r *result) {
 		cleanup["action"] = "delete"
 		pythonJob(t, r, assetsScript, cleanup, "", 5*time.Minute)
 	})
-	secret := bucketSourceSecret(t, "tenant-aiprov", cfg)
+	secret := bucketSourceSecret(t, "tenant-aicust1", cfg)
 	models := []*crFixture{}
 	digests := []string{}
 	for i := 0; i < 2; i++ {
-		f := createCR(t, "tenant-aiprov", "models", "Model", map[string]any{"type": "lora-adapter", "format": "safetensors", "baseModel": map[string]any{"kind": "Model", "name": "e2e-qwen"}, "source": map[string]any{"s3": map[string]any{"url": fmt.Sprintf("s3://%s/%s/%d", cfg["bucket"], cfg["prefix"], i), "endpoint": cfg["endpoint"], "credentialsSecretName": secret}}})
+		f := createCR(t, "tenant-aicust1", "models", "Model", map[string]any{"type": "lora-adapter", "format": "safetensors", "baseModel": map[string]any{"kind": "ClusterModel", "name": "e2e-qwen"}, "source": map[string]any{"s3": map[string]any{"url": fmt.Sprintf("s3://%s/%s/%d", cfg["bucket"], cfg["prefix"], i), "endpoint": cfg["endpoint"], "credentialsSecretName": secret}}})
 		models = append(models, f)
 		digests = append(digests, approveModel(t, f, false))
 	}
@@ -121,7 +121,7 @@ func lora(t *testing.T, r *result) {
 		t.Fatal("adapter fixtures must have distinct artifact digests")
 	}
 	names := []string{models[0].name + "-adapter", models[1].name + "-adapter"}
-	api, name := inferenceFixture(t, "a10", func(spec map[string]any) {
+	api, name := inferenceFixtureForTenant(t, "tenant-aicust1", "a10", func(spec map[string]any) {
 		spec["loraAdapters"] = []any{map[string]any{"name": names[0], "model": map[string]any{"kind": "Model", "name": models[0].name}}, map[string]any{"name": names[1], "model": map[string]any{"kind": "Model", "name": models[1].name}}}
 	})
 	endpointState(t, api, name, "Idle", 5*time.Minute)
