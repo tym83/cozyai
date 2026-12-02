@@ -1,0 +1,36 @@
+# Expose only healthz, never metrics or the controller API.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-serverless-health
+  namespace: cozy-ai
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /healthz
+spec:
+  ingressClassName: tenant-root
+  tls:
+    - hosts: [ai.workshop.aenix.io]
+      secretName: ai-workshop-tls
+  rules:
+    - host: ai.workshop.aenix.io
+      http:
+        paths:
+          - path: /healthz/serverless
+            pathType: Exact
+            backend:
+              service:
+                name: cozyai-serverless
+                port: {name: health}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cozyai-serverless-health
+  namespace: cozy-ai
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: cozyai-serverless
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8081}]
