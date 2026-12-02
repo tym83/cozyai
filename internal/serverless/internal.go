@@ -34,7 +34,7 @@ func (s *Server) Internal() http.Handler {
 			if a.Busy {
 				busy = append(busy, a.ID)
 			}
-			if a.Stuck || a.RefreshRequested {
+			if a.Stuck || (a.RefreshRequested && !a.Busy) {
 				stop = append(stop, a.ID)
 			}
 		}
