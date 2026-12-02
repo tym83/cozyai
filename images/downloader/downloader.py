@@ -114,7 +114,39 @@ def acquire():
     Path('/dev/termination-log').write_text(json.dumps(result, separators=(',', ':')))
 
 
+def sync():
+    """Fetch an approved artifact and verify all bytes before the engine starts."""
+    digest = os.environ['MODEL_DIGEST']
+    if len(digest) != 71 or not digest.startswith('sha256:') or any(c not in '0123456789abcdef' for c in digest[7:]):
+        raise ValueError('invalid approved digest')
+    bucket = os.environ['MODEL_BUCKET']
+    prefix = 'models/sha256/' + digest[7:] + '/'
+    root = Path(os.environ.get('MODEL_ROOT', '/weights'))
+    root.mkdir(parents=True, exist_ok=True)
+    if any(root.iterdir()):
+        raise ValueError('weight directory must be empty')
+    client = s3_client((os.environ.get('MODEL_BUCKET_ENDPOINT') or None), destination=True)
+    response = client.get_object(Bucket=bucket, Key=prefix + 'manifest.json')
+    with response['Body'] as body:
+        manifest = body.read(16 * 1024 * 1024 + 1)
+    if len(manifest) > 16 * 1024 * 1024 or 'sha256:' + hashlib.sha256(manifest).hexdigest() != digest:
+        raise ValueError('manifest does not match approved digest')
+    entries = json.loads(manifest)['files']
+    for entry in entries:
+        client.download_file(bucket, prefix + 'weights/' + entry['path'], str(safe_path(root, entry['path'])))
+    metadata = Path('/work/manifest.json')
+    metadata.write_bytes(manifest)
+    verify = ['--root', str(root), '--manifest', str(metadata), '--digest', digest,
+              '--format', os.environ.get('MODEL_FORMAT', 'safetensors')]
+    if os.environ.get('APPROVED_CODE_DIGEST') == digest:
+        verify.append('--trust-remote-code')
+    artifact(*verify)
+
+
 if __name__ == '__main__':
-    if sys.argv[1:] != ['acquire']:
-        raise SystemExit('expected acquire')
-    acquire()
+    if sys.argv[1:] == ['acquire']:
+        acquire()
+    elif sys.argv[1:] == ['sync']:
+        sync()
+    else:
+        raise SystemExit('expected acquire or sync')

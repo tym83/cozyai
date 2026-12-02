@@ -23,3 +23,18 @@ class Paths(unittest.TestCase):
             (root / 'link').symlink_to(outside)
             with self.assertRaises(ValueError):
                 downloader.safe_path(root, 'link/weights')
+
+class Sync(unittest.TestCase):
+    def test_rejects_unanchored_manifest(self):
+        import io
+        import os
+        from unittest.mock import Mock, patch
+        client = Mock()
+        client.get_object.return_value = {'Body': io.BytesIO(b'{"files":[]}')}
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {'MODEL_DIGEST': 'sha256:' + 'a' * 64,
+                                         'MODEL_BUCKET': 'models', 'MODEL_ROOT': tmp}):
+                with patch.object(downloader, 's3_client', return_value=client):
+                    with self.assertRaisesRegex(ValueError, 'approved digest'):
+                        downloader.sync()
+        client.download_file.assert_not_called()
