@@ -34,6 +34,21 @@ webhooks:
         scope: "*"
 {{- end }}
 {{- end }}
+{{- if .Values.components.controller.enabled }}
+{{- $defaults := deepCopy .Values.bootstrap.defaults }}
+{{- $_ := set $defaults "meterURL" (default (printf "https://%s/internal/meter/v1/intervals" .Values.meter.ingress.host) $defaults.meterURL) }}
+{{- $_ := set $defaults "meterCredentialsSecret" (default .Values.meter.credentialsSecret $defaults.meterCredentialsSecret) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-bootstrap-defaults
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    ai.aenix.io/managed-by: gitops
+data:
+  defaults.json: {{ mustToJson $defaults | quote }}
+{{- end }}
 {{- range $tenant, $config := .Values.bootstrap.tenants }}
 ---
 apiVersion: v1
@@ -43,6 +58,8 @@ metadata:
   namespace: {{ $.Release.Namespace }}
   labels:
     ai.aenix.io/bootstrap: "true"
+  annotations:
+    ai.aenix.io/managed-by: gitops
 data:
-  config.json: {{ mustToJson (merge (dict "tenant" $tenant) $config) | quote }}
+  config.json: {{ mustToJson (merge (dict "apiVersion" "bootstrap.ai.aenix.io/v1alpha1" "tenant" $tenant) (deepCopy $config)) | quote }}
 {{- end }}

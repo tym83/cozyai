@@ -39,6 +39,7 @@ func Setup(mgr ctrl.Manager, opts core.Options) error {
 	opts = opts.WithDefaults()
 	r := &Reconciler{Client: mgr.GetClient(), Namespace: opts.ControllerNamespace, Resolver: opts.Resolver, Recorder: mgr.GetEventRecorderFor("bootstrap")}
 	return ctrl.NewControllerManagedBy(mgr).Named("workload-bootstrap").For(&corev1.ConfigMap{}).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.defaultsChanged)).
 		Watches(&api.GPUClass{}, handler.EnqueueRequestsFromMapFunc(r.enqueue)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.enqueue)).Complete(r)
 }
@@ -82,7 +83,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		controllerutil.RemoveFinalizer(&cm, Label)
 		return ctrl.Result{}, r.Patch(ctx, &cm, client.MergeFrom(before))
 	}
-	c, err := Parse(&cm)
+	var defaults corev1.ConfigMap
+	defaultsErr := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: DefaultsName}, &defaults)
+	var c Config
+	var err error
+	if defaultsErr != nil && !apierrors.IsNotFound(defaultsErr) {
+		err = defaultsErr
+	} else if defaultsErr == nil {
+		c, err = Parse(&cm, &defaults)
+	} else {
+		c, err = Parse(&cm)
+	}
 	if err == nil && !controllerutil.ContainsFinalizer(&cm, Label) {
 		before := cm.DeepCopy()
 		controllerutil.AddFinalizer(&cm, Label)
@@ -323,4 +334,11 @@ func (r *Reconciler) cleanup(ctx context.Context, tenant string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+func (r *Reconciler) defaultsChanged(ctx context.Context, obj client.Object) []reconcile.Request {
+	if obj.GetNamespace() != r.Namespace || obj.GetName() != DefaultsName {
+		return nil
+	}
+	return r.enqueue(ctx, obj)
 }

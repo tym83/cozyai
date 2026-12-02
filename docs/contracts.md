@@ -295,3 +295,113 @@ An optional controller TLS admission webhook guards ai.aenix.io UPDATE/DELETE
 using the stored object and an exact allowlist of trusted reconciler identities.
 `cmd/cozyai export` exports Kubernetes-backed ai.aenix.io objects; gateway-owned
 API-only key rows continue to use the gateway manifest endpoint.
+
+### Versioned workload enrollment: bootstrap.ai.aenix.io/v1alpha1
+
+This is the **same GPU budget source in GPU-cloud and enterprise**, not a second
+enterprise quota API. A provider or the AEP Organization operator writes a
+ConfigMap in the platform namespace (`cozy-ai` by default), with:
+
+| ConfigMap field | Contract |
+|---|---|
+| `metadata.name` | Tenant management namespace; for AEP, `tenant-<org>-<tier>` |
+| `metadata.labels[ai.aenix.io/bootstrap]` | String `"true"` |
+| `metadata.annotations[ai.aenix.io/managed-by]` | `gitops` when written by GitOps or AEP; platform Helm sets it |
+| `data[config.json]` | One JSON object conforming to [bootstrap-enrollment.schema.json](bootstrap-enrollment.schema.json) |
+
+The JSON schema validates the **parsed contents** of `config.json`, not its JSON
+string encoding or the surrounding Kubernetes ConfigMap. Both AEP and the
+bootstrap controller use this published schema; the controller embeds the same
+file. Unknown versions, fields and services are rejected. A schema version change
+requires an explicit migration; v1alpha1 does not silently interpret future
+versions. Pre-versioned experimental enrollments must add the `apiVersion` below.
+
+| Payload field | Required/default | Validation / meaning |
+|---|---|---|
+| `apiVersion` | Required: `bootstrap.ai.aenix.io/v1alpha1` | Contract discriminator; independent of the outer ConfigMap's `v1` |
+| `budgets` | Required array, up to 16 entries | `[]` explicitly allocates no GPU; absent/null is rejected |
+| `budgets[].class` | Required | Unique GPUClass DNS label, at most 63 characters |
+| `budgets[].nominal` | Required integer | Nonnegative signed-int64 allocation in the ClusterQueue |
+| `budgets[].hard` | Required integer | `nominal <= hard`; ResourceQuota ceiling; borrowing limit is `hard - nominal` |
+| `budgets[].nodeLabels` | Optional map | Valid Kubernetes node-selector labels for the flavor |
+| `tenant` | Defaults to ConfigMap name | If supplied, must equal that name; no cross-tenant delegation |
+| `cohort` | Optional DNS subdomain | Required when any `hard > nominal`; cohorts only share within one workload cluster |
+| `meterURL` | Inherits platform defaults | Public `https://<host>/internal/meter/v1/intervals`, no userinfo/query/fragment |
+| `meterCredentialsSecret` | Inherits platform defaults | Provider Secret name in the platform namespace; key `hmacKey` |
+| `charts` | Inherits platform defaults | Optional overrides keyed only by `kueue`, `agent-sandbox`, `meter-agent`, `spegel` |
+| `charts.<service>.url` | Inherits | HTTPS Git URL, including an air-gap mirror |
+| `charts.<service>.revision` | Inherits | Exactly 40 lowercase hexadecimal digits: **commit**, not an annotated-tag object |
+| `charts.<service>.path` | Inherits | Nonempty relative chart directory, no `..` |
+| `charts.<service>.version` | Inherits | Nonempty chart version, distinct from image/release version |
+| `charts.<service>.values` | Optional object | Recursive Helm values overrides; reserved isolation/auth settings are forced by the renderer |
+
+The platform Helm chart publishes `cozyai-bootstrap-defaults` with
+`data.defaults.json` from `bootstrap.defaults`. It contains the same `apiVersion`
+and only `charts`, `meterURL`, `meterCredentialsSecret`; it cannot supply budgets,
+tenant identity or cohort. Defaults are provider-owned and marked `managed-by:
+gitops`. The default meter URL derives from `meter.ingress.host`; the credentials
+Secret defaults to `meter.credentialsSecret`. The controller reads these defaults
+for **all** enrollments, including objects written directly by AEP outside Helm.
+Changing defaults requeues enrolled tenants; regular reconciliation also retries.
+Explicit enrollment values recursively override defaults; maps merge, arrays
+replace, explicit null/empty values are validated rather than treated as omitted.
+Overrides never mutate another tenant's settings. If defaults are missing, only
+an otherwise complete enrollment can reconcile; there is no unpinned fallback.
+
+Default chart sources are pinned in platform values: Kueue v0.21.0, agent-sandbox
+v1.0.12 / chart 0.1.5, the published meter-agent chart 0.1.0 from this repository,
+and Spegel v0.8.2. The agent-sandbox chart includes **core**
+`agents.x-k8s.io/Sandbox` and **extensions**
+`extensions.agents.x-k8s.io/{SandboxTemplate,SandboxWarmPool,SandboxClaim}` CRDs;
+`controller.extensions=true` enables their controllers/RBAC. Global defaults and
+per-enrollment overrides support mirror URLs, commits, chart paths and images;
+bootstrap always preserves extensions, leader election, namespace isolation and
+meter identity settings. Providers need only budgets under
+`bootstrap.tenants.<tenant>`, since Helm supplies the version and tenant identity.
+
+**AEP mapping (ENTERPRISE.md §2).** For each `Organization.spec.ai.tiers.<tier>`,
+AEP writes one enrollment named `tenant-<org>-<tier>` in `cozy-ai`, with
+`apiVersion` and one budget per `gpu` map entry (`class` = key, `nominal` = `hard`
+= count). It uses the GitOps marker and updates the same object on budget changes.
+AEP first verifies that the sum fits that tier's share of `Organization.quotas.gpu`
+and reports tier, class, requested and available counts on failure. It must not
+write a competing remote ClusterQueue or ResourceQuota. Bootstrap resolves
+`kubernetes-apps-admin-kubeconfig` in that tier namespace and projects the same
+budgets as in GPU-cloud. AEP's `AIReady` waits for `ai.aenix.io/bootstrap-state:
+Ready` before enabling workloads. Token budgets remain a separate `UsagePolicy`.
+See [aep-tier.yaml](../examples/bootstrap/aep-tier.yaml) for the minimal object.
+
+**Semantic checks beyond JSON Schema.** AEP must additionally check unique class
+names, `hard >= nominal`, borrowing/cohort consistency, identity equality with the
+ConfigMap name, Kubernetes label validity and its Organization aggregate quota.
+The bootstrap controller repeats the applicable checks before remote writes,
+then checks that GPUClasses exist and that independently budgeted classes do not
+alias one extended resource. Cross-field numerical comparisons and catalog
+lookups are not expressible in the portable JSON schema used here.
+
+Validation failures are typed `bootstrap.ValidationError` with stable `Code`,
+`Field`, `Message`. They appear as `Pending: <code>: <field>: <message>` in the
+controller-owned state annotation and in `BootstrapPending` Events:
+
+| Code | Meaning |
+|---|---|
+| `invalid_json` | Malformed/multiple JSON values or invalid typed decoding |
+| `unsupported_version` | Missing or unsupported enrollment `apiVersion` |
+| `invalid_config` | Published JSON-schema violation (unknown fields, types, bounds, source syntax) |
+| `invalid_defaults` | Malformed/unsupported platform defaults or forbidden default identity/budget fields |
+| `invalid_tenant` | Tenant/name mismatch or invalid/reserved name |
+| `invalid_budget` | Missing/non-array budgets, invalid class/labels or `hard < nominal` |
+| `duplicate_class` | A class occurs more than once |
+| `missing_cohort` | Borrowing requested without a cohort |
+| `invalid_cohort` | Invalid cohort DNS name |
+| `invalid_meter_url` / `invalid_meter_secret` | Missing/invalid effective meter connection settings |
+| `invalid_source` | Missing/incomplete effective pinned chart source |
+| `invalid_kueue_config` | Invalid Kueue manager YAML string |
+
+Validation does not rewrite an invalid provider object or partially apply it.
+Missing Secrets, unresolved workload clusters, unavailable GPUClasses and Flux
+readiness errors remain reconciliation failures with explanatory state/Events.
+The controller owns only bootstrap state/finalizer on enrollment; GitOps/AEP owns
+its data. Public write paths must respect its GitOps marker. The generic admission
+webhook's ai.aenix.io resource rules do not cover core ConfigMaps, so provider
+namespace RBAC also protects enrollment/defaults from tenant writes.

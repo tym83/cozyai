@@ -26,7 +26,7 @@ import (
 )
 
 func config() Config {
-	c := Config{Tenant: "tenant-one", MeterURL: "https://ai.example.com/internal/meter/v1/intervals", MeterCredentialsSecret: "meter", Budgets: []Budget{{Class: "h100", Nominal: 2, Hard: 2}}, Charts: map[string]Chart{}}
+	c := Config{APIVersion: ConfigAPIVersion, Tenant: "tenant-one", MeterURL: "https://ai.example.com/internal/meter/v1/intervals", MeterCredentialsSecret: "meter", Budgets: []Budget{{Class: "h100", Nominal: 2, Hard: 2}}, Charts: map[string]Chart{}}
 	for _, n := range []string{"kueue", "agent-sandbox", "meter-agent", "spegel"} {
 		c.Charts[n] = Chart{URL: "https://example.com/" + n, Revision: strings.Repeat("a", 40), Path: "charts/" + n, Version: "0.1.0"}
 	}
@@ -149,6 +149,11 @@ func TestQuotaBudgetChange(t *testing.T) {
 }
 func fmtInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
 func TestReconcileAndCredentials(t *testing.T) {
+	for _, kind := range []workload.Kind{workload.KindComputePlane, workload.KindAppCluster} {
+		t.Run(string(kind), func(t *testing.T) { testReconcileAndCredentials(t, kind) })
+	}
+}
+func testReconcileAndCredentials(t *testing.T, kind workload.Kind) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
@@ -160,11 +165,17 @@ func TestReconcileAndCredentials(t *testing.T) {
 	cfg := config()
 	key := []byte(strings.Repeat("k", 32))
 	clz := catalog()["h100"]
-	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm(cfg), &clz, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "meter", Namespace: "cozy-ai"}, Data: map[string][]byte{"hmacKey": key}}).Build()
+	enrolled := cm(cfg)
+	enrolled.Annotations = map[string]string{api.AnnotationManagedBy: api.ManagedByGitOps}
+	enrolled.Data["config.json"] = `{"apiVersion":"bootstrap.ai.aenix.io/v1alpha1","budgets":[{"class":"h100","nominal":2,"hard":2}]}`
+	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(enrolled, platformDefaults(t), &clz, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "meter", Namespace: "cozy-ai"}, Data: map[string][]byte{"hmacKey": key}}).Build()
 	remote := fake.NewClientBuilder().WithScheme(scheme).Build()
 	resolver := workload.NewFake()
-	cl := resolver.Add(cfg.Tenant, workload.KindComputePlane, remote)
+	cl := resolver.Add(cfg.Tenant, kind, remote)
 	cl.Name = cfg.Tenant + "/" + workload.ComputePlaneSecretName
+	if kind == workload.KindAppCluster {
+		cl.Name = cfg.Tenant + "/" + workload.AppClusterSecretName
+	}
 	applied := []string{}
 	apply := func(ctx context.Context, c client.Client, o client.Object) error {
 		applied = append(applied, o.GetName())
@@ -191,6 +202,9 @@ func TestReconcileAndCredentials(t *testing.T) {
 	}
 	r := &Reconciler{Client: management, Resolver: resolver, Namespace: "cozy-ai", Apply: apply}
 	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cm(cfg))}
+	if queued := r.defaultsChanged(ctx, platformDefaults(t)); len(queued) != 1 || queued[0] != req {
+		t.Fatal("defaults update did not enqueue enrolled tenant", queued)
+	}
 	for i := 0; i < 2; i++ {
 		if _, err := r.Reconcile(ctx, req); err != nil {
 			t.Fatal(err)
@@ -228,7 +242,7 @@ func TestReconcileAndCredentials(t *testing.T) {
 	}
 
 	// Removing a budget keeps a zero hard limit and prunes its queues/flavors.
-	cfg.Budgets = nil
+	cfg.Budgets = []Budget{}
 	current := &corev1.ConfigMap{}
 	if err := management.Get(ctx, req.NamespacedName, current); err != nil {
 		t.Fatal(err)

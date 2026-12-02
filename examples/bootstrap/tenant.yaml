@@ -1,4 +1,4 @@
-# Provider-owned enrollment; adjust GPU class, node labels and meter image for your installation.
+# Provider/AEP enrollment. All service sources inherit platform defaults.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,72 +6,11 @@ metadata:
   namespace: cozy-ai
   labels:
     ai.aenix.io/bootstrap: "true"
+  annotations:
+    ai.aenix.io/managed-by: gitops
 data:
   config.json: |
     {
-      "tenant": "tenant-aicust1",
-      "meterURL": "https://ai.workshop.aenix.io/internal/meter/v1/intervals",
-      "meterCredentialsSecret": "cozyai-meter",
-      "budgets": [
-        {
-          "class": "h100",
-          "nominal": 1,
-          "hard": 1,
-          "nodeLabels": {
-            "nvidia.com/gpu.product": "NVIDIA-H100-80GB-HBM3"
-          }
-        }
-      ],
-      "charts": {
-        "kueue": {
-          "url": "https://github.com/kubernetes-sigs/kueue",
-          "revision": "4a96ab96c2a68a43d735d70bf75d2d7f38f47b17",
-          "path": "charts/kueue",
-          "version": "0.21.0",
-          "values": {
-            "controllerManager": {
-              "manager": {
-                "image": {
-                  "repository": "registry.k8s.io/kueue/kueue",
-                  "tag": "v0.21.0",
-                  "pullPolicy": "IfNotPresent"
-                }
-              }
-            }
-          }
-        },
-        "agent-sandbox": {
-          "url": "https://github.com/kubernetes-sigs/agent-sandbox",
-          "revision": "4863a629bd6ea0c53a70c1712c46058f4b46f81b",
-          "path": "helm",
-          "version": "0.1.5",
-          "values": {
-            "image": {
-              "tag": "v1.0.12"
-            }
-          }
-        },
-        "meter-agent": {
-          "url": "https://github.com/tym83/cozyai",
-          "revision": "fed66d0eaf3f6b2c19ec54b2e2d963655c3d641d",
-          "path": "charts/cozyai-meter-agent",
-          "version": "0.1.0",
-          "values": {
-            "image": {
-              "tag": "sha-fed66d0eaf3f6b2c19ec54b2e2d963655c3d641d"
-            }
-          }
-        },
-        "spegel": {
-          "url": "https://github.com/spegel-org/spegel",
-          "revision": "2b9c450c78bbb51a89a4249572a3fa25de53adae",
-          "path": "charts/spegel",
-          "version": "0.0.1",
-          "values": {
-            "image": {
-              "tag": "v0.8.2"
-            }
-          }
-        }
-      }
+      "apiVersion": "bootstrap.ai.aenix.io/v1alpha1",
+      "budgets": [{"class": "h100", "nominal": 1, "hard": 1}]
     }

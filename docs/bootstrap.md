@@ -7,11 +7,37 @@ labelled `ai.aenix.io/bootstrap=true`. Its `data.config.json` holds the configur
 `bootstrap.tenants` in the platform chart renders these objects. Tenant users must
 not have write access to this namespace. No configuration is stored in Postgres.
 
-See [the complete example](../examples/bootstrap/tenant.yaml). Apply it before
-creating tenant workloads. `ai.aenix.io/bootstrap-state=Ready` on the ConfigMap
-means all four remote releases have current Ready conditions and quotas have
-been applied. Warning Events explain pending bootstrap. Workload provisioning
-must wait for this state during initial tenant enrollment.
+See [the minimal example](../examples/bootstrap/tenant.yaml) and the
+[versioned contract and validation errors](contracts.md#versioned-workload-enrollment-bootstrapaienixiov1alpha1).
+The parsed JSON payload must conform to
+[bootstrap-enrollment.schema.json](bootstrap-enrollment.schema.json).
+The platform chart carries all four pinned chart sources in `bootstrap.defaults`
+and publishes them in `cozyai-bootstrap-defaults`. Enrollments written by Helm,
+GitOps or AEP inherit them at reconciliation time. A Helm values entry only needs:
+
+```yaml
+bootstrap:
+  tenants:
+    tenant-aicust1:
+      budgets: [{class: h100, nominal: 1, hard: 1}]
+```
+
+Direct ConfigMaps (including AEP's per-tier objects) need `apiVersion:
+bootstrap.ai.aenix.io/v1alpha1` and `budgets` in `config.json`; tenant identity comes
+from the ConfigMap name. Both examples carry `ai.aenix.io/managed-by: gitops`.
+Global mirror changes belong in `bootstrap.defaults.charts`; an enrollment can
+also override individual chart fields/values without copying other defaults.
+The meter URL and Secret default to the platform meter ingress host and credentials
+Secret. Configure these platform settings for the installation's public domain.
+
+Apply enrollment before creating tenant workloads.
+`ai.aenix.io/bootstrap-state=Ready` on the ConfigMap means all four remote releases
+have current Ready conditions and quotas have been applied. Warning Events explain
+pending bootstrap. Workload provisioning and AEP's `AIReady` step must wait for this
+state during initial enrollment. AEP maps `Organization.spec.ai.tiers.<tier>.gpu`
+to the same budgets, with nominal and hard equal to each class count; see
+[the tier example](../examples/bootstrap/aep-tier.yaml). There is no separate
+enterprise budget writer for the derived queue/quota objects.
 
 ## Installation and credentials
 
@@ -25,11 +51,11 @@ helm-controller, including their CRDs, are prerequisites on management.
 The kubeconfig remains inaccessible to tenant customers through platform APIs.
 
 All chart inputs require a full Git commit, chart directory and chart version.
-The example pins Kueue v0.21.0, agent-sandbox v1.0.12, Spegel v0.8.2 and
+The platform defaults pin Kueue v0.21.0, agent-sandbox v1.0.12, Spegel v0.8.2 and
 `charts/cozyai-meter-agent` 0.1.0 from the meter implementation (PR #4).
 The upstream Git chart version can differ from the release version (Spegel's
 source chart is 0.0.1); explicit image tags avoid its development default.
-Change the URLs/revisions and chart image values for disconnected mirrors.
+Override `bootstrap.defaults.charts` URLs/revisions and image values for disconnected mirrors.
 
 Kueue uses API `kueue.x-k8s.io/v1beta2`. Its manager configuration is a YAML
 string under `managerConfig.controllerManagerConfigYaml`, following the
