@@ -59,6 +59,9 @@ func endpointState(t *testing.T, api dynamic.ResourceInterface, name, state stri
 			return false
 		}
 		value, _, _ := unstructured.NestedString(obj.Object, "status", "state")
+		if value == state && obj.GetNamespace() != "tenant-aiprov" {
+			workloadTLS(t, obj.GetNamespace(), "ai.aenix.io/endpoint="+name)
+		}
 		return value == state
 	})
 }
