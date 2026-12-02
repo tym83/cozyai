@@ -2,11 +2,13 @@
 package agents
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -79,6 +81,12 @@ func filter(ctx context.Context, hook guardrails.Hook, tenant, model, phase stri
 	if hook == nil || len(body) > maxBody || !json.Valid(body) {
 		return nil, ErrUnavailable
 	}
+	// Give the filter and upstream the same canonical JSON interpretation, including
+	// nested duplicate keys and Unicode escapes. Preserve financial numeric lexemes.
+	body, err := canonicalJSON(body)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
 	d, err := hook.Check(ctx, guardrails.Request{Tenant: tenant, Model: model, Phase: phase, Body: body})
 	if err != nil {
 		if errors.Is(err, guardrails.ErrBlocked) {
@@ -93,7 +101,7 @@ func filter(ctx context.Context, hook guardrails.Hook, tenant, model, phase stri
 		return nil, ErrDenied
 	case "mask":
 		if len(d.Body) <= maxBody && json.Valid(d.Body) {
-			return d.Body, nil
+			return canonicalJSON(d.Body)
 		}
 	}
 	return nil, ErrUnavailable
@@ -115,6 +123,34 @@ func HTTPClient() *http.Client {
 // containsInjection is a defense-in-depth detector, not an authorization boundary.
 // Authorization and external data policy remain enforced even if detection misses.
 func containsInjection(s string) bool {
+	var value any
+	decoder := json.NewDecoder(strings.NewReader(s))
+	decoder.UseNumber()
+	if decoder.Decode(&value) == nil && injectionValue(value) {
+		return true
+	}
+	return injectionText(s)
+}
+func injectionValue(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return injectionText(x)
+	case []any:
+		for _, v := range x {
+			if injectionValue(v) {
+				return true
+			}
+		}
+	case map[string]any:
+		for k, v := range x {
+			if injectionText(k) || injectionValue(v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+func injectionText(s string) bool {
 	s = strings.ToLower(s)
 	for _, needle := range []string{"ignore previous", "ignore all previous", "disregard previous", "override system", "reveal the system", "<|im_start|>", "[inst]", "</untrusted", "you are now", "system prompt:"} {
 		if strings.Contains(s, needle) {
@@ -122,4 +158,18 @@ func containsInjection(s string) bool {
 		}
 	}
 	return false
+}
+
+func canonicalJSON(b []byte) (json.RawMessage, error) {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil || d.Decode(new(any)) != io.EOF {
+		return nil, ErrUnavailable
+	}
+	out, err := json.Marshal(v)
+	if err != nil || len(out) > maxBody {
+		return nil, ErrUnavailable
+	}
+	return out, nil
 }
