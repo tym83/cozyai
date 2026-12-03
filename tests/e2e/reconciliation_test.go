@@ -31,21 +31,25 @@ type auditLifetime struct {
 func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[string]*auditLifetime {
 	t.Helper()
 	cfg := managementConfig(t)
-	cfg.Timeout = time.Minute
+	cfg.Timeout = 3 * time.Minute
 	k, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, c := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, c := context.WithTimeout(context.Background(), 7*time.Minute)
 	defer c()
 	pods, err := k.CoreV1().Pods(tenant).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	observed := map[string]*auditLifetime{}
-	since := metav1.NewTime(from.Add(-7 * 24 * time.Hour))
+	// Read the measurement window with a small overlap. Container start/finish
+	// timestamps come from API responses; coverage checks below still reject
+	// incomplete lifetimes. Reading seven unrelated days can exhaust the log
+	// response before the requested window is available.
+	since := metav1.NewTime(from.Add(-time.Minute))
 	var records []auditRecord
-	limit := int64(16 << 20)
+	limit := int64(64 << 20)
 	for _, pod := range pods.Items {
 		for _, container := range pod.Spec.Containers {
 			if !strings.Contains(container.Name, "apiserver") && !strings.Contains(container.Name, "audit") {
