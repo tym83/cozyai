@@ -14,9 +14,13 @@ chart default cannot silently override the selected revision. It applies the
 HelmRelease, waits for the certificate and exact Deployment revisions, and runs
 strict public HTTPS and root-ingress-to-Pod health checks. A response must identify
 the expected component; generic 200 or an unrelated backend cannot pass.
+All manifests and helper scripts are read from a temporary archive of the selected
+commit. An immutable `stand-<SHA>` tag keeps Flux source available after rebases.
+The release is suspended while source and image values change; any previous Helm
+action must finish before the update starts.
 
 The stand enables gateway (three replicas), meter, serverless and the merged
-model controller. Sandbox API is enabled when its implementation merges. Serving
+model controller, shared SSH/browser access and Sandbox API. Serving
 images, downloader and backend proxy are pinned by digest. Controller settings
 name the Cozystack model bucket and its explicit S3 egress destination. Provider
 models are safe ClusterModels; customer code runs only in customer ComputePlanes.
@@ -72,3 +76,10 @@ D2/D3; only extracted lifetimes and audit IDs enter acceptance artifacts.
 Existing conflicting audit settings stop deployment instead of being overwritten.
 Log retention and full closed-day coverage must be verified before D3 can pass;
 enabling audit does not manufacture historical evidence.
+
+## Pod access
+
+The stand publishes SSH on `157.180.61.253:32402` through the shared NodePort
+service and browser access on `pods.workshop.aenix.io` with a per-name certificate.
+SSH tests verify the persisted host key. Raw TCP forwarding is disabled on this
+stand; it requires separately provisioned TCP-domain TLS and is not claimed tested.

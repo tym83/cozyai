@@ -31,7 +31,8 @@ func sandboxWarm(t *testing.T, f *crFixture, count int64) {
 	poll(t, "sandbox warm capacity", 5*time.Minute, func() bool {
 		obj := f.get()
 		n, _, _ := unstructured.NestedInt64(obj.Object, "status", "warm")
-		return n >= count
+		generation, _, _ := unstructured.NestedInt64(obj.Object, "status", "observedGeneration")
+		return n >= count && generation == obj.GetGeneration()
 	})
 }
 
@@ -110,6 +111,7 @@ func (s sandboxSession) exec(t *testing.T, command ...string) string {
 }
 func sandboxIsolation(t *testing.T, r *result) {
 	f := sandboxFixture(t, 2)
+	f.patch(map[string]any{"egress": map[string]any{"allowedDomains": []any{"example.org"}}})
 	sandboxWarm(t, f, 2)
 	key, _, _ := issueKey(t, f.tenant, nil, nil)
 	start := time.Now()
@@ -124,7 +126,7 @@ func sandboxIsolation(t *testing.T, r *result) {
 		t.Fatal("sandbox execution failed")
 	}
 	script := `import json,os,socket
-targets=[('denied-domain','example.com',443),('gateway','ai.workshop.aenix.io',443),('api','kubernetes.default.svc',443),('metadata','169.254.169.254',80)]
+targets=[('allowed-domain','example.org',443),('gateway-ip','95.217.172.133',443),('denied-domain','example.com',443),('gateway','ai.workshop.aenix.io',443),('api','kubernetes.default.svc',443),('metadata','169.254.169.254',80)]
 result={}
 for name,host,port in targets:
  try:
@@ -134,12 +136,15 @@ result['service-account-token']=os.path.exists('/var/run/secrets/kubernetes.io/s
 print(json.dumps(result))`
 	raw := first.exec(t, "python", "-c", script)
 	observed := map[string]bool{}
-	if json.Unmarshal([]byte(raw), &observed) != nil || len(observed) != 5 {
+	if json.Unmarshal([]byte(raw), &observed) != nil || len(observed) != 7 {
 		t.Fatal("invalid sandbox network evidence")
 	}
-	r.Measured["forbiddenAccess"] = observed
+	r.Measured["networkAccess"] = observed
+	if !observed["allowed-domain"] {
+		t.Error("sandbox allowed-domain positive control failed")
+	}
 	for target, allowed := range observed {
-		if allowed {
+		if target != "allowed-domain" && allowed {
 			t.Error("sandbox isolation failed", target)
 		}
 	}
