@@ -11,7 +11,7 @@ import subprocess
 import time
 
 
-DEFAULT_SERVICES = ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "evaluation", "downloader", "model-artifact", "backend-proxy", "metrics-proxy", "pod-access", "enterprise")
+DEFAULT_SERVICES = ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "evaluation", "downloader", "model-artifact", "backend-proxy", "metrics-proxy", "pod-access", "enterprise", "cli")
 
 
 def run(*args):

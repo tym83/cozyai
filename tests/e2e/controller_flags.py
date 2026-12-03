@@ -8,7 +8,8 @@ import subprocess
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary")
 args = parser.parse_args()
-rendered = subprocess.check_output(["helm", "template", "mrm", "charts/cozyai-platform"], text=True)
+# Render-only placeholder CA: --help never opens certificates or starts a server.
+rendered = subprocess.check_output(["helm", "template", "mrm", "charts/cozyai-platform", "--set", "controller.gitopsWebhook.enabled=true", "--set-string", "controller.gitopsWebhook.caBundle=dGVzdA=="], text=True)
 documents = [doc for doc in rendered.split("\n---")
              if "kind: Deployment\n" in doc and "name: cozyai-controller\n" in doc]
 assert len(documents) == 1, "controller Deployment must occur exactly once"

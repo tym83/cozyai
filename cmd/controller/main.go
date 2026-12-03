@@ -208,7 +208,7 @@ func run() error {
 				users[s] = true
 			}
 		}
-		mgr.GetWebhookServer().Register("/validate-gitops", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}})
+		mgr.GetWebhookServer().Register("/validate-gitops", telemetry.HTTP("gitops.admission", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}}))
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err

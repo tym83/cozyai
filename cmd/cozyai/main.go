@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tym83/cozyai/internal/gitops"
+	"github.com/tym83/cozyai/internal/telemetry"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
@@ -20,7 +21,10 @@ import (
 )
 
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Stdout); err != nil {
+	shutdown := telemetry.Start("cli")
+	err := run(context.Background(), os.Args[1:], os.Stdout)
+	shutdown()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

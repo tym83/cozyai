@@ -121,3 +121,8 @@ content. Its durable session audit remains the separate existing JSON stream.
 The acceptance driver's default service inventory includes all entrypoints and
 workload helper processes; `--services` explicitly selects the deployed inventory
 for installations with disabled optional components and is retained in evidence.
+
+Bootstrap integration preserves its controller setup and GitOps admission server.
+The GitOps webhook uses metadata-only HTTP telemetry; the `cozyai export` CLI
+emits the standard lifecycle signals as `cozyai-cli` and flushes before exit.
+Exported manifests and admission request bodies are not telemetry attributes.
