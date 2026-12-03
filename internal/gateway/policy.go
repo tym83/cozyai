@@ -24,16 +24,19 @@ type Policy struct {
 	DefaultRPM, DefaultTPM, DefaultConcurrency int64
 }
 type Price struct {
-	book          *rating.Book
-	series, model string
-	at            time.Time
+	book                    *rating.Book
+	series, model, provider string
+	at                      time.Time
 }
 
 func (p Price) Cost(input, output, cached int64) (int64, error) {
+	return p.CostParts(input, output, cached, 0)
+}
+func (p Price) CostParts(input, output, cached, written int64) (int64, error) {
 	if p.book == nil {
 		return 0, nil
 	}
-	cost, err := p.book.TokenCost(p.series, usage.TokenUsage{Attribution: usage.Attribution{Model: p.model}, StartedAt: p.at, InputTokens: input, OutputTokens: output, CachedInputTokens: cached})
+	cost, err := p.book.TokenCost(p.series, usage.TokenUsage{Attribution: usage.Attribution{Model: p.model, Provider: p.provider}, StartedAt: p.at, InputTokens: input, OutputTokens: output, CachedInputTokens: cached, CacheWriteInputTokens: written})
 	if err != nil {
 		return 0, err
 	}
@@ -47,8 +50,9 @@ func validBudget(b *ai.Budget) bool {
 	n, e := limits.Money(string(b.Amount))
 	return e == nil && n > 0 && (b.Period == "" || b.Period == "day" || b.Period == "month" || b.Period == "total")
 }
-func period(s string) time.Time {
-	n := time.Now().UTC()
+func period(s string) time.Time { return periodAt(s, time.Now()) }
+func periodAt(s string, n time.Time) time.Time {
+	n = n.UTC()
 	switch s {
 	case "day":
 		return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
@@ -59,7 +63,11 @@ func period(s string) time.Time {
 	}
 }
 func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limits.Limit, Price, error) {
-	l := limits.Limit{Entity: "k:" + k.ID, RPM: p.DefaultRPM, TPM: p.DefaultTPM, Concurrency: p.DefaultConcurrency, Period: period(k.BudgetPeriod).Format(time.RFC3339)}
+	return p.forModel(ctx, k, model, "")
+}
+func (p *Policy) forModel(ctx context.Context, k store.APIKey, model, provider string) ([]limits.Limit, Price, error) {
+	now := time.Now().UTC()
+	l := limits.Limit{Entity: "k:" + k.ID, RPM: p.DefaultRPM, TPM: p.DefaultTPM, Concurrency: p.DefaultConcurrency, Period: periodAt(k.BudgetPeriod, now).Format(time.RFC3339)}
 	if k.RPMLimit != nil {
 		l.RPM = int64(*k.RPMLimit)
 	}
@@ -69,7 +77,7 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 	if k.MaxConcurrency != nil {
 		l.Concurrency = int64(*k.MaxConcurrency)
 	}
-	price := Price{at: time.Now()}
+	price := Price{at: now}
 	var u ai.UsagePolicy
 	err := p.Client.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &u)
 	if err != nil && !apierrors.IsNotFound(err) {
@@ -85,11 +93,26 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 	if err != nil {
 		return nil, price, err
 	}
-	now := price.at
 	card, cardErr := book.At(series, now)
 	prices := card.Spec.Tokens
+	if provider != "" {
+		if err != nil || cardErr != nil || u.Spec.Currency == "" || u.Spec.Currency != card.Spec.Currency {
+			return nil, price, apierr.New(503, apierr.CodeUnavailable, "external currency or rate policy unavailable")
+		}
+		switch provider {
+		case "azure":
+			prices = card.Spec.ExternalTokens.Azure
+		case "bedrock":
+			prices = card.Spec.ExternalTokens.Bedrock
+		default:
+			return nil, price, apierr.New(503, apierr.CodeUnavailable, "unknown provider")
+		}
+		if _, ok := prices[model]; !ok {
+			return nil, price, apierr.New(503, apierr.CodeUnavailable, "external model is unpriced")
+		}
+	}
 	if _, ok := prices[model]; ok && cardErr == nil {
-		price = Price{book: book, series: series, model: model, at: now}
+		price = Price{book: book, series: series, model: model, provider: provider, at: now}
 	}
 
 	if k.Budget != nil {
@@ -107,17 +130,23 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 		if p.History == nil {
 			return nil, price, apierr.New(503, apierr.CodeUnavailable, "budget history unavailable")
 		}
-		events, err := p.History.ListByKey(ctx, k.ID, period(k.BudgetPeriod))
+		events, err := p.History.ListByKey(ctx, k.ID, periodAt(k.BudgetPeriod, now))
 		if err != nil {
 			return nil, price, err
 		}
 		for _, event := range events {
-			if event.StatusCode >= 400 {
+			if event.StatusCode >= 400 && !event.Uncertain {
 				continue
 			}
 			cost, err := book.TokenCost(series, event)
 			if err != nil {
 				return nil, price, err
+			}
+			if event.Uncertain && event.RatedCost != nil {
+				cost.Amount, err = rating.ParseDecimal(event.RatedCost.Amount)
+				if err != nil {
+					return nil, price, err
+				}
 			}
 			units := rating.Nano(cost.Amount)
 			if !units.IsInt64() {
@@ -132,7 +161,7 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 		}
 
 	}
-	out := []limits.Limit{l, {Entity: "t:" + k.Tenant, RPM: p.TenantRPM, TPM: p.TenantTPM, Period: period("month").Format(time.RFC3339)}}
+	out := []limits.Limit{l, {Entity: "t:" + k.Tenant, RPM: p.TenantRPM, TPM: p.TenantTPM, Period: periodAt("month", now).Format(time.RFC3339)}}
 	if u.Status.State == ai.UsageBlocked || u.Status.State == ai.UsageSuspended {
 		return nil, price, apierr.New(402, apierr.CodeInsufficientBalance, "usage policy blocks new requests")
 	}
@@ -156,7 +185,12 @@ func (p *Policy) For(ctx context.Context, k store.APIKey, model string) ([]limit
 		}
 		out[1].Budget = n
 		out[1].Spent = spent
-		out[1].Period = period(string(u.Spec.Budget.Period)).Format(time.RFC3339)
+		out[1].Period = periodAt(string(u.Spec.Budget.Period), now).Format(time.RFC3339)
+	}
+	if provider != "" {
+		for i := range out {
+			out[i].RequireShared = true
+		}
 	}
 	return out, price, nil
 }

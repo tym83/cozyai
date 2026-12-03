@@ -87,6 +87,77 @@ spec:
                   enforced by the controller, not the schema.
                 format: date-time
                 type: string
+              externalTokens:
+                description: ExternalTokens are negotiated external model prices in
+                  this card's currency.
+                properties:
+                  azure:
+                    additionalProperties:
+                      description: TokenPrice is the price of a model's tokens per
+                        million.
+                      properties:
+                        cacheWriteInputPerMillion:
+                          description: CacheWriteInputPerMillion prices cache creation;
+                            unset uses input price.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                        cachedInputPerMillion:
+                          description: |-
+                            CachedInputPerMillion applies to prefix-cache hits; unset means the
+                            input price.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                        inputPerMillion:
+                          description: |-
+                            Price is a non-negative decimal unit price with up to 12 fractional
+                            digits, for example "0.000694444444" per GPU-second.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                        outputPerMillion:
+                          description: |-
+                            Price is a non-negative decimal unit price with up to 12 fractional
+                            digits, for example "0.000694444444" per GPU-second.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                      required:
+                      - inputPerMillion
+                      - outputPerMillion
+                      type: object
+                    type: object
+                  bedrock:
+                    additionalProperties:
+                      description: TokenPrice is the price of a model's tokens per
+                        million.
+                      properties:
+                        cacheWriteInputPerMillion:
+                          description: CacheWriteInputPerMillion prices cache creation;
+                            unset uses input price.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                        cachedInputPerMillion:
+                          description: |-
+                            CachedInputPerMillion applies to prefix-cache hits; unset means the
+                            input price.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                        inputPerMillion:
+                          description: |-
+                            Price is a non-negative decimal unit price with up to 12 fractional
+                            digits, for example "0.000694444444" per GPU-second.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                        outputPerMillion:
+                          description: |-
+                            Price is a non-negative decimal unit price with up to 12 fractional
+                            digits, for example "0.000694444444" per GPU-second.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                          type: string
+                      required:
+                      - inputPerMillion
+                      - outputPerMillion
+                      type: object
+                    type: object
+                type: object
               gpu:
                 additionalProperties:
                   description: GPUPrice is the price of one GPU of a class per second.
@@ -159,6 +230,11 @@ spec:
                 additionalProperties:
                   description: TokenPrice is the price of a model's tokens per million.
                   properties:
+                    cacheWriteInputPerMillion:
+                      description: CacheWriteInputPerMillion prices cache creation;
+                        unset uses input price.
+                      pattern: ^[0-9]{1,12}(\.[0-9]{1,12})?$
+                      type: string
                     cachedInputPerMillion:
                       description: |-
                         CachedInputPerMillion applies to prefix-cache hits; unset means the

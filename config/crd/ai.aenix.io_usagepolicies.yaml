@@ -92,6 +92,53 @@ spec:
                   DataRetentionAfterSuspend deletes stored data (volumes) this long after
                   suspension; unset keeps data until the provider acts.
                 type: string
+              externalProviderBudgets:
+                description: ExternalProviderBudgets cap external-provider spending
+                  independently.
+                properties:
+                  azure:
+                    description: Budget caps spending per period regardless of balance.
+                    properties:
+                      amount:
+                        description: |-
+                          Amount is a non-negative decimal money amount in the currency of the
+                          enclosing object, with up to 9 fractional digits, for example "12.50".
+                          Money is never a float.
+                        pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                        type: string
+                      period:
+                        default: month
+                        description: BudgetPeriod is the window a budget applies to.
+                        enum:
+                        - day
+                        - month
+                        - total
+                        type: string
+                    required:
+                    - amount
+                    type: object
+                  bedrock:
+                    description: Budget caps spending per period regardless of balance.
+                    properties:
+                      amount:
+                        description: |-
+                          Amount is a non-negative decimal money amount in the currency of the
+                          enclosing object, with up to 9 fractional digits, for example "12.50".
+                          Money is never a float.
+                        pattern: ^[0-9]{1,15}(\.[0-9]{1,9})?$
+                        type: string
+                      period:
+                        default: month
+                        description: BudgetPeriod is the window a budget applies to.
+                        enum:
+                        - day
+                        - month
+                        - total
+                        type: string
+                    required:
+                    - amount
+                    type: object
+                type: object
               hysteresis:
                 description: |-
                   Hysteresis is the margin above a threshold the available balance must
@@ -119,6 +166,13 @@ spec:
                 x-kubernetes-validations:
                 - message: exactly one of amount or hours must be set
                   rule: has(self.amount) != has(self.hours)
+              organization:
+                description: |-
+                  Organization is an operator-owned AEP organization. When set, this policy
+                  must belong to tenant-<org>, tenant-<org>-prod or tenant-<org>-nonprod.
+                  The root namespace's provider budgets apply across all three namespaces.
+                pattern: ^[a-z0-9]([-a-z0-9]{0,45}[a-z0-9])?$
+                type: string
               prepaid:
                 description: |-
                   Prepaid enables balance accounting; without it only the budget and

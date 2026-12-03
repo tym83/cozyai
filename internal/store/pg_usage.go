@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -30,27 +33,45 @@ func (s *PGUsageEvents) InsertBatch(ctx context.Context, events []usage.TokenUsa
 	if len(events) == 0 {
 		return 0, nil
 	}
+	events = slices.Clone(events)
+	slices.SortFunc(events, func(a, b usage.TokenUsage) int {
+		return strings.Compare(a.Tenant+"/"+a.Provider+"/"+a.StartedAt.UTC().Format("2006-01-02"), b.Tenant+"/"+b.Provider+"/"+b.StartedAt.UTC().Format("2006-01-02"))
+	})
 	b := &pgx.Batch{}
 	for _, e := range events {
-		b.Queue(`INSERT INTO usage_events (request_id, tenant, org, tier, project, component, user_id, aisystem, key_id, model,
+		if err := e.Validate(); err != nil {
+			return 0, fmt.Errorf("usage event: %w", err)
+		}
+		b.Queue(`WITH inserted AS (INSERT INTO usage_events (request_id, tenant, org, tier, project, component, user_id, aisystem, key_id, model,
 			revision, endpoint, route, input_tokens, output_tokens, cached_input_tokens, estimated, batch, status_code,
-			started_at, finished_at, gateway)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
-			ON CONFLICT (request_id) DO NOTHING`,
+			started_at, finished_at, gateway, provider, cache_write_input_tokens, uncertain, rate_card_series, rated_cost)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+			ON CONFLICT (request_id) DO NOTHING
+ RETURNING tenant,provider,started_at,rated_cost,uncertain), summary AS (
+ INSERT INTO external_usage_daily (tenant,provider,currency,day,spent,held)
+ SELECT tenant,provider,rated_cost->>'currency',(started_at AT TIME ZONE 'UTC')::date,
+ CASE WHEN uncertain THEN 0 ELSE (rated_cost->>'amount')::numeric END,
+ CASE WHEN uncertain THEN (rated_cost->>'amount')::numeric ELSE 0 END
+ FROM inserted WHERE provider <> ''
+ ON CONFLICT (tenant,provider,currency,day) DO UPDATE SET
+ spent=external_usage_daily.spent+EXCLUDED.spent,held=external_usage_daily.held+EXCLUDED.held
+ RETURNING 1)
+ SELECT count(*) FROM inserted`,
 			e.RequestID, e.Tenant, e.Org, e.Tier, e.Project, e.Component, e.User, e.AISystem, e.KeyID, e.Model, e.Revision,
 			e.Endpoint, e.Route, e.InputTokens, e.OutputTokens, e.CachedInputTokens, e.Estimated, e.Batch, e.StatusCode,
-			e.StartedAt.UTC(), e.FinishedAt.UTC(), e.Gateway)
+			e.StartedAt.UTC(), e.FinishedAt.UTC(), e.Gateway, e.Provider, e.CacheWriteInputTokens, e.Uncertain, e.RateCardSeries, e.RatedCost)
 	}
 	inserted := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		res := tx.SendBatch(ctx, b)
 		defer res.Close()
 		for range events {
-			tag, err := res.Exec()
+			var n int
+			err := res.QueryRow().Scan(&n)
 			if err != nil {
 				return err
 			}
-			inserted += int(tag.RowsAffected())
+			inserted += n
 		}
 		return res.Close()
 	})
@@ -63,29 +84,15 @@ func (s *PGUsageEvents) InsertBatch(ctx context.Context, events []usage.TokenUsa
 // ListAfter pages events strictly after the watermark in (inserted_at,
 // request_id) order.
 func (s *PGUsageEvents) ListAfter(ctx context.Context, after Watermark, limit int) ([]usage.TokenUsage, Watermark, error) {
-	rows, err := s.pool.Query(ctx, `SELECT request_id, tenant, org, tier, project, component, user_id, aisystem, key_id, model,
-		revision, endpoint, route, input_tokens, output_tokens, cached_input_tokens, estimated, batch, status_code, started_at,
-		finished_at, gateway, inserted_at
-		FROM usage_events WHERE (inserted_at, request_id) > ($1, $2) ORDER BY inserted_at, request_id LIMIT $3`,
-		after.At, after.ID, limit)
+	rows, err := s.pool.Query(ctx, `SELECT `+tokenColumns+` FROM usage_events WHERE (inserted_at, request_id) > ($1,$2) ORDER BY inserted_at,request_id LIMIT $3`, after.At, after.ID, limit)
 	if err != nil {
 		return nil, after, err
 	}
-	defer rows.Close()
-	var out []usage.TokenUsage
-	w := after
-	for rows.Next() {
-		var e usage.TokenUsage
-		var at time.Time
-		if err := rows.Scan(&e.RequestID, &e.Tenant, &e.Org, &e.Tier, &e.Project, &e.Component, &e.User, &e.AISystem, &e.KeyID,
-			&e.Model, &e.Revision, &e.Endpoint, &e.Route, &e.InputTokens, &e.OutputTokens, &e.CachedInputTokens, &e.Estimated,
-			&e.Batch, &e.StatusCode, &e.StartedAt, &e.FinishedAt, &e.Gateway, &at); err != nil {
-			return nil, after, err
-		}
-		out = append(out, e)
-		w = Watermark{At: at, ID: e.RequestID}
+	out, ats, err := collectTokens(rows)
+	if err != nil || len(out) == 0 {
+		return out, after, err
 	}
-	return out, w, rows.Err()
+	return out, Watermark{At: ats[len(ats)-1], ID: out[len(out)-1].RequestID}, nil
 }
 
 // TokenTotals sums tokens of one model, split by batch.
@@ -130,18 +137,17 @@ type UsageHistory interface {
 }
 
 func (s *PGUsageEvents) ListByKey(ctx context.Context, key string, since time.Time) ([]usage.TokenUsage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT model,input_tokens,output_tokens,cached_input_tokens,batch,started_at,finished_at,status_code FROM usage_events WHERE key_id=$1 AND finished_at >= $2 ORDER BY finished_at,request_id`, key, since)
+	rows, err := s.pool.Query(ctx, `SELECT `+tokenColumns+` FROM usage_events WHERE key_id=$1 AND finished_at >= $2 ORDER BY finished_at,request_id`, key, since)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []usage.TokenUsage{}
-	for rows.Next() {
-		var e usage.TokenUsage
-		if err = rows.Scan(&e.Model, &e.InputTokens, &e.OutputTokens, &e.CachedInputTokens, &e.Batch, &e.StartedAt, &e.FinishedAt, &e.StatusCode); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+	out, _, err := collectTokens(rows)
+	return out, err
+}
+
+// ExternalSpend returns durable charges plus uncertain holds for exact tenant scopes.
+func (s *PGUsageEvents) ExternalSpend(ctx context.Context, tenants []string, provider, currency string, since time.Time) (string, error) {
+	var total string
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(spent+held),0)::text FROM external_usage_daily WHERE tenant=ANY($1) AND provider=$2 AND currency=$3 AND day >= ($4::timestamptz AT TIME ZONE 'UTC')::date`, tenants, provider, currency, since).Scan(&total)
+	return total, err
 }

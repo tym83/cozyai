@@ -317,7 +317,7 @@ WHERE (export_watermarks.watermark, export_watermarks.last_id) < (EXCLUDED.water
 }
 
 const tokenColumns = `request_id, tenant, org, tier, project, component, user_id, aisystem, key_id, model, revision, endpoint, route,
-	input_tokens, output_tokens, cached_input_tokens, estimated, batch, status_code, started_at, finished_at, gateway, inserted_at`
+	input_tokens, output_tokens, cached_input_tokens, estimated, batch, status_code, started_at, finished_at, gateway, provider, cache_write_input_tokens, uncertain, rate_card_series, rated_cost, inserted_at`
 
 func collectTokens(rows pgx.Rows) ([]usage.TokenUsage, []time.Time, error) {
 	defer rows.Close()
@@ -328,7 +328,7 @@ func collectTokens(rows pgx.Rows) ([]usage.TokenUsage, []time.Time, error) {
 		var at time.Time
 		if err := rows.Scan(&u.RequestID, &u.Tenant, &u.Org, &u.Tier, &u.Project, &u.Component, &u.User, &u.AISystem, &u.KeyID, &u.Model, &u.Revision,
 			&u.Endpoint, &u.Route, &u.InputTokens, &u.OutputTokens, &u.CachedInputTokens, &u.Estimated, &u.Batch, &u.StatusCode,
-			&u.StartedAt, &u.FinishedAt, &u.Gateway, &at); err != nil {
+			&u.StartedAt, &u.FinishedAt, &u.Gateway, &u.Provider, &u.CacheWriteInputTokens, &u.Uncertain, &u.RateCardSeries, &u.RatedCost, &at); err != nil {
 			return nil, nil, err
 		}
 		u.StartedAt, u.FinishedAt = u.StartedAt.UTC(), u.FinishedAt.UTC()

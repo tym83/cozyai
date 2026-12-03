@@ -55,9 +55,26 @@ type Threshold struct {
 	Action        UsageAction `json:"action"`
 }
 
+// ExternalProviderBudgets cap external-provider spending independently.
+type ExternalProviderBudgets struct {
+	// +optional
+	Azure *Budget `json:"azure,omitempty"`
+	// +optional
+	Bedrock *Budget `json:"bedrock,omitempty"`
+}
+
 // UsagePolicySpec is written by the provider, billing or the AEP operator,
 // never by the tenant. One policy per tenant namespace, named "default".
 type UsagePolicySpec struct {
+	// Organization is an operator-owned AEP organization. When set, this policy
+	// must belong to tenant-<org>, tenant-<org>-prod or tenant-<org>-nonprod.
+	// The root namespace's provider budgets apply across all three namespaces.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,45}[a-z0-9])?$`
+	Organization string `json:"organization,omitempty"`
+	// +optional
+	ExternalProviderBudgets ExternalProviderBudgets `json:"externalProviderBudgets,omitempty"`
+
 	// Currency is an ISO 4217 code and must match the rate card.
 	// +kubebuilder:validation:Pattern=`^[A-Z]{3}$`
 	Currency string `json:"currency"`

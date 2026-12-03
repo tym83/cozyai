@@ -23,6 +23,17 @@ type TokenPrice struct {
 	// input price.
 	// +optional
 	CachedInputPerMillion *Price `json:"cachedInputPerMillion,omitempty"`
+	// CacheWriteInputPerMillion prices cache creation; unset uses input price.
+	// +optional
+	CacheWriteInputPerMillion *Price `json:"cacheWriteInputPerMillion,omitempty"`
+}
+
+// ExternalTokenPrices separates provider model namespaces from internal models.
+type ExternalTokenPrices struct {
+	// +optional
+	Azure map[string]TokenPrice `json:"azure,omitempty"`
+	// +optional
+	Bedrock map[string]TokenPrice `json:"bedrock,omitempty"`
 }
 
 // ComputePrice prices CPU and memory of CPU-only workloads.
@@ -61,6 +72,9 @@ type RateCardSpec struct {
 	// Tokens prices by gateway model name.
 	// +optional
 	Tokens map[string]TokenPrice `json:"tokens,omitempty"`
+	// ExternalTokens are negotiated external model prices in this card's currency.
+	// +optional
+	ExternalTokens ExternalTokenPrices `json:"externalTokens,omitempty"`
 	// BatchDiscountPercent applies to /v1/batches token prices.
 	// +optional
 	// +kubebuilder:validation:Minimum=0

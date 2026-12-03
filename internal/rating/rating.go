@@ -247,12 +247,41 @@ func (b *Book) Cost(series string, res Resources, from, to time.Time) (Cost, err
 // TokenCost prices a gateway request with the card in effect when the
 // request started.
 func (b *Book) TokenCost(series string, u usage.TokenUsage) (Cost, error) {
+	if u.InputTokens < 0 || u.OutputTokens < 0 || u.CachedInputTokens < 0 || u.CacheWriteInputTokens < 0 || u.CachedInputTokens > u.InputTokens || u.CacheWriteInputTokens > u.InputTokens-u.CachedInputTokens {
+		return Cost{}, errors.New("invalid token counts")
+	}
+	if u.Provider != "" && u.RatedCost != nil {
+		if err := u.Validate(); err != nil {
+			return Cost{}, err
+		}
+		amount, err := ParseDecimal(u.RatedCost.Amount)
+		if err != nil || amount.Sign() < 0 {
+			return Cost{}, errors.New("invalid external rated cost")
+		}
+		if u.Uncertain {
+			amount = new(big.Rat)
+		}
+		return Cost{Amount: amount, Card: Card{Name: u.RatedCost.RateCard}, Currency: u.RatedCost.Currency}, nil
+	}
+	if u.RateCardSeries != "" {
+		series = u.RateCardSeries
+	}
 	c, err := b.At(series, u.StartedAt)
 	if err != nil {
 		return Cost{Amount: new(big.Rat)}, err
 	}
 	out := Cost{Amount: new(big.Rat), Card: c, Currency: c.Spec.Currency}
-	tp, ok := c.Spec.Tokens[u.Model]
+	prices := c.Spec.Tokens
+	switch u.Provider {
+	case "", "internal":
+	case "azure":
+		prices = c.Spec.ExternalTokens.Azure
+	case "bedrock":
+		prices = c.Spec.ExternalTokens.Bedrock
+	default:
+		return out, fmt.Errorf("unknown provider %q", u.Provider)
+	}
+	tp, ok := prices[u.Model]
 	if !ok {
 		return out, fmt.Errorf("%w: model %q", ErrNoPrice, u.Model)
 	}
@@ -270,7 +299,17 @@ func (b *Book) TokenCost(series string, u usage.TokenUsage) (Cost, error) {
 			return out, err
 		}
 	}
-	a := new(big.Rat).Mul(in, big.NewRat(u.InputTokens-u.CachedInputTokens, 1))
+	written := in
+	if tp.CacheWriteInputPerMillion != nil {
+		if written, err = price(*tp.CacheWriteInputPerMillion); err != nil {
+			return out, err
+		}
+	}
+	if in.Sign() < 0 || outp.Sign() < 0 || cached.Sign() < 0 || written.Sign() < 0 {
+		return out, errors.New("negative token price")
+	}
+	a := new(big.Rat).Mul(in, big.NewRat(u.InputTokens-u.CachedInputTokens-u.CacheWriteInputTokens, 1))
+	a.Add(a, new(big.Rat).Mul(written, big.NewRat(u.CacheWriteInputTokens, 1)))
 	a.Add(a, new(big.Rat).Mul(cached, big.NewRat(u.CachedInputTokens, 1)))
 	a.Add(a, new(big.Rat).Mul(outp, big.NewRat(u.OutputTokens, 1)))
 	a.Quo(a, million)
