@@ -3,6 +3,9 @@ package guardrails
 import (
 	"net/http"
 
+	"github.com/google/uuid"
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	"github.com/tym83/cozyai/internal/contentlog"
 )
 
@@ -16,6 +19,13 @@ type ContentHandler struct {
 
 func (h ContentHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	// Rejected targets must not turn the metadata audit into a content channel.
+	id := r.PathValue("id")
+	parsed, err := uuid.Parse(id)
+	if err != nil || parsed.String() != id || len(validation.IsDNS1123Label(r.PathValue("tenant"))) != 0 {
+		http.Error(w, "invalid content reference", http.StatusBadRequest)
+		return
+	}
 	actor, err := h.Auth.Identity(r)
 	if err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)

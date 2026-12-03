@@ -188,3 +188,6 @@ versions at the same key: evidence retrieval must pin the protected version and
 verify its trusted chain checkpoint. This tests API-enforced retention, not
 administrator access to storage media or the bank's backup/physical controls.
 Reference: https://github.com/seaweedfs/seaweedfs/wiki/S3-Object-Lock-and-Retention
+Content read targets require a canonical UUID and a valid namespace label before
+identity lookup or auditing, so malformed free-form IDs cannot be persisted as
+content in denial metadata. Malformed references return 400 without echoing input.
