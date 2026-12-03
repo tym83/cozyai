@@ -46,7 +46,8 @@ type Compute struct {
 // ResolveCompute turns a GPU request into the extended resource and
 // tolerations of its GPUClass (read from the management cluster), or a CPU
 // request into cpu and memory. GPU containers also get a modest CPU and
-// memory request so that they schedule predictably.
+// memory request so that they schedule predictably. CPU-only workloads use
+// explicit limits so LimitRanges cannot inject a limit below their CPU request.
 func ResolveCompute(ctx context.Context, mgmt client.Reader, gpu *api.GPURequest, cpu *api.CPURequest) (Compute, error) {
 	if gpu != nil {
 		var gc api.GPUClass
@@ -85,7 +86,7 @@ func ResolveCompute(ctx context.Context, mgmt client.Reader, gpu *api.GPURequest
 	}
 	return Compute{Resources: corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceCPU: cr.CPU, corev1.ResourceMemory: cr.Memory},
-		Limits:   corev1.ResourceList{corev1.ResourceMemory: cr.Memory},
+		Limits:   corev1.ResourceList{corev1.ResourceCPU: cr.CPU, corev1.ResourceMemory: cr.Memory},
 	}}, nil
 }
 

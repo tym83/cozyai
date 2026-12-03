@@ -136,3 +136,18 @@ func TestResolveCompute(t *testing.T) {
 		t.Fatalf("%+v %v", cpu, err)
 	}
 }
+
+func TestCPUComputeLimitsSurviveNamespaceDefaults(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(scheme(t)).Build()
+	compute, err := ResolveCompute(context.Background(), c, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory} {
+		limit, present := compute.Resources.Limits[name]
+		request := compute.Resources.Requests[name]
+		if !present || limit.Cmp(request) != 0 {
+			t.Fatalf("%s must not inherit a lower LimitRange default: limits=%v requests=%v", name, compute.Resources.Limits, compute.Resources.Requests)
+		}
+	}
+}
