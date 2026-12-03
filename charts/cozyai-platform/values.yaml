@@ -161,6 +161,45 @@ gateway:
     monitoringNamespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: cozy-monitoring
+# Corporate identity is opt-in; the Keycloak service is operated independently.
+identity:
+  enabled: false
+  issuers: []
+  spiffe: {}
+  # Secret with tls.crt, tls.key, ca.crt. Enables an additional direct TLS listener on port 8443.
+  tlsSecret: ""
+  keycloak:
+    enabled: false
+    url: ""
+    realm: cozyai
+    configImage: quay.io/adorsys/keycloak-config-cli:6.6.0-26.8.1
+    # KEYCLOAK_CLIENTID, KEYCLOAK_CLIENTSECRET, and provider client secrets.
+    credentialsSecret: cozyai-keycloak-config
+    providers: []
+    identityProviderMappers: []
+    # Groups contain platform roles: admin, billing, developer, viewer.
+    groups: []
+    redirectURIs: []
+
+# Requires Flux source-controller and helm-controller. The bank owns the KMS,
+# TLS material, initialization quorum and recovery shares.
+openbao:
+  enabled: false
+  chartVersion: 0.30.8
+  imageTag: 2.6.6
+  seal: kmip
+  sealKeyID: ""
+  # Per-tenant isolated Raft stores with dedicated bank wrapping keys.
+  tenantInstances: {}
+  tlsSecret: cozyai-openbao-tls
+  # KMIP files: client.crt, client.key, ca.crt; also usable for cloud credential files.
+  sealCredentialsSecret: cozyai-openbao-kms
+  # All required seal settings are Secret env refs (see docs/identity.md).
+  secretEnvironment: []
+  serviceAccountAnnotations: {}
+  storageClass: ""
+  storageSize: 10Gi
+
 controller:
   # Upstream releases verified from registry manifests, without pulling layers.
   workloadIngressClass: nginx

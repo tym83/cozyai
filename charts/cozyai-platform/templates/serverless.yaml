@@ -12,6 +12,8 @@ spec:
       app.kubernetes.io/name: cozyai-serverless
   template:
     metadata:
+      annotations:
+        checksum/identity: {{ .Values.identity | toJson | sha256sum }}
       labels:
         app.kubernetes.io/name: cozyai-serverless
     spec:
@@ -25,16 +27,28 @@ spec:
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.serverless) | quote }}
           args: ["--namespace={{ .Release.Namespace }}"]
           env:
+            {{- if .Values.identity.enabled }}
+            - {name: COZYAI_IDENTITY_FILE, value: /etc/cozyai/identity/identity.json}
+            {{- end }}
             - name: COZYAI_PEPPER_DIR
               value: /etc/cozyai/pepper
             - name: COZYAI_TRUSTED_PROXY_CIDRS
               value: {{ join "," .Values.serverless.trustedProxyCIDRs | quote }}
           volumeMounts:
+            {{- if .Values.identity.enabled }}
+            - {name: identity, mountPath: /etc/cozyai/identity, readOnly: true}
+            {{- if .Values.identity.tlsSecret }}
+            - {name: identity-tls, mountPath: /etc/cozyai/identity-tls, readOnly: true}
+            {{- end }}
+            {{- end }}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           envFrom:
             - secretRef:
                 name: {{ .Values.serverless.secretName }}
           ports:
+            {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+            - {name: mtls, containerPort: 8443}
+            {{- end }}
             - {name: http, containerPort: 8080}
             - {name: internal, containerPort: 8090}
             - {name: health, containerPort: 8081}
@@ -50,6 +64,14 @@ spec:
             capabilities:
               drop: [ALL]
       volumes:
+        {{- if .Values.identity.enabled }}
+        - name: identity
+          configMap: {name: cozyai-identity}
+        {{- if .Values.identity.tlsSecret }}
+        - name: identity-tls
+          secret: {secretName: {{ .Values.identity.tlsSecret }}, defaultMode: 288}
+        {{- end }}
+        {{- end }}
         - name: pepper
           secret: {secretName: {{ .Values.serverless.pepperSecret }}, defaultMode: 288}
 ---
@@ -61,6 +83,9 @@ spec:
   selector:
     app.kubernetes.io/name: cozyai-serverless
   ports:
+    {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+    - {name: mtls, port: 8443, targetPort: mtls}
+    {{- end }}
     - {name: http, port: 8080, targetPort: http}
     - {name: internal, port: 8090, targetPort: internal}
     - {name: health, port: 8081, targetPort: health}
@@ -97,6 +122,11 @@ spec:
       app.kubernetes.io/name: cozyai-serverless
   policyTypes: [Ingress]
   ingress:
+    {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+    - from:
+        - namespaceSelector: {{ .Values.gateway.networkPolicy.ingressNamespaceSelector | toJson }}
+      ports: [{port: 8443}]
+    {{- end }}
     # Public API and workers authenticate every call. Only this port is exposed
     # through ingress; TokenReview protects the separate controller port.
     - ports: [{port: 8080}]

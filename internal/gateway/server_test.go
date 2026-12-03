@@ -14,10 +14,10 @@ import (
 	"testing"
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/gateway/routing"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
 	gwtest "github.com/tym83/cozyai/internal/store/storetest"
 	"github.com/tym83/cozyai/internal/usage"

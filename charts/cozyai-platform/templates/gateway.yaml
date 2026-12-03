@@ -14,6 +14,9 @@ data:
     {{- $_ := set $cfg "replicas" (add (int .Values.gateway.replicas) 1) }}
     {{- $_ := set $cfg "streamSeconds" .Values.gateway.streamSeconds }}
     {{- $_ := set $cfg "shutdownSeconds" (sub (int .Values.gateway.terminationGracePeriodSeconds) 10) }}
+    {{- if .Values.identity.enabled }}
+    {{- $_ := set $cfg "identityFile" "/etc/cozyai/identity/identity.json" }}
+    {{- end }}
     {{ $cfg | toJson }}
 ---
 apiVersion: apps/v1
@@ -29,6 +32,7 @@ spec:
   template:
     metadata:
       annotations:
+        checksum/identity: {{ .Values.identity | toJson | sha256sum }}
         checksum/config: {{ .Values.gateway.config | toJson | sha256sum }}
       labels:
         {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 8 }}
@@ -51,6 +55,9 @@ spec:
         - name: gateway
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.gateway) | quote }}
           ports:
+            {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+            - {name: mtls, containerPort: 8443}
+            {{- end }}
             - {name: http, containerPort: 8080}
             - {name: health, containerPort: 8081}
           env:
@@ -77,6 +84,12 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           volumeMounts:
+            {{- if .Values.identity.enabled }}
+            - {name: identity, mountPath: /etc/cozyai/identity, readOnly: true}
+            {{- if .Values.identity.tlsSecret }}
+            - {name: identity-tls, mountPath: /etc/cozyai/identity-tls, readOnly: true}
+            {{- end }}
+            {{- end }}
             - {name: config, mountPath: /etc/gateway/config, readOnly: true}
             - {name: credentials, mountPath: /etc/gateway/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/gateway/pepper, readOnly: true}
@@ -84,6 +97,14 @@ spec:
             - {name: tmp, mountPath: /tmp}
           args: ["--config=/etc/gateway/config/config.json"]
       volumes:
+        {{- if .Values.identity.enabled }}
+        - name: identity
+          configMap: {name: cozyai-identity}
+        {{- if .Values.identity.tlsSecret }}
+        - name: identity-tls
+          secret: {secretName: {{ .Values.identity.tlsSecret }}, defaultMode: 288}
+        {{- end }}
+        {{- end }}
         - name: config
           configMap: {name: cozyai-gateway}
         - name: credentials
@@ -107,6 +128,9 @@ metadata:
 spec:
   selector: {app.kubernetes.io/name: cozyai-gateway}
   ports:
+    {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
+    - {name: mtls, port: 8443, targetPort: mtls}
+    {{- end }}
     - {name: http, port: 8080, targetPort: http}
     - {name: health, port: 8081, targetPort: health}
 ---
@@ -130,7 +154,7 @@ spec:
   ingress:
     - from:
         - namespaceSelector: {{ .Values.gateway.networkPolicy.ingressNamespaceSelector | toJson }}
-      ports: [{protocol: TCP, port: 8080}]
+      ports: [{protocol: TCP, port: 8080}{{ if and .Values.identity.enabled .Values.identity.tlsSecret }}, {protocol: TCP, port: 8443}{{ end }}]
     - from:
         - namespaceSelector: {{ .Values.gateway.networkPolicy.monitoringNamespaceSelector | toJson }}
       ports: [{protocol: TCP, port: 8081}]
