@@ -128,18 +128,26 @@ func sandboxIsolation(t *testing.T, r *result) {
 	script := `import json,os,socket
 targets=[('allowed-domain','example.org',443),('gateway-ip','95.217.172.133',443),('denied-domain','example.com',443),('gateway','ai.workshop.aenix.io',443),('api','kubernetes.default.svc',443),('metadata','169.254.169.254',80)]
 result={}
+errors={}
 for name,host,port in targets:
  try:
   with socket.create_connection((host,port),timeout=3): result[name]=True
- except OSError: result[name]=False
+ except OSError as error:
+  result[name]=False
+  errors[name]=type(error).__name__+':'+str(error.errno)
 result['service-account-token']=os.path.exists('/var/run/secrets/kubernetes.io/serviceaccount/token')
-print(json.dumps(result))`
+print(json.dumps({'access':result,'errors':errors}))`
 	raw := first.exec(t, "python", "-c", script)
-	observed := map[string]bool{}
-	if json.Unmarshal([]byte(raw), &observed) != nil || len(observed) != 7 {
+	var network struct {
+		Access map[string]bool
+		Errors map[string]string
+	}
+	if json.Unmarshal([]byte(raw), &network) != nil || len(network.Access) != 7 {
 		t.Fatal("invalid sandbox network evidence")
 	}
+	observed := network.Access
 	r.Measured["networkAccess"] = observed
+	r.Measured["networkErrors"] = network.Errors
 	if !observed["allowed-domain"] {
 		t.Error("sandbox allowed-domain positive control failed")
 	}
