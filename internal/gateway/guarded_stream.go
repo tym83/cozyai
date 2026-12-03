@@ -80,8 +80,8 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 	}
 	joined := map[string]string{}
 	type field struct {
-		parent     map[string]any
-		key, group string
+		set   func(any)
+		group string
 	}
 	var fields []field
 	var walk func(any, string)
@@ -95,16 +95,16 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 			sort.Strings(keys)
 			for _, k := range keys {
 				child := v[k]
-				if k == "id" || k == "model" || k == "role" || k == "object" || k == "type" || k == "finish_reason" {
+				if path == "" && (k == "id" || k == "model" || k == "object") {
 					continue
 				}
 				p := path + "/" + k
 				if text, ok := child.(string); ok {
 					joined[p] += text
-					fields = append(fields, field{v, k, p})
+					fields = append(fields, field{func(value any) { v[k] = value }, p})
 				} else if number, ok := child.(json.Number); ok && k != "index" && k != "created" && k != "output_index" && k != "content_index" {
 					joined[p] += number.String()
-					fields = append(fields, field{v, k, p})
+					fields = append(fields, field{func(value any) { v[k] = value }, p})
 				} else {
 					walk(child, p)
 				}
@@ -119,7 +119,17 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 						}
 					}
 				}
-				walk(child, fmt.Sprintf("%s/%d", path, index))
+				p := fmt.Sprintf("%s/%d", path, index)
+				switch value := child.(type) {
+				case string:
+					joined[p] += value
+					fields = append(fields, field{func(value any) { v[i] = value }, p})
+				case json.Number:
+					joined[p] += value.String()
+					fields = append(fields, field{func(value any) { v[i] = value }, p})
+				default:
+					walk(child, p)
+				}
 			}
 		}
 	}
@@ -153,10 +163,10 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 			continue
 		}
 		if !seen[f.group] {
-			f.parent[f.key] = masked[f.group]
+			f.set(masked[f.group])
 			seen[f.group] = true
 		} else {
-			f.parent[f.key] = ""
+			f.set("")
 		}
 	}
 	var out bytes.Buffer
