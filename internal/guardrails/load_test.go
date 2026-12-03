@@ -90,6 +90,8 @@ func TestPostgresWorkerLoad(t *testing.T) {
 		system.SetUID("")
 		system.SetResourceVersion("")
 		policy.ResourceVersion = ""
+		policy.Spec.Injection = ""
+		policy.Spec.TimeoutMillis = 0
 		system.SetNamespace(namespace)
 		policy.Namespace = namespace
 		_ = unstructured.SetNestedField(system.Object, "test-owner", "spec", "owner")
@@ -100,6 +102,9 @@ func TestPostgresWorkerLoad(t *testing.T) {
 		}
 		if err = cl.Create(t.Context(), policy); err != nil {
 			t.Fatal(err)
+		}
+		if policy.Spec.StreamMillis != 5000 || policy.Spec.TimeoutMillis != 1000 || policy.Spec.Injection != "block" {
+			t.Fatalf("API did not apply policy defaults: %+v", policy.Spec)
 		}
 		sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "gateway", Namespace: namespace}}
 		if err = cl.Create(t.Context(), sa); err != nil {

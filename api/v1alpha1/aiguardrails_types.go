@@ -22,15 +22,15 @@ type AIGuardrailsSpec struct {
 	PII map[string]GuardrailAction `json:"pii"`
 	// +kubebuilder:default=block
 	// +kubebuilder:validation:Enum=block;allow
-	Injection GuardrailAction `json:"injection"`
+	Injection GuardrailAction `json:"injection,omitempty"`
 	// +kubebuilder:default=1000
 	// +kubebuilder:validation:Minimum=50
 	// +kubebuilder:validation:Maximum=2000
-	TimeoutMillis int `json:"timeoutMillis"`
+	TimeoutMillis int `json:"timeoutMillis,omitempty"`
 	// +kubebuilder:default=5000
 	// +kubebuilder:validation:Minimum=100
 	// +kubebuilder:validation:Maximum=30000
-	StreamMillis int `json:"streamMillis"`
+	StreamMillis int `json:"streamMillis,omitempty"`
 }
 
 // +kubebuilder:object:root=true

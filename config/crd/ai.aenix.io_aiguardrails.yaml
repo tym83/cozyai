@@ -87,12 +87,9 @@ spec:
                 type: integer
             required:
             - aiSystem
-            - injection
             - model
             - pii
-            - streamMillis
             - tier
-            - timeoutMillis
             type: object
         required:
         - spec
