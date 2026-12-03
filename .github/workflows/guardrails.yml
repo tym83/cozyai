@@ -57,8 +57,7 @@ jobs:
       - name: Install load-test policy and AISystem schemas
         run: |
           kubectl apply -f config/crd/ai.aenix.io_aiguardrails.yaml
-          curl --fail --silent --show-error --location https://raw.githubusercontent.com/tym83/cozyai/d93159153ee8c34dc6f064ae5c5c2870637bc2b7/config/crd/ai.aenix.io_aisystems.yaml -o /tmp/aisystems.yaml
-          kubectl apply -f /tmp/aisystems.yaml
+          kubectl apply -f config/crd/ai.aenix.io_aisystems.yaml
           kubectl wait --for=condition=Established crd/aisystems.ai.aenix.io crd/aiguardrails.ai.aenix.io --timeout=60s
       - name: End-to-end worker, encryption and journal load budget
         env:
@@ -129,10 +128,9 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: guardrails-lifecycle
-      - name: Install pinned AISystem contract from its owning task
+      - name: Install merged AISystem contract
         run: |
-          curl --fail --silent --show-error --location https://raw.githubusercontent.com/tym83/cozyai/d93159153ee8c34dc6f064ae5c5c2870637bc2b7/config/crd/ai.aenix.io_aisystems.yaml -o /tmp/aisystems.yaml
-          kubectl apply -f /tmp/aisystems.yaml
+          kubectl apply -f config/crd/ai.aenix.io_aisystems.yaml
           kubectl wait --for=condition=Established crd/aisystems.ai.aenix.io --timeout=60s
       - name: Disposable OpenBao
         run: |

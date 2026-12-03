@@ -14,6 +14,7 @@ import (
 )
 
 type Request struct {
+	Strict bool            `json:"strict,omitempty"`
 	Phase  string          `json:"phase"`
 	Tenant string          `json:"tenant"`
 	Model  string          `json:"model"`
@@ -90,7 +91,7 @@ func (h *HTTP) Check(ctx context.Context, r Request) (Decision, error) {
 	return h.failure(callerContext, r, errors.New("invalid guardrails decision"))
 }
 func (h *HTTP) failure(ctx context.Context, r Request, err error) (Decision, error) {
-	if h.Failure != nil {
+	if !r.Strict && h.Failure != nil {
 		return h.Failure(ctx, r, err)
 	}
 	return Decision{}, err

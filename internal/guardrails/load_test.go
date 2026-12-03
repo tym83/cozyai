@@ -44,7 +44,6 @@ func TestPostgresWorkerLoad(t *testing.T) {
 	journal := &contentlog.Store{Pool: pool, Crypto: &contentlog.Transit{URL: baoURL, TokenFile: token, Client: contentlog.HTTPClient()}}
 	scheme := runtime.NewScheme()
 	_ = ai.AddToScheme(scheme)
-	scheme.AddKnownTypeWithName(SystemGVK, &unstructured.Unstructured{})
 	system := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "AISystem", "metadata": map[string]any{"name": "load", "namespace": "tenant-load", "uid": fmt.Sprintf("load-%d", time.Now().UnixNano()), "finalizers": []any{ContentFinalizer}}, "spec": map[string]any{"contentLogging": "encrypted-full", "riskClass": "high"}}}
 	policy := &ai.AIGuardrails{ObjectMeta: metav1.ObjectMeta{Name: "load", Namespace: "tenant-load"}, Spec: ai.AIGuardrailsSpec{Model: "load", Tier: "prod", AISystem: "load", TimeoutMillis: 1000, Injection: "block", PII: map[string]ai.GuardrailAction{"EMAIL_ADDRESS": "mask"}}}
 	var cl client.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, policy).Build()

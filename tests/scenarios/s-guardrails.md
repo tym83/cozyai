@@ -23,7 +23,7 @@ Scope here is application content. Volume and bucket encryption are separate
 S3 checks owned by storage infrastructure and are not asserted by these tests.
 
 The `lifecycle` guardrails CI job runs `TestKubernetesContentLifecycle` against
-an isolated kind cluster, the pinned AISystem schema from its owning task,
+an isolated kind cluster, the merged AISystem schema from this checkout,
 real Postgres and OpenBao. It verifies finalizer installation, an injected
 transit transport outage retaining deletion, a persisted fence rejecting writes,
 recovery within 60 seconds, same-name/new-UID isolation, and real namespace

@@ -127,7 +127,9 @@ All use the existing request `{phase, tenant, model, body}` and decision
 `allow | mask | block`. `rag_grounding` receives `{answer, sources}` and must
 reject unsupported claims (or mask only the answer while preserving the envelope).
 Missing hooks, failures, unknown actions and malformed masking output block the
-request. Configure the bank's semantic injection/grounding checker behind this
+request. The bundled guardrails service supports the five inspection phases with strict
+failure handling; factual `rag_grounding` remains a separately configured checker
+and is rejected by the bundled service. Configure the bank's semantic injection/grounding checker behind this
 interface; string patterns alone do not provide semantic detection.
 
 ## Scheduled red teaming

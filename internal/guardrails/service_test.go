@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
+	gatewayrails "github.com/tym83/cozyai/internal/gateway/guardrails"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -97,5 +98,66 @@ func TestHTTPValidationAndDecisions(t *testing.T) {
 	s.ServeHTTP(w, httptest.NewRequest("POST", "/internal/guardrails/v1/check", strings.NewReader(`{"phase":"pre","tenant":"tenant-a","model":"model","body":{"text":"sensitive"}}`)))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "REDACTED") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestAgentPhasesRemainClosedInNonprod(t *testing.T) {
+	for phase, scan := range map[string]string{"agent_prompt": "pre", "external_egress": "pre", "tool_arguments": "pre", "tool_result": "retrieval", "agent_result": "post"} {
+		t.Run(phase, func(t *testing.T) {
+			audit := &recorder{}
+			service := Service{Policies: policies(t, "nonprod"), Recorder: audit, Inspector: inspectorFunc(func(_ context.Context, request Request, _ ai.AIGuardrailsSpec) (Decision, error) {
+				if request.Phase != scan || !request.Strict {
+					t.Fatalf("wrong agent inspection: %+v", request)
+				}
+				return Decision{}, errors.New("worker unavailable")
+			})}
+			_, err := service.Check(t.Context(), Request{Phase: phase, Tenant: "tenant-a", Model: "model", Body: json.RawMessage(`{}`)})
+			if err == nil || len(audit.actions) != 1 || audit.actions[0] != "filter.failure.closed" {
+				t.Fatal("agent failure opened", err, audit.actions)
+			}
+		})
+	}
+	audit := &recorder{}
+	service := Service{Policies: policies(t, "nonprod"), Recorder: audit, Inspector: inspectorFunc(func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error) {
+		t.Fatal("grounding incorrectly delegated to injection classifier")
+		return Decision{}, nil
+	})}
+	if _, err := service.Check(t.Context(), Request{Phase: "rag_grounding", Tenant: "tenant-a", Model: "model", Body: json.RawMessage(`{}`)}); err == nil {
+		t.Fatal("unsupported grounding accepted")
+	}
+}
+
+func TestStrictNonprodRequestClosesOnInspectionFailure(t *testing.T) {
+	audit := &recorder{}
+	service := Service{Policies: policies(t, "nonprod"), Recorder: audit, Inspector: inspectorFunc(func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error) {
+		return Decision{}, errors.New("worker unavailable")
+	})}
+	if _, err := service.Check(t.Context(), Request{Strict: true, Phase: "pre", Tenant: "tenant-a", Model: "model", Body: json.RawMessage(`{}`)}); err == nil {
+		t.Fatal("strict request opened")
+	}
+}
+
+func TestStrictWireContract(t *testing.T) {
+	audit := &recorder{}
+	service := &Service{Policies: policies(t, "nonprod"), Recorder: audit, Inspector: inspectorFunc(func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error) {
+		return Decision{}, errors.New("worker unavailable")
+	})}
+	server := httptest.NewServer(service)
+	defer server.Close()
+	hook := gatewayrails.HTTP{URL: server.URL + "/internal/guardrails/v1/check", Failure: func(context.Context, gatewayrails.Request, error) (gatewayrails.Decision, error) {
+		t.Fatal("strict transport used nonprod fallback")
+		return gatewayrails.Decision{}, nil
+	}}
+	for _, strict := range []bool{true, false} {
+		decision, err := hook.Check(t.Context(), gatewayrails.Request{Strict: strict, Phase: "pre", Tenant: "tenant-a", Model: "model", Body: json.RawMessage(`{}`)})
+		if strict && err == nil {
+			t.Fatal("strict wire request opened")
+		}
+		if !strict && (err != nil || decision.Action != "allow") {
+			t.Fatal("nonprod policy changed", err)
+		}
+	}
+	if len(audit.actions) != 2 || audit.actions[0] != "filter.failure.closed" || audit.actions[1] != "filter.failure.open" {
+		t.Fatal(audit.actions)
 	}
 }

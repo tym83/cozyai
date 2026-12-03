@@ -151,7 +151,7 @@ a substitute for held-out acceptance.
 The dedicated lifecycle CI job uses a real Kubernetes API and namespace
 controller with Postgres/OpenBao to verify content-key finalizers during transit
 outages, recovery, same-name recreation and tier namespace cascading deletion.
-The owning AISystem task's CRD is pinned for this isolated test; no shared workshop
+The merged AISystem CRD is used for this isolated test; no shared workshop
 CRDs or applications are modified. It does not replace verification of AEP's
 organization-to-tier deletion trigger. See S3 for the opt-in standalone driver.
 
@@ -191,3 +191,13 @@ Reference: https://github.com/seaweedfs/seaweedfs/wiki/S3-Object-Lock-and-Retent
 Content read targets require a canonical UUID and a valid namespace label before
 identity lookup or auditing, so malformed free-form IDs cannot be persisted as
 content in denial metadata. Malformed references return 400 without echoing input.
+
+Agent/MCP inspection uses strict failure handling, including on nonprod. The
+service accepts agent_prompt/external_egress/tool_arguments as input scans,
+tool_result as an untrusted retrieval scan, and agent_result as an output scan.
+It records the original phase. The gateway sends strict=true, which also disables
+transport fail-open fallback. rag_grounding is not mapped to injection detection:
+that separate factual-grounding capability requires its own checker and currently
+fails closed. Bind policies explicitly to the agent, provider model or server/tool
+selector sent by the agents component. The content tables use migration 0007,
+after the merged agent-key-binding migration.

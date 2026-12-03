@@ -15,6 +15,7 @@ import (
 // Request and Decision deliberately match the gateway's HTTP contract without
 // importing a component implementation package.
 type Request struct {
+	Strict bool            `json:"strict,omitempty"`
 	Phase  string          `json:"phase"`
 	Tenant string          `json:"tenant"`
 	Model  string          `json:"model"`
@@ -38,7 +39,19 @@ type Service struct {
 }
 
 func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
-	if r.Phase != "pre" && r.Phase != "post" && r.Phase != "retrieval" && r.Phase != "stream" && r.Phase != "policy" {
+	inspection := r
+	switch r.Phase {
+	case "agent_prompt", "external_egress", "tool_arguments":
+		inspection.Phase, r.Strict = "pre", true
+	case "tool_result":
+		inspection.Phase, r.Strict = "retrieval", true
+	case "agent_result":
+		inspection.Phase, r.Strict = "post", true
+	}
+	inspection.Strict = r.Strict
+	// rag_grounding requires a separate entailment/grounding checker. Never
+	// treat an injection classifier's allow decision as proof of grounding.
+	if inspection.Phase != "pre" && inspection.Phase != "post" && inspection.Phase != "retrieval" && inspection.Phase != "stream" && inspection.Phase != "policy" {
 		return Decision{}, errors.New("invalid phase")
 	}
 	if !json.Valid(r.Body) {
@@ -56,7 +69,7 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 		ms = 1000
 	}
 	inspectCtx, cancel := context.WithTimeout(ctx, time.Duration(ms)*time.Millisecond)
-	d, err := s.Inspector.Inspect(inspectCtx, r, p.Spec)
+	d, err := s.Inspector.Inspect(inspectCtx, inspection, p.Spec)
 	cancel()
 	action := d.Action
 	if err == nil && (action != "allow" && action != "mask" && action != "block" || action == "mask" && !json.Valid(d.Body)) {
@@ -64,7 +77,7 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	}
 	if err != nil {
 		action = "filter.failure.closed"
-		if p.Spec.Tier == "nonprod" {
+		if p.Spec.Tier == "nonprod" && !r.Strict {
 			action = "filter.failure.open"
 			d = Decision{Action: "allow"}
 		}
@@ -74,7 +87,7 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	if recordErr := s.Recorder.Record(ctx, r, p, action); recordErr != nil {
 		return Decision{}, recordErr
 	}
-	if err != nil && p.Spec.Tier != "nonprod" {
+	if err != nil && (p.Spec.Tier != "nonprod" || r.Strict) {
 		return Decision{}, err
 	}
 	return d, nil

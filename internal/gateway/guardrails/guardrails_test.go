@@ -45,3 +45,19 @@ func TestTimeout(t *testing.T) {
 		t.Fatal("timeout ignored")
 	}
 }
+
+func TestStrictRequestsNeverUseFailureFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer server.Close()
+	fallback := 0
+	hook := HTTP{URL: server.URL, Failure: func(context.Context, Request, error) (Decision, error) {
+		fallback++
+		return Decision{Action: "allow"}, nil
+	}}
+	if _, err := hook.Check(t.Context(), Request{Strict: true, Phase: "tool_result", Body: []byte(`{}`)}); err == nil || fallback != 0 {
+		t.Fatal("strict request used fallback")
+	}
+	if decision, err := hook.Check(t.Context(), Request{Phase: "pre", Body: []byte(`{}`)}); err != nil || decision.Action != "allow" || fallback != 1 {
+		t.Fatal("regular policy fallback changed")
+	}
+}
