@@ -85,6 +85,8 @@ func TestPostgresWorkerLoad(t *testing.T) {
 			_ = cl.Delete(ctx, ns)
 		})
 		system.SetUID("")
+		system.SetResourceVersion("")
+		policy.ResourceVersion = ""
 		system.SetNamespace(namespace)
 		policy.Namespace = namespace
 		_ = unstructured.SetNestedField(system.Object, "test-owner", "spec", "owner")
