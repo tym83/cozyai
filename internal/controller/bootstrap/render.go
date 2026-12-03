@@ -81,7 +81,13 @@ func Releases(c Config, source workload.Source, cluster string) []*unstructured.
 			"chart":      map[string]any{"spec": map[string]any{"chart": ch.Path, "version": ch.Version, "reconcileStrategy": "Revision", "sourceRef": map[string]any{"kind": "GitRepository", "name": release}}},
 			"install":    map[string]any{"createNamespace": true, "crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}},
 			"upgrade":    map[string]any{"crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}}, "values": values}
-		out = append(out, object("helm.toolkit.fluxcd.io", "v2", "HelmRelease", c.Tenant, release, spec, c.Tenant))
+		hr := object("helm.toolkit.fluxcd.io", "v2", "HelmRelease", c.Tenant, release, spec, c.Tenant)
+		// Cozystack's tenant Flux shard can resolve and reach ComputePlane
+		// Service addresses from the workload kubeconfig (as in AEP delivery).
+		metadata := hr.GetLabels()
+		metadata["sharding.fluxcd.io/key"] = "tenants"
+		hr.SetLabels(metadata)
+		out = append(out, hr)
 	}
 	return out
 }
