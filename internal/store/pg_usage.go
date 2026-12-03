@@ -151,3 +151,10 @@ func (s *PGUsageEvents) ExternalSpend(ctx context.Context, tenants []string, pro
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(spent+held),0)::text FROM external_usage_daily WHERE tenant=ANY($1) AND provider=$2 AND currency=$3 AND day >= ($4::timestamptz AT TIME ZONE 'UTC')::date`, tenants, provider, currency, since).Scan(&total)
 	return total, err
 }
+
+// ExternalHeld supplies non-invoiced reservations when rebuilding shared tenant budgets.
+func (s *PGUsageEvents) ExternalHeld(ctx context.Context, tenant, currency string, since time.Time) (string, error) {
+	var held string
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(held),0)::text FROM external_usage_daily WHERE tenant=$1 AND currency=$2 AND day >= ($3::timestamptz AT TIME ZONE 'UTC')::date`, tenant, currency, since).Scan(&held)
+	return held, err
+}

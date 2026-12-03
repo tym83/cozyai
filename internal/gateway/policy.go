@@ -183,6 +183,21 @@ func (p *Policy) forModel(ctx context.Context, k store.APIKey, model, provider s
 		if _, ok := prices[model]; !ok {
 			return nil, price, apierr.New(503, apierr.CodeUnavailable, "no token price for budget reservation")
 		}
+		if h, ok := p.History.(interface {
+			ExternalHeld(context.Context, string, string, time.Time) (string, error)
+		}); ok {
+			held, err := h.ExternalHeld(ctx, k.Tenant, u.Spec.Currency, periodAt(string(u.Spec.Budget.Period), now))
+			if err != nil {
+				return nil, price, err
+			}
+			units, err := limits.Money(held)
+			if err != nil || units < 0 || units > 1<<52-spent {
+				return nil, price, apierr.New(503, apierr.CodeUnavailable, "external hold history invalid")
+			}
+			spent += units
+		} else if provider != "" {
+			return nil, price, apierr.New(503, apierr.CodeUnavailable, "external hold history unavailable")
+		}
 		out[1].Budget = n
 		out[1].Spent = spent
 		out[1].Period = periodAt(string(u.Spec.Budget.Period), now).Format(time.RFC3339)
