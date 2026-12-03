@@ -77,6 +77,9 @@ func TestPostgresContentModesAndDeletion(t *testing.T) {
 	if err := s.Destroy(ctx, "never-used"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Destroy(ctx, "never-used"); err != nil {
+		t.Fatal("retry of unused system deletion", err)
+	}
 	sys.UID = "never-used"
 	if err := s.Write(ctx, sys, "pre", "allow", nil); err == nil {
 		t.Fatal("deletion/enrollment race")

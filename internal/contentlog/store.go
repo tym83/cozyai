@@ -42,6 +42,9 @@ type Event struct {
 // AppendAudit persists before returning success. The forwarder sends the same
 // immutable event ID on retries; the AEP collector owns WORM/hash-chain export.
 func AppendAudit(ctx context.Context, tx pgx.Tx, action, actor, tenant, resource string) error {
+	if action == "" || actor == "" || tenant == "" || resource == "" {
+		return errors.New("missing audit identity")
+	}
 	e := Event{Version: "aep.audit/v1", ID: uuid.NewString(), Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "cozyai.guardrails", Action: action, Actor: actor, Organization: tenant, Resource: resource}
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -154,6 +157,11 @@ func (s *Store) Destroy(ctx context.Context, uid string) error {
 	// disabled key awaiting retry, never allow recreation after key destruction.
 	if err = s.Crypto.Destroy(ctx, key); err != nil {
 		return err
+	}
+	// A deletion that won the race before first use has only a UID tombstone;
+	// it never created a key/content record and has no tenant audit identity.
+	if tenant == "" && name == "" {
+		return nil
 	}
 	return s.Audit(ctx, "content.crypto-shred", "controller", tenant, name)
 }
