@@ -20,7 +20,7 @@ const MaxTextBytes = 4 << 20
 const MaxResultBytes = 6*MaxTextBytes + 4096
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-var attemptPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var attemptPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // ReadResult binds parser output to a trusted source snapshot and fresh source
 // ACL. Permissions are never accepted from a parser, document, or upload body.

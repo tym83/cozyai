@@ -88,7 +88,7 @@ def convert(data, kind):
 
 
 def process(input_path, output_dir, digest, attempt, kind, converter=convert):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", attempt) or kind not in FORMATS:
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", attempt) or kind not in FORMATS:
         raise ValueError("invalid job identity or format")
     data = read_input(input_path, digest)
     if kind == "docx":

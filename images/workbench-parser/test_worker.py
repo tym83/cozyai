@@ -77,6 +77,11 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worker.inspect_docx(data.getvalue())
 
+    def test_invalid_attempt_rejected_before_reading_file(self):
+        for attempt in ("ends-with-", "-starts", "A", "a" * 64):
+            with self.subTest(attempt=attempt), self.assertRaises(ValueError):
+                worker.process("/nonexistent", self.root, self.digest, attempt, "md")
+
     def test_docx_preflight_accepts_bounded_package(self):
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as z:

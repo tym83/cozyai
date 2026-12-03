@@ -241,3 +241,20 @@ func TestResultAndCleanupLifecycle(t *testing.T) {
 		t.Fatal("organization deleted")
 	}
 }
+
+func TestAttemptMustBeKubernetesLabelCompatible(t *testing.T) {
+	for _, attempt := range []string{"ends-with-", "-starts-with", strings.Repeat("a", 64), "Upper"} {
+		c := fixture()
+		c.Attempt = attempt
+		if _, err := Build(c); err == nil {
+			t.Fatal("invalid attempt accepted", attempt)
+		}
+	}
+	for _, attempt := range []string{"a", strings.Repeat("a", 63), "valid-2"} {
+		c := fixture()
+		c.Attempt = attempt
+		if _, err := Build(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
