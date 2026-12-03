@@ -83,3 +83,8 @@ The stand publishes SSH on `157.180.61.253:32402` through the shared NodePort
 service and browser access on `pods.workshop.aenix.io` with a per-name certificate.
 SSH tests verify the persisted host key. Raw TCP forwarding is disabled on this
 stand; it requires separately provisioned TCP-domain TLS and is not claimed tested.
+
+`workload-capacity.yaml` owns only the two ComputePlanes' GPU worker memory
+setting (12Gi per worker). The original 6Gi workers cannot schedule a 4Gi GPUPod
+alongside their system services. CPU, disk, replicas and roles remain with the
+existing stand configuration. Applying this setting may roll the worker VMs.
