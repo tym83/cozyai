@@ -43,7 +43,7 @@ spec:
       serverless: {enabled: true}
     images:
       podAccess: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
-      controller: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      controller: {tag: "sha-${COZYAI_CONTROLLER_REVISION}", digest: ""}
       gateway: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
       serverless: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
       meter: {tag: "sha-${COZYAI_IMAGE_REVISION}"}

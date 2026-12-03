@@ -7,6 +7,12 @@ REV="$(git -C "$SOURCE_DIR" rev-parse --verify "$REF^{commit}")"
 [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
 IMAGE_REV="$(git -C "$SOURCE_DIR" rev-parse --verify "${COZYAI_IMAGE_REVISION:-$REV}^{commit}")"
 [[ "$IMAGE_REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
+CONTROLLER_REV="$(git -C "$SOURCE_DIR" rev-parse --verify "${COZYAI_CONTROLLER_REVISION:-$IMAGE_REV}^{commit}")"
+[[ "$CONTROLLER_REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
+if [[ "$CONTROLLER_REV" != "$IMAGE_REV" ]] && ! git -C "$SOURCE_DIR" show "$REV:stand/platform/release.yaml" | grep -q 'COZYAI_CONTROLLER_REVISION'; then
+  echo "Selected stand source does not support a separate controller revision" >&2
+  exit 1
+fi
 # A branch rebase can make a previously deployed commit unreachable to Flux.
 # Keep each deployed source available under a non-moving SHA-named tag.
 PIN="refs/tags/stand-$REV"
@@ -35,9 +41,9 @@ fi
 "$DIR/platform/secrets.sh"
 if [[ -f "$DIR/platform/audit.py" ]]; then python3 "$DIR/platform/audit.py"; fi
 apply_release_document() {
-  python3 - "$DIR/platform/release.yaml" "$REV" "$1" "$IMAGE_REV" <<'PYDOC' | "${K[@]}" apply --validate=false -f -
+  python3 - "$DIR/platform/release.yaml" "$REV" "$1" "$IMAGE_REV" "$CONTROLLER_REV" <<'PYDOC' | "${K[@]}" apply --validate=false -f -
 import pathlib, sys
-text = pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]).replace('${COZYAI_IMAGE_REVISION}', sys.argv[4])
+text = pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.argv[2]).replace('${COZYAI_IMAGE_REVISION}', sys.argv[4]).replace('${COZYAI_CONTROLLER_REVISION}', sys.argv[5])
 document = text.split('\n---\n')[int(sys.argv[3])]
 # Older stand revisions pinned a commit; keep the immutable tag invariant.
 if sys.argv[3] == '0':
@@ -89,8 +95,10 @@ if v.get("podAccess", {}).get("enabled", False): components.append("pod-access")
 print(" ".join(components))')"
 [[ -n "$COMPONENTS" ]] || { echo "No components enabled" >&2; exit 1; }
 for component in $COMPONENTS; do
-  "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$IMAGE_REV" --timeout=300s
+  COMPONENT_REV="$IMAGE_REV"
+  if [[ "$component" == controller ]]; then COMPONENT_REV="$CONTROLLER_REV"; fi
+  "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$COMPONENT_REV" --timeout=300s
   "${K[@]}" -n cozy-ai rollout status "deployment/cozyai-$component" --timeout=180s
 done
 python3 "$DIR/platform/smoke.py" --components $COMPONENTS
-printf '\nDeployed chart revision %s, image revision %s; public component health passed\n' "$REV" "$IMAGE_REV"
+printf '\nDeployed chart revision %s, image revision %s, controller revision %s; public component health passed\n' "$REV" "$IMAGE_REV" "$CONTROLLER_REV"
