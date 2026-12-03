@@ -15,6 +15,9 @@ a multilingual Apache-2.0 model covering direct/indirect instruction attacks
 and jailbreak attempts. Model and tokenizer are pinned together, including the
 upstream ANSI-tokenizer fix. Independent bank-corpus validation remains a
 release gate; upstream accuracy claims do not replace local measurements.
+Explicit EN/RU/KK dialogue-override rules complement the classifier. Kazakh is
+not a declared classifier language: the measured Kazakh override fixture is
+blocked by the dialogue rule, not evidence of semantic Kazakh generalization.
 See [K17](../tests/scenarios/k-bank.md).
 
 ```yaml
@@ -46,7 +49,7 @@ spec:
 
 Recognizers validate IIN/BIN checksums, Emirates ID/card Luhn, IBAN mod-97 and
 country lengths, and SSN structural exclusions. Passport detection is the KZ
-`N` + 8 digits format. Phone detection expects an international `+` prefix.
+`N` + 8 digits format. Phones use international `+` or Kazakhstan domestic `87`.
 Unknown/omitted entity actions default to block. Overlapping masked spans are
 merged; any block dominates a mask. An explicit `allow` preserves that entity.
 False positives/negatives are possible; these filters are one control layer.

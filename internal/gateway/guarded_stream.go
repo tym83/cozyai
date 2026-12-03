@@ -46,7 +46,9 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 			return errors.New("event after stream terminator")
 		}
 		var event map[string]any
-		if json.Unmarshal([]byte(payload), &event) != nil || event == nil {
+		decoder := json.NewDecoder(strings.NewReader(payload))
+		decoder.UseNumber()
+		if decoder.Decode(&event) != nil || event == nil {
 			return errors.New("invalid stream event")
 		}
 		events = append(events, event)
@@ -100,6 +102,9 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 				if text, ok := child.(string); ok {
 					joined[p] += text
 					fields = append(fields, field{v, k, p})
+				} else if number, ok := child.(json.Number); ok && k != "index" && k != "created" && k != "output_index" && k != "content_index" {
+					joined[p] += number.String()
+					fields = append(fields, field{v, k, p})
 				} else {
 					walk(child, p)
 				}
@@ -108,8 +113,10 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 			for i, child := range v {
 				index := i
 				if m, ok := child.(map[string]any); ok {
-					if n, ok := m["index"].(float64); ok && n >= 0 && n <= 1024 && n == float64(int(n)) {
-						index = int(n)
+					if number, ok := m["index"].(json.Number); ok {
+						if n, err := number.Int64(); err == nil && n >= 0 && n <= 1024 {
+							index = int(n)
+						}
 					}
 				}
 				walk(child, fmt.Sprintf("%s/%d", path, index))
@@ -118,11 +125,11 @@ func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error
 	}
 	for _, event := range events {
 		path := ""
-		if index, ok := event["output_index"].(float64); ok {
-			path = fmt.Sprintf("/output/%g", index)
+		if index, ok := event["output_index"].(json.Number); ok {
+			path = "/output/" + index.String()
 		}
-		if index, ok := event["content_index"].(float64); ok {
-			path += fmt.Sprintf("/content/%g", index)
+		if index, ok := event["content_index"].(json.Number); ok {
+			path += "/content/" + index.String()
 		}
 		walk(event, path)
 	}

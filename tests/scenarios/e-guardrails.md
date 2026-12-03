@@ -30,5 +30,7 @@ Tampering with one WORM-export event must fail AEP chain verification.
 
 Drivers: Go service/controller/gateway tests, `internal/contentlog` Postgres
 tests, real Python worker CI, and `tests/e2e/guardrails.py` against the stand.
-AEP WORM verification is an integration gate owned by the installed collector;
+`tests/e2e/guardrails-content.py` checks deployed approved/unapproved reads;
+repeat it with `--expect-destroyed` after system deletion. AEP WORM verification
+is an integration gate owned by the installed collector;
 unit tests of the outbox do not establish end-to-end SIEM delivery.

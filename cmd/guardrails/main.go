@@ -89,6 +89,15 @@ func run() error {
 	latency := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "cozyai_guardrails_check_seconds", Help: "Inspection latency including audit and encryption.", Buckets: []float64{.01, .025, .05, .1, .25, .5, 1, 2, 5}})
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(latency)
+	registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "cozyai_guardrails_audit_pending", Help: "Undelivered durable audit events; -1 means database query failed."}, func() float64 {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		var count int64
+		if err := store.Pool.QueryRow(ctx, "SELECT count(*) FROM guardrail_audit_outbox WHERE delivered_at IS NULL").Scan(&count); err != nil {
+			return -1
+		}
+		return float64(count)
+	}))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		defer func() { latency.Observe(time.Since(start).Seconds()) }()
