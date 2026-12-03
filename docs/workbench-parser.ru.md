@@ -89,3 +89,32 @@ digest, неизменяемость результата, отсутствие 
 ПО; это необходимо согласовать с правилом OSI-only до выпуска. Успешная сборка
 не означает одобрения состава зависимостей. Python lock закрепляет версии и хэши;
 команда обновления указана в его заголовке.
+
+### Драйвер AppCluster-стенда
+
+`tests/e2e/workbench_parser.go` проверяет реальные CNI и sandbox runtime:
+
+```sh
+GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e --fixture-digest
+GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e \
+  --kubeconfig /secure/management.kubeconfig --context approved-management \
+  --config /secure/parser-stand.json
+```
+
+JSON содержит `parser` (Config выше: напечатанный fixture digest, `format: md`,
+новый ID попытки, tenant с префиксом `tenant-workbench-e2e-`) и `targets`:
+1–8 объектов `{ "ip": "...", "port": 443 }`. Нужны согласованные доступные
+TCP-адреса gateway/источников/DNS; URL, loopback, multicast и unspecified запрещены.
+Драйвер сам разрешает AppCluster через kubeconfig организации на management и
+не принимает существующий namespace попытки. Загружается только встроенный
+открытый англо-русско-казахский fixture, не пользовательские файлы.
+
+Сначала временное разрешение применяется только к публичному baseline probe:
+нужны **100 успешных TCP-соединений до и 100 после окна отказов** из того же образа/runtime. После удаления
+исключения новый sandbox pod должен получить **100 отказов**. Затем драйвер
+записывает fixture, запускает настоящий parser Job, проверяет Unicode и метаданные
+без вывода текста, удаляет namespace. Успех выдаётся только после подтверждённого
+удаления namespace за 60 с; parser Job ограничен 185 с с запасом на завершение.
+При ошибке выполняется попытка очистки собственного namespace и возвращается
+ненулевой код. Kubeconfig, context и разрешённый fixture задаются явно.
+На реальном стенде драйвер пока не запускался.

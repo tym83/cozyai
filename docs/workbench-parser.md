@@ -114,3 +114,33 @@ and both architecture/runtime tests are still required. In particular, newer
 NumPy metadata declares bundled CC0 material alongside software licenses; that
 must be reconciled with the distribution's OSI-only rule before release. Do not
 infer an approved dependency inventory from a successful image build.
+
+### AppCluster stand driver
+
+`tests/e2e/workbench_parser.go` exercises the actual CNI and sandbox runtime:
+
+```sh
+GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e --fixture-digest
+GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e \
+  --kubeconfig /secure/management.kubeconfig --context approved-management \
+  --config /secure/parser-stand.json
+```
+
+The fixture JSON contains `parser` (the Config above, with the printed fixture
+digest, `format: md`, a new attempt ID, and a tenant whose name starts with
+`tenant-workbench-e2e-`) and `targets`: 1–8 explicit `{ "ip": "...", "port": 443 }`
+objects. Choose approved, reachable gateway/source/DNS TCP targets; no URL,
+loopback, multicast or unspecified address is accepted. Only the embedded public
+English/Russian/Kazakh fixture is staged. The driver resolves the organization's
+AppCluster kubeconfig from management and refuses to adopt an existing attempt.
+
+It temporarily permits only a public baseline probe to connect to those targets
+and requires **100 successful connections before and 100 after the denial window** from the exact parser image/runtime.
+It removes that exception and requires **100 denied connections** from a new
+sandbox pod. It then stages the public Markdown file, runs the real parser Job,
+verifies Unicode/correlation metadata without printing content, and deletes the
+namespace. Successful output requires verified namespace deletion within 60 s;
+parser Job completion is limited to 185 s including termination allowance.
+Failures perform best-effort owned-namespace cleanup and exit nonzero. Permission
+to run this fixture must be supplied explicitly; no default stand or customer
+namespace is selected. This driver has not been run against the stand yet.

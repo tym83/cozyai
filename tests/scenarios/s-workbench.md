@@ -24,3 +24,9 @@ pass against the actual shipped UI, APIs, backups and export routes.
 - Stand still required: run the same fixture through Runner with the deployed
   AppCluster gVisor/Kata and CNI; 100 network probes to DNS, metadata, gateway and
   source services must all fail. Docker network=none is not CNI evidence.
+
+The executable stand driver is `go run ./tests/e2e --config ... --kubeconfig ...
+--context ...`: 200 successful baseline connections (100 before/100 after), 100 denied sandbox
+connections, successful public Unicode parse <=185 s, verified disposable
+namespace cleanup <=60 s. Fixture validation is unit-tested; actual stand
+execution remains required. See `docs/workbench-parser.md` for explicit scope.
