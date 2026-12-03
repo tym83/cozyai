@@ -15,6 +15,7 @@ import (
 	"github.com/tym83/cozyai/internal/controller/gpupod"
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/controller/model"
+	"github.com/tym83/cozyai/internal/controller/sandbox"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/gitops"
 	"github.com/tym83/cozyai/internal/version"
@@ -46,6 +47,7 @@ func run() error {
 	flag.BoolVar(&showVersion, "version", false, "Print build version")
 	flag.StringVar(&opts.ControllerNamespace, "namespace", opts.ControllerNamespace, "Platform namespace")
 	flag.StringVar(&opts.ProviderNamespace, "provider-namespace", opts.ProviderNamespace, "Provider workload namespace")
+	flag.StringVar(&opts.SandboxDNSImage, "sandbox-dns-image", "", "Digest-pinned CoreDNS image for sandbox-local DNS")
 	flag.StringVar(&opts.Domain, "domain", "", "Platform domain")
 	flag.StringVar(&opts.WorkloadIngressClass, "workload-ingress-class", "nginx", "Workload ingress class")
 	flag.StringVar(&opts.WorkloadIngressIssuer, "workload-ingress-issuer", "letsencrypt-prod", "Workload ClusterIssuer")
@@ -125,6 +127,7 @@ func run() error {
 		setupAPIKeys,
 		model.Setup,
 		inference.Setup,
+		sandbox.Setup,
 		approval.Setup,
 		gpupod.Setup,
 		bootstrap.Setup,

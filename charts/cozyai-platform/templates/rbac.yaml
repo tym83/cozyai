@@ -126,6 +126,12 @@ rules:
   - apiGroups: ["ai.aenix.io"]
     resources: ["sandboxpools", "usagepolicies"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
 {{- end }}
 {{- range $key, $name := dict "gateway" "gateway" "serverless" "serverless" "meter" "meter" "sandboxApi" "sandbox-api" }}
 {{- if (index $.Values.components $key).enabled }}

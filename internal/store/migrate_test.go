@@ -166,7 +166,13 @@ func schemaContracts(t *testing.T, pool *pgxpool.Pool) {
 	if _, err := listener.Exec(ctx, "LISTEN "+NotifyChannelAPIKeys); err != nil {
 		t.Fatal(err)
 	}
-	id := "00000000-0000-0000-0000-000000000001"
+	// NOTIFY channels are database-wide even when tests use separate schemas.
+	// Deliberately queue an unrelated key change to cover concurrent packages.
+	mustExec(t, pool, "SELECT pg_notify($1, $2)", NotifyChannelAPIKeys, "unrelated-key")
+	var id string
+	if err := pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
 	mustExec(t, pool, `INSERT INTO api_keys (id, prefix, hmac, hmac_key_id, owner_kind, owner, tenant, allowed_cidrs) VALUES ($1, 'cz-aaaa', '\x01', 'v1', 'user', 'alice', 'tenant-a', '{10.0.0.0/8}')`, id)
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

@@ -276,3 +276,20 @@ podAccess:
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
+
+sandboxApi:
+  replicas: 2
+  meterURL: http://cozyai-meter:8090
+  # Required at runtime: DATABASE_URL and hmac-keys.json (id -> base64 key).
+  credentialsSecret: cozyai-sandbox-api
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  ingress:
+    enabled: false
+    className: tenant-root
+    host: ""
+    tlsSecret: ""
