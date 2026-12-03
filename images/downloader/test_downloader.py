@@ -86,3 +86,15 @@ class Provenance(unittest.TestCase):
         self.assertEqual(bom['dependencies'][0]['dependsOn'],
                          ['urn:cozyai:ClusterModel:base', 'sha256:abc/dataset/0'])
         self.assertNotIn('private-secret', json.dumps(bom))
+
+class HuggingFaceEndpoint(unittest.TestCase):
+    def test_empty_environment_does_not_override_public_url(self):
+        import os
+        from unittest.mock import Mock, patch
+        module = Mock()
+        module.HfApi.return_value.list_repo_files.return_value = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for endpoint, expected in [('', 'https://huggingface.co'), ('https://mirror.example', 'https://mirror.example')]:
+                with self.subTest(endpoint=endpoint), patch.dict(os.environ, {'HF_ENDPOINT': endpoint}), patch.dict('sys.modules', {'huggingface_hub': module}):
+                    downloader.fetch({'huggingFace': {'repo': 'owner/model', 'revision': 'pinned'}}, Path(tmp))
+                    self.assertEqual(module.HfApi.call_args.kwargs['endpoint'], expected)
