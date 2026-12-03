@@ -1,0 +1,122 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tym83/cozyai/internal/workbench/rag"
+)
+
+func TestGroundedAnswerPipeline(t *testing.T) {
+	for _, scenario := range []string{"success", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed"} {
+		t.Run(scenario, func(t *testing.T) {
+			now := time.Now()
+			generated, judged, checks := 0, 0, 0
+			var logs bytes.Buffer
+			k := Knowledge{Name: "kb", EmbeddingModel: "embed", Dimensions: 2, AnswerModel: "answer-model", GroundingModel: "judge", GroundingThresholdPercent: 90}
+			upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if r.URL.Path == "/embeddings" || r.URL.Path == "/chat/completions" {
+					if r.Header.Get("Authorization") != "Bearer alice" || r.Header.Get("X-Tenant") != "tenant-bank" {
+						t.Error("user identity lost")
+					}
+				}
+				switch r.URL.Path {
+				case "/embeddings":
+					_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":[1,2]}]}`))
+				case "/chat/completions":
+					var content string
+					switch body["model"] {
+					case "answer-model":
+						generated++
+						content = `{"answer":"private-answer","citations":["c1"]}`
+						if scenario == "invented-citation" {
+							content = `{"answer":"private-answer","citations":["fabricated"]}`
+						}
+					case "judge":
+						judged++
+						if scenario == "judge-unavailable" {
+							w.WriteHeader(503)
+							return
+						}
+						content = `{"supported_percent":95,"citations":["c1"]}`
+						if scenario == "judge-rejects" {
+							content = `{"supported_percent":89,"citations":["c1"]}`
+						}
+						if scenario == "configuration-changed" {
+							k.Suspended = true
+						}
+					default:
+						t.Error("client controlled model")
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": content}}}})
+				default:
+					if r.Header.Get("api-key") != "read-only" {
+						t.Error("index credential missing")
+					}
+					must := body["filter"].(map[string]any)["must"].([]any)
+					if len(must) < 4 {
+						t.Fatal("mandatory ACL filter absent")
+					}
+					scroll := strings.Contains(r.URL.Path, "scroll")
+					if scroll {
+						checks++
+						if r.URL.Query().Get("consistency") != "all" || len(must) != 5 {
+							t.Error("snapshot check does not bind IDs/replicas")
+						}
+					}
+					points := []any{}
+					for _, id := range []string{"c1", "c2"} {
+						revoked := scenario == "empty" || (scenario == "revoked-before-generation" && scroll) || (scenario == "revoked-during-generation" && generated > 0) || (scenario == "uncited-revoked" && generated > 0 && id == "c2") || (scenario == "revoked-during-judge" && judged > 0)
+						if revoked {
+							continue
+						}
+						text := "private-source-" + id
+						if scenario == "changed-content" && generated > 0 {
+							text = "changed source"
+						}
+						points = append(points, map[string]any{"id": id, "payload": map[string]any{"tenant": "tenant-bank", "knowledge_base": "kb", "document": "doc-" + id, "groups": []string{"risk"}, "acl_checked_at": now.UnixMilli(), "text": text}})
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"points": points}})
+				}
+			}))
+			defer upstream.Close()
+			server := Server{Tenant: "tenant-bank", Auth: authenticator(func(context.Context, string) (rag.Principal, error) {
+				return rag.Principal{Tenant: "tenant-bank", Subject: "alice", Groups: []string{"risk"}, ValidUntil: now.Add(time.Hour)}, nil
+			}), Knowledge: func() (Knowledge, error) { return k, nil }, Gateway: rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport}, Index: rag.Qdrant{Collection: "kb", Client: rag.JSONClient{BaseURL: upstream.URL, APIKey: "read-only", Transport: upstream.Client().Transport}}, Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+			r := httptest.NewRequest("POST", "/v1/answer", strings.NewReader(`{"query":"private-question"}`))
+			r.Header.Set("Authorization", "Bearer alice")
+			w := httptest.NewRecorder()
+			server.Handler().ServeHTTP(w, r)
+			if scenario == "success" {
+				if w.Code != 200 || !strings.Contains(w.Body.String(), "private-answer") || checks != 3 || generated != 1 || judged != 1 {
+					t.Fatalf("status %d checks %d generation %d judge %d: %s", w.Code, checks, generated, judged, w.Body.String())
+				}
+			} else if w.Code == 200 || strings.Contains(w.Body.String(), "private-") {
+				t.Fatalf("unverified answer exposed: %d %s", w.Code, w.Body.String())
+			}
+			if (scenario == "empty" || scenario == "revoked-before-generation") && generated != 0 {
+				t.Fatal("generation saw forbidden/no evidence")
+			}
+			if scenario == "uncited-revoked" && judged != 0 {
+				t.Fatal("uncited revoked evidence reached judge")
+			}
+			if strings.Contains(logs.String(), "private-") {
+				t.Fatal("content persisted in audit")
+			}
+			if w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("cache protection absent")
+			}
+		})
+	}
+}

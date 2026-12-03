@@ -106,7 +106,7 @@ admits REST only from same-namespace pods labelled `ai.aenix.io/qdrant-access:
 for retrieval and the write key only in trusted ingestion jobs. Telemetry and
 unlisted egress are disabled. TCP readiness proves only a listening socket;
 stand acceptance must query `/readyz` and `/cluster` with mTLS and demonstrate
-quorum recovery. Collection/index creation, snapshot export to the organization
+quorum recovery. Automatic controller-driven collection provisioning, snapshot export to the organization
 bucket, restore testing and certificate rotation of peer connections remain
 release work; the snapshot staging directory is ephemeral, not a backup.
 
@@ -137,9 +137,8 @@ use the same user token with `X-Tenant`; Qdrant credentials never reach callers.
 The mandatory prefilter includes tenant, knowledge base, current user groups and
 source ACL freshness. Qdrant payload must contain `tenant`, `knowledge_base`,
 `document`, `groups`, `acl_checked_at` (Unix milliseconds), `text` and a UUID point
-ID. Create indexes on the three keyword identity/group fields and integer
-`acl_checked_at`, with the configured vector dimension; automated provisioning
-remains pending.
+ID. Provision the collection with the separate `workbench-index` command below;
+retrieval needs only the read-only key.
 
 A source grant expires after 14 minutes even if synchronization fails. Requests
 have a 30-second deadline. Future timestamps, empty groups and unknown principals
@@ -154,8 +153,8 @@ unfinished. No untrusted document upload API is exposed.
 
 The grounding helper calls an approved judge through the gateway, requires a
 bounded score and known source IDs, and fails closed on malformed output or
-unavailability. It is not a proof of factual correctness and is not yet composed
-into an answer-generation API. Audit output currently contains subject and chunk
+unavailability. It is not a proof of factual correctness. The `/v1/answer` API composes retrieval,
+generation and this check, with current source authorization between stages. Audit output currently contains subject and chunk
 IDs only; durable AEP audit delivery remains pending. HTTP bodies and tokens are
 not logged.
 
@@ -179,3 +178,40 @@ See [E/J gates](../tests/scenarios/e-workbench.md) and
 [S/K gates](../tests/scenarios/s-workbench.md). Local unit tests and chart rendering
 are distinct from stand acceptance. Missing stand fixtures must never be reported
 as passing E5/E6/J4/J5. `workbench.DONE` must not exist while these gaps remain.
+
+## Grounded answers and index provisioning
+
+`POST /v1/answer` accepts the same `query`/`limit` JSON and user bearer token as
+search. Enable it in projected configuration with `answerModel`, `groundingModel`
+and optional `groundingThresholdPercent` (default 90), `maxAnswerTokens` (default
+1024, maximum 4096). No model can be chosen in the request body. All model calls
+use the gateway and the requesting user's identity. No authorized evidence means
+HTTP 422 without a generation call. Generation accepts bounded JSON containing
+`answer` and unique retrieved `citations`; truncated, refused, tool-calling or
+malformed output is discarded. Evidence is limited to 256 KiB, and the entire
+pipeline shares the 30-second deadline.
+
+The API re-reads **all** model-input chunks (including uncited inputs) through
+Qdrant's current ACL filter before generation, before judging and before returning
+an answer, using `consistency=all`. Missing chunks, changed content, revoked ACLs,
+expired identity or changed knowledge configuration discard the buffered answer.
+The judge sees only the cited evidence. Responses are non-streaming/no-store;
+logs contain IDs, never source, question or answer text. This does not yet supply
+LibreChat persistence or authorization for saved history.
+
+The workbench image also contains `/workbench-index`, a one-shot mTLS provisioner:
+
+```sh
+/workbench-index --qdrant https://qdrant.organization.example:6333   --collection kb-immutable-uid --dimensions 1024   --api-key-file /etc/workbench/qdrant/api-key   --client-cert /etc/workbench/mtls/tls.crt   --client-key /etc/workbench/mtls/tls.key
+```
+
+Use an isolated trusted Job with the write key; never give that key to search.
+It creates a Cosine collection with replication factor 3/write consistency 2 and
+keyword indexes `tenant`, `knowledge_base`, `document`, `groups`, plus integer
+`acl_checked_at`. Existing vector/replication or index-type mismatches fail with
+no destructive repair. Repeated successful runs make no writes. A concurrent
+creation conflict is accepted only after reading back the requested shape.
+Completion requires observed indexes and green collection state; it is not proof
+of cluster topology or backup health. The controller-driven Job/projection is
+still pending. API contract references: [collection creation](https://api.qdrant.tech/v-1-14-x/api-reference/collections/create-collection),
+[payload indexing](https://qdrant.tech/documentation/manage-data/payload/).

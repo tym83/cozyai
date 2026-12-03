@@ -140,6 +140,11 @@ type KnowledgeSource struct {
 
 // AIKnowledgeBaseSpec declares ingestion, embedding and source permissions.
 type AIKnowledgeBaseSpec struct {
+	// AnswerModel enables grounded answer generation through the gateway.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	AnswerModel string `json:"answerModel,omitempty"`
+
 	// +kubebuilder:validation:MinLength=1
 	AISystem string `json:"aiSystem"`
 	// +kubebuilder:validation:MinLength=1

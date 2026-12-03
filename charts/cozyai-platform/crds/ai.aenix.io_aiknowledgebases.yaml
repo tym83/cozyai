@@ -44,6 +44,11 @@ spec:
               aiSystem:
                 minLength: 1
                 type: string
+              answerModel:
+                description: AnswerModel enables grounded answer generation through
+                  the gateway.
+                minLength: 1
+                type: string
               chunkCharacters:
                 default: 1024
                 format: int32

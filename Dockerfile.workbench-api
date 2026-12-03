@@ -5,7 +5,9 @@ RUN go mod download
 COPY . .
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /workbench-api ./cmd/workbench-api
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /workbench-index ./cmd/workbench-index
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /workbench-api /workbench-api
+COPY --from=build /workbench-index /workbench-index
 USER 65532:65532
 ENTRYPOINT ["/workbench-api"]

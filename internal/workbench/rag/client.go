@@ -62,7 +62,7 @@ func (c JSONClient) call(ctx context.Context, method, path string, body, out any
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("service returned HTTP %d", resp.StatusCode)
+		return &HTTPStatusError{Code: resp.StatusCode}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 	if err != nil {
@@ -231,3 +231,8 @@ func (q Qdrant) Revoke(ctx context.Context, tenant, kb, document string) error {
 	}
 	return q.Client.call(ctx, http.MethodPost, path, map[string]any{"filter": map[string]any{"must": must}}, nil)
 }
+
+// HTTPStatusError preserves only the status, never upstream response content.
+type HTTPStatusError struct{ Code int }
+
+func (e *HTTPStatusError) Error() string { return fmt.Sprintf("service returned HTTP %d", e.Code) }

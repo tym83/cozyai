@@ -22,11 +22,14 @@ type Authenticator interface {
 
 // Knowledge is read from a Kubernetes-projected configuration on every call.
 type Knowledge struct {
-	Name           string `json:"name"`
-	EmbeddingModel string `json:"embeddingModel"`
-	GroundingModel string `json:"groundingModel"`
-	Dimensions     int    `json:"dimensions"`
-	Suspended      bool   `json:"suspended"`
+	AnswerModel               string `json:"answerModel,omitempty"`
+	GroundingThresholdPercent int    `json:"groundingThresholdPercent,omitempty"`
+	MaxAnswerTokens           int    `json:"maxAnswerTokens,omitempty"`
+	Name                      string `json:"name"`
+	EmbeddingModel            string `json:"embeddingModel"`
+	GroundingModel            string `json:"groundingModel"`
+	Dimensions                int    `json:"dimensions"`
+	Suspended                 bool   `json:"suspended"`
 }
 type Server struct {
 	Tenant    string
@@ -41,9 +44,12 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /v1/search", s.search)
+	mux.HandleFunc("POST /v1/answer", s.answer)
 	return mux
 }
-func (s *Server) search(w http.ResponseWriter, r *http.Request) {
+func (s *Server) search(w http.ResponseWriter, r *http.Request) { s.respond(w, r, false) }
+func (s *Server) answer(w http.ResponseWriter, r *http.Request) { s.respond(w, r, true) }
+func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	fail := func(status int, code string) {
@@ -65,6 +71,10 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	k, err := s.Knowledge()
 	if err != nil || k.Name == "" || k.Suspended {
 		fail(503, "knowledge_unavailable")
+		return
+	}
+	if answerRequested && (k.AnswerModel == "" || k.GroundingModel == "" || k.GroundingThresholdPercent < 0 || k.GroundingThresholdPercent > 100 || k.MaxAnswerTokens < 0 || k.MaxAnswerTokens > 4096) {
+		fail(503, "answer_unavailable")
 		return
 	}
 	var input struct {
@@ -103,6 +113,59 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		fail(503, "retrieval_failed")
 		return
 	}
+	var answer rag.Answer
+	if answerRequested {
+		if len(chunks) == 0 {
+			fail(422, "insufficient_evidence")
+			return
+		}
+		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {
+			fail(403, "source_access_changed")
+			return
+		}
+		maxTokens := k.MaxAnswerTokens
+		if maxTokens == 0 {
+			maxTokens = 1024
+		}
+		answer, err = g.Generate(ctx, k.AnswerModel, input.Query, chunks, maxTokens)
+		if err != nil {
+			fail(502, "answer_generation_failed")
+			return
+		}
+		cited := make([]rag.Chunk, 0, len(answer.Citations))
+		for _, id := range answer.Citations {
+			for _, chunk := range chunks {
+				if chunk.ID == id {
+					cited = append(cited, chunk)
+					break
+				}
+			}
+		}
+		// Reauthorize all model inputs, not merely the citations: an answer can be
+		// influenced by uncited evidence whose source was revoked during generation.
+		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {
+			fail(403, "source_access_changed")
+			return
+		}
+		g.GroundingModel = k.GroundingModel
+		threshold := k.GroundingThresholdPercent
+		if threshold == 0 {
+			threshold = 90
+		}
+		if err = g.Grounding(ctx, answer.Text, cited, threshold); err != nil {
+			fail(422, "answer_not_grounded")
+			return
+		}
+		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {
+			fail(403, "source_access_changed")
+			return
+		}
+		current, loadErr := s.Knowledge()
+		if loadErr != nil || current != k {
+			fail(503, "knowledge_changed")
+			return
+		}
+	}
 	// Recheck immediately before serialization so request latency cannot extend
 	// an ACL lease. Do not stream partial results before all checks succeed.
 	now := time.Now().UTC()
@@ -115,7 +178,15 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, chunk.ID)
 	}
 	if s.Logger != nil {
-		s.Logger.InfoContext(ctx, "knowledge_search", "tenant", s.Tenant, "subject", p.Subject, "knowledge_base", k.Name, "chunk_ids", ids)
+		event := "knowledge_search"
+		if answerRequested {
+			event = "knowledge_answer"
+		}
+		s.Logger.InfoContext(ctx, event, "tenant", s.Tenant, "subject", p.Subject, "knowledge_base", k.Name, "chunk_ids", ids)
+	}
+	if answerRequested {
+		_ = json.NewEncoder(w).Encode(answer)
+		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"chunks": chunks})
 }

@@ -635,7 +635,7 @@ and backend-specific overlays live in `config/observability`; see `docs/observab
   Gateway calls use its documented HTTPS OpenAI API and the user's bearer token
   plus `X-Tenant`. The gateway remains the authority for usage/guardrails.
 - `cmd/workbench-api` runs in an organization app cluster, serves TLS on 8443,
-  and currently exposes only `POST /v1/search` and `/healthz`. Identity comes
+  and currently exposes `POST /v1/search`, `POST /v1/answer` and `/healthz`. Identity comes
   exclusively from verified OIDC, never client-supplied tenant/group JSON.
   The workload service port is intentionally separate from management API ports.
 - Qdrant ACL predicates run before vector ranking. Source grants and token group
@@ -651,3 +651,13 @@ and backend-specific overlays live in `config/observability`; see `docs/observab
   runtime state belongs in the organization Cozystack Postgres and artifacts in
   its bucket. Chat, tracing, content policy grants and durable workbench audit
   delivery remain open integration work. See [workbench.md](workbench.md).
+
+Workbench `/v1/answer` shares the search input and OIDC boundary. Its model names
+and grounding threshold come only from Kubernetes-projected configuration.
+Generation and judging use the user bearer token and X-Tenant. All retrieved
+model-input chunks are reauthorized from Qdrant with all-replica consistency
+between stages and before the buffered result is returned. Source content or
+configuration changes invalidate the result. No history is persisted by this
+endpoint. The writer-only `workbench-index` command creates missing collections
+and mandatory ACL indexes; it never alters mismatched existing schemas or drops
+data. This command is separate from the read-only retrieval runtime.
