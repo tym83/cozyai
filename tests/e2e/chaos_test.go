@@ -131,7 +131,7 @@ func encodedCA(t *testing.T, cfg *rest.Config) string {
 
 func meterChaos(t *testing.T, r *result) {
 	// Fail before disruption if the independent required source is not deployed.
-	evidence := independentLifetimes(t, "tenant-aicust1", time.Now().Add(-time.Hour), time.Now())
+	evidence := independentLifetimes(t, "tenant-aicust1", time.Now().Add(-2*time.Minute), time.Now())
 	r.Measured["preflightAuditObjects"] = len(evidence)
 	if len(evidence) == 0 {
 		t.Fatal("API-server audit capture must be enabled before meter chaos")
