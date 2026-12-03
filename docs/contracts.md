@@ -621,3 +621,33 @@ environment variables in Kubernetes. Workload senders require reachable HTTPS an
 authentication. It does not replace the durable audit client or the five-year WORM
 sink. HTTP spans contain fixed operation names and status only. Collector configs
 and backend-specific overlays live in `config/observability`; see `docs/observability.md`.
+## 11. Workbench boundaries (partial implementation)
+
+- `AINotebooks` spec belongs to GitOps/public Kubernetes configuration. Its
+  reconciler exports `Setup(mgr, core.Options)` and is registered in the controller
+  setup slice. It writes only status/finalizer and its UID-owned JupyterHub
+  HelmRelease in the resolved **AppCluster**. Other cluster kinds fail closed.
+- `AIKnowledgeBase` declares source identities, embedding dimensions/model,
+  grounding model/threshold and bounded synchronization cadence. Its runtime
+  projection/reconciler is not implemented yet; creating a CR is not readiness.
+- `internal/workbench` owns reusable retrieval, ingestion and draft-registry
+  functions. It does not import another component's private implementation.
+  Gateway calls use its documented HTTPS OpenAI API and the user's bearer token
+  plus `X-Tenant`. The gateway remains the authority for usage/guardrails.
+- `cmd/workbench-api` runs in an organization app cluster, serves TLS on 8443,
+  and currently exposes only `POST /v1/search` and `/healthz`. Identity comes
+  exclusively from verified OIDC, never client-supplied tenant/group JSON.
+  The workload service port is intentionally separate from management API ports.
+- Qdrant ACL predicates run before vector ranking. Source grants and token group
+  membership expire after 14 minutes; requests last at most 30 seconds. Failed
+  sync never renews a lease. Current source authorization must also govern future
+  history/trace reads; that integration is not yet shipped.
+- MLflow is a draft registry and cannot issue approval. Export creates an
+  immutable signed Model candidate; the catalog scanner computes the authoritative
+  digest. The external AEP `model-approve` handler approves that scanned Model,
+  with `model-promote` remaining a separate operation. No ModelApproval is created
+  by workbench code or inferred from MLflow tags.
+- No workbench configuration tables are added to the platform database. MLflow
+  runtime state belongs in the organization Cozystack Postgres and artifacts in
+  its bucket. Chat, tracing, content policy grants and durable workbench audit
+  delivery remain open integration work. See [workbench.md](workbench.md).

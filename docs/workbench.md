@@ -1,0 +1,157 @@
+# Organization workbench
+
+Status: **partial implementation, not a bank-ready release**. The repository now
+contains notebook reconciliation, a retrieval service and the MLflow draft export
+boundary. It does not yet contain the complete ingestion/connectors, Qdrant
+provisioner, LibreChat history protection or Langfuse integration. Do not enable
+chat/history/traces on the assumption that these protections exist.
+
+## Notebooks
+
+`AINotebooks` is a namespaced `ai.aenix.io/v1alpha1` resource. The platform
+controller resolves the organization workload through `ClusterResolver` and
+requires `AppCluster`. A ComputePlane or management-cluster fallback is refused.
+The application cluster must already run Flux and have an administrator-managed
+`HelmRepository` in the workload namespace. JupyterHub 4.3.1 is the tested chart.
+
+The spec selects chart version, Keycloak issuer/client, explicit allowed groups,
+TLS host/Secret, public HTTPS gateway URL, encrypted storage class and GPU
+profiles. Each profile resolves the actual GPUClass extended resource and
+copies its tolerations. Hub, proxy and notebook images must have SHA-256 digests;
+no synthetic image digest is a deployment default. The chart's extra scheduler,
+prepuller and privileged metadata-blocking init container are disabled. Network
+policies deny general private/public egress; explicitly list IdP, gateway, data
+and workload API destination CIDRs/ports. DNS is limited to kube-system.
+
+Required workload Secrets:
+
+- OIDC: `client-secret`, `crypt-key` (JupyterHub encrypted auth state key).
+- Ingress TLS: normal `tls.crt`/`tls.key`.
+- Registry pull credentials, when required by the chosen chart/runtime.
+
+Keycloak must supply fully qualified, transitively expanded group membership and
+an access token whose audience is accepted by the gateway. JupyterHub uses the
+stable subject as username, PKCE, encrypted auth state and pre-spawn refresh.
+Only the access token enters `OPENAI_API_KEY`; refresh tokens stay at the hub.
+`OPENAI_BASE_URL` and `COZYAI_TENANT` are set. Multi-organization SDK callers must
+send `X-Tenant` explicitly; `COZYAI_TENANT` is not automatically read by the OpenAI
+SDK. A running notebook's access token expires normally; automatic in-session
+refresh has **not** been implemented. Restart/login obtains a fresh token.
+Gateway accounting uses the user's subject rather than a shared API key.
+
+Default idle timeout is 900 seconds; culling checks every 60 seconds. Suspension
+uninstalls the release instead of merely suspending Flux reconciliation. Existing
+user PVCs are retained; verify that storage retention and encryption are enforced
+by the provider. Deletion waits for the owned HelmRelease to disappear. Readiness
+requires Flux's current observed generation. UID ownership prevents adopting or
+deleting another resource's release. Controller readiness is not proof of SSO,
+GPU scheduling, encryption or billing correctness; those need live E6 evidence.
+
+## MLflow draft registry
+
+Install `charts/cozyai-workbench` in the organization application cluster, once
+per tier. MLflow is disabled by default until real, reviewed digest images and
+connection Secrets are supplied. The chart has two replicas, a disruption budget,
+node spreading, restricted containers and an OIDC sidecar. MLflow listens only
+on loopback; the Service exposes the authenticated sidecar. Users need the
+configured organization group. Upstream TLS validation is mandatory.
+
+Provision the backend through Cozystack's `Postgres` application (synchronous
+replica, organization-owned credentials and backups), then project its connection
+through the AEP bridge into the app cluster. `connectionSecret` contains
+`backend-uri` (PostgreSQL with `sslmode=verify-full`), `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`. `caSecret` contains `ca.crt`. `artifactRoot` must be
+`s3://<organization-bucket>/mlflow` and the S3 endpoint must use HTTPS. No SQLite,
+local artifact fallback, MinIO deployment or inline password is supplied.
+Database migration sequencing/rollback and backup restore still need integration
+validation before production installation.
+
+Export reviewed weights from an MLflow run to an immutable OCI artifact, set
+version tags `cozyai.oci=registry/repo@sha256:...` and
+`cozyai.format=safetensors|gguf|onnx`, then run:
+
+```sh
+# Obtain MLFLOW_TRACKING_TOKEN through the organization's OIDC client.
+go run ./cmd/workbench-model --mlflow https://mlflow.bank.example \
+  --registered-model credit --model-version 3 \
+  --namespace tenant-bank-nonprod --name credit-v3 > credit-v3.json
+```
+
+This exports a GitOps **candidate**, with signature verification required and
+remote code disabled. It grants no serving authority. Apply the candidate through
+the nonprod Git workflow; acquisition must independently scan the actual artifact
+and compute `Model.status.digest`. `registry.ApprovalPayload` builds the AEP
+`model-approve` payload only for a Ready Model at the current generation. AEP
+rechecks live state and requires a distinct human approver. The current AEP
+implementation requires an existing scanned Model; consequently the concrete
+sequence is MLflow version → scanned candidate Model → model-approve → approved
+Model → model-promote. MLflow stages/tags never deploy a model. The AEP AI change
+handler is an external integration, not shipped by this branch.
+
+## Retrieval boundary
+
+`cmd/workbench-api` runs in an organization app cluster and serves TLS on 8443.
+Use `-h` for flags. It requires tenant, organization group, HTTPS OIDC issuer and
+audience, HTTPS gateway `/v1`, organization Qdrant HTTPS endpoint/collection,
+`QDRANT_API_KEY`, and serving TLS files. Corporate roots use the standard Go trust
+configuration. Client mTLS certificate wiring remains unfinished.
+
+Project a `knowledge.json` file from the desired Kubernetes configuration:
+
+```json
+{"name":"policies","embeddingModel":"approved-embed","dimensions":1024,"groundingModel":"approved-judge","suspended":false}
+```
+
+The service reloads this file on every call. Automatic AIKnowledgeBase → runtime
+projection and resource reconciliation are not yet implemented; the CRD alone
+does not install a working knowledge base.
+
+`POST /v1/search` accepts only `{"query":"...","limit":10}` (limit 1–100), with
+an OIDC bearer token. Tenant/groups cannot be supplied in JSON. Issuer, audience,
+expiry, subject, organization membership and token age are checked. Embeddings
+use the same user token with `X-Tenant`; Qdrant credentials never reach callers.
+The mandatory prefilter includes tenant, knowledge base, current user groups and
+source ACL freshness. Qdrant payload must contain `tenant`, `knowledge_base`,
+`document`, `groups`, `acl_checked_at` (Unix milliseconds), `text` and a UUID point
+ID. Create indexes on the three keyword identity/group fields and integer
+`acl_checked_at`, with the configured vector dimension; automated provisioning
+remains pending.
+
+A source grant expires after 14 minutes even if synchronization fails. Requests
+have a 30-second deadline. Future timestamps, empty groups and unknown principals
+deny access. Token group freshness has the same hard ceiling. Connectors must
+stamp a real authoritative permission check, including inherited restrictions;
+they may not refresh leases from a cached ACL. The ingestion library replaces
+old document chunks before writing new ones, splits UTF-8 by character, bounds
+embedding batches, preserves ACLs on every chunk and rejects grants that expire
+during embedding. S3, SharePoint, Confluence and file-upload adapters, isolated
+Docling parsing, refresh scheduling and distributed ingestion fencing remain
+unfinished. No untrusted document upload API is exposed.
+
+The grounding helper calls an approved judge through the gateway, requires a
+bounded score and known source IDs, and fails closed on malformed output or
+unavailability. It is not a proof of factual correctness and is not yet composed
+into an answer-generation API. Audit output currently contains subject and chunk
+IDs only; durable AEP audit delivery remains pending. HTTP bodies and tokens are
+not logged.
+
+## Chat, traces and licensing
+
+LibreChat and Langfuse are **not deployed** by this implementation. Encryption of
+all chat storage paths, current-ACL rechecks of history/traces, content-log-access
+grants and OpenBao crypto-destruction still need implementation and live tests.
+The generic gateway guardrail HTTP hook alone does not supply those controls.
+
+LibreChat requires MongoDB; [upstream configuration](https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/config)
+and [MongoDB's licensing FAQ](https://www.mongodb.com/legal/licensing/server-side-public-license/faq)
+confirm that this dependency needs an explicit distribution decision under the
+OSI-only requirement. No MongoDB server or unverified compatibility substitute
+is bundled. [Langfuse core is MIT](https://langfuse.com/faq/all/self-hosting-langfuse);
+commercial governance features cannot be assumed to exist in that core. Qdrant,
+MLflow and oauth2-proxy use Apache-2.0; JupyterHub uses BSD-3-Clause. The complete
+runtime image SBOM/license audit remains a release gate.
+
+See [E/J gates](../tests/scenarios/e-workbench.md) and
+[S/K gates](../tests/scenarios/s-workbench.md). Local unit tests and chart rendering
+are distinct from stand acceptance. Missing stand fixtures must never be reported
+as passing E5/E6/J4/J5. `workbench.DONE` must not exist while these gaps remain.

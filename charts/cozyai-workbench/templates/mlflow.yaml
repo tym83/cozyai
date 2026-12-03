@@ -1,0 +1,151 @@
+{{- if .Values.mlflow.enabled }}
+{{- $m := .Values.mlflow }}
+{{- range $image := list $m.image $m.oauthProxyImage }}
+{{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $image) }}{{ fail "MLflow and oauth2-proxy images must be digest pinned" }}{{ end }}
+{{- end }}
+{{- if not (hasPrefix "s3://" $m.artifactRoot) }}{{ fail "MLflow artifacts must use the organization S3 bucket" }}{{ end }}
+{{- if not (hasPrefix "https://" $m.s3Endpoint) }}{{ fail "S3 endpoint must use TLS" }}{{ end }}
+{{- if not (hasPrefix "https://" $m.oidcIssuer) }}{{ fail "Keycloak issuer must use TLS" }}{{ end }}
+{{- if lt (int $m.replicas) 2 }}{{ fail "MLflow requires at least two replicas" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-mlflow
+spec:
+  replicas: {{ $m.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
+      initContainers:
+        - name: validate-postgres
+          image: {{ $m.image | quote }}
+          command: [python, -c]
+          args:
+            - |
+              import os, urllib.parse
+              u = urllib.parse.urlsplit(os.environ["MLFLOW_BACKEND_STORE_URI"])
+              q = urllib.parse.parse_qs(u.query)
+              if u.scheme not in ("postgresql", "postgresql+psycopg2") or not u.hostname or q.get("sslmode") != ["verify-full"]:
+                  raise SystemExit("Cozystack Postgres with sslmode=verify-full is required")
+          env:
+            - name: MLFLOW_BACKEND_STORE_URI
+              valueFrom: {secretKeyRef: {name: {{ $m.connectionSecret }}, key: backend-uri}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: 250m, memory: 128Mi}}
+      containers:
+        - name: mlflow
+          image: {{ $m.image | quote }}
+          command: [mlflow]
+          args: [server, --host, "127.0.0.1", --port, "5000", --serve-artifacts, --allowed-hosts, {{ required "MLflow host required" $m.host | quote }}]
+          env:
+            - name: MLFLOW_BACKEND_STORE_URI
+              valueFrom: {secretKeyRef: {name: {{ required "connectionSecret required" $m.connectionSecret }}, key: backend-uri}}
+            - {name: MLFLOW_ARTIFACTS_DESTINATION, value: {{ $m.artifactRoot | quote }}}
+            - {name: MLFLOW_S3_ENDPOINT_URL, value: {{ $m.s3Endpoint | quote }}}
+            - {name: AWS_CA_BUNDLE, value: /etc/workbench/ca.crt}
+            - {name: PGSSLROOTCERT, value: /etc/workbench/ca.crt}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: MLFLOW_DISABLE_TELEMETRY, value: "true"}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: {{ $m.connectionSecret }}, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: {{ $m.connectionSecret }}, key: AWS_SECRET_ACCESS_KEY}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {cpu: "2", memory: 2Gi}}
+          readinessProbe:
+            exec: {command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]}
+            initialDelaySeconds: 10
+          volumeMounts:
+            - {name: ca, mountPath: /etc/workbench, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+        - name: oidc
+          image: {{ $m.oauthProxyImage | quote }}
+          args:
+            - --provider=keycloak-oidc
+            - --oidc-issuer-url={{ $m.oidcIssuer }}
+            - --client-id={{ required "OIDC client ID required" $m.oidcClientID }}
+            - --allowed-group={{ required "organization group required" $m.allowedGroup }}
+            - --email-domain=*
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:5000
+            - --redirect-url=https://{{ $m.host }}/oauth2/callback
+            - --cookie-secure=true
+            - --cookie-refresh=2m
+            - --cookie-expire=10m
+            - --code-challenge-method=S256
+            - --skip-jwt-bearer-tokens=true
+            - --provider-ca-file=/etc/workbench/ca.crt
+            - --reverse-proxy=true
+            - --request-logging=false
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ required "OIDC Secret required" $m.oidcSecret }}, key: client-secret}}
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: {secretKeyRef: {name: {{ $m.oidcSecret }}, key: cookie-secret}}
+          ports: [{name: http, containerPort: 4180}]
+          readinessProbe: {httpGet: {path: /ping, port: http}}
+          livenessProbe: {httpGet: {path: /ping, port: http}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: 500m, memory: 256Mi}}
+          volumeMounts: [{name: ca, mountPath: /etc/workbench, readOnly: true}]
+      volumes:
+        - name: ca
+          secret: {secretName: {{ required "CA Secret required" $m.caSecret }}}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ .Release.Name }}-mlflow}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: {{ .Release.Name }}-mlflow}
+spec:
+  ingressClassName: {{ $m.ingressClass }}
+  tls: [{secretName: {{ required "TLS Secret required" $m.tlsSecret }}, hosts: [{{ $m.host | quote }}]}]
+  rules:
+    - host: {{ $m.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ .Release.Name }}-mlflow, port: {name: http}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{ .Release.Name }}-mlflow}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ .Release.Name }}-mlflow}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $m.ingressNamespace }}}
+      ports: [{port: 4180, protocol: TCP}]
+  egress: {{ $m.egress | toJson }}
+{{- end }}

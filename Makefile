@@ -1,6 +1,6 @@
 CONTROLLER_GEN_VERSION := v0.21.0
 CHART := charts/cozyai-platform
-BINARIES := guardrails controller gateway serverless meter meter-agent sandbox-api pod-access
+BINARIES := guardrails controller gateway serverless meter meter-agent sandbox-api pod-access workbench-api workbench-model
 
 .PHONY: build test lint generate generate-check charts-lint binaries-start
 build:
@@ -26,6 +26,7 @@ generate-check: generate
 	@for f in $(CHART)/crds/*.yaml; do cmp -s "$$f" config/crd/$$(basename $$f) || { echo "$$f has no source in config/crd"; exit 1; }; done
 
 charts-lint:
+	helm lint --strict charts/cozyai-workbench -f charts/ci/workbench.yaml
 	@set -e; for c in charts/*/; do [ -f "$$c/Chart.yaml" ] || continue; helm lint --strict "$$c"; helm template t "$$c" --namespace cozy-ai --include-crds >/dev/null; done
 	helm template t $(CHART) --namespace cozy-ai --set gpuClassShim.enabled=false >/dev/null
 	helm template t $(CHART) --namespace cozy-ai --set podAccess.enabled=true --set podAccess.host=pods.example.test --set podAccess.sshHost=ssh.example.test --set podAccess.tcpDomain=tcp.example.test --set podAccess.sshHostKeySecret=ssh-host --set podAccess.tcpTLSSecret=tcp-tls >/dev/null

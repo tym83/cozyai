@@ -113,3 +113,20 @@ jobs:
           file: Dockerfile.training
           push: false
           platforms: linux/amd64
+
+  workbench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Fetch pinned upstream JupyterHub chart (no workloads or models)
+        run: helm pull jupyterhub --repo https://hub.jupyter.org/helm-chart/ --version 4.3.1 --destination /tmp
+      - name: Workbench races and real upstream chart rendering
+        env:
+          COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz
+        run: go test -race ./internal/workbench/... ./internal/controller/workbench

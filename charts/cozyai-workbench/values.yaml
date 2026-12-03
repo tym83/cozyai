@@ -1,0 +1,22 @@
+# Installed once per organization tier in its application cluster.
+mlflow:
+  enabled: false
+  image: "" # registry/repository@sha256:...
+  replicas: 2
+  host: ""
+  tlsSecret: ""
+  # All keys are supplied by ExternalSecrets/OpenBao, not Helm values.
+  # backend-uri must use Cozystack Postgres with sslmode=verify-full.
+  connectionSecret: ""
+  caSecret: "" # key ca.crt: corporate root bundle for Postgres, S3 and Keycloak
+  artifactRoot: "" # s3://<organization-bucket>/mlflow
+  s3Endpoint: ""
+  allowedGroup: ""
+  oidcIssuer: ""
+  oidcClientID: ""
+  oauthProxyImage: "" # Apache-2.0 oauth2-proxy, pinned by digest
+  # OIDC Secret keys: client-secret, cookie-secret
+  oidcSecret: ""
+  ingressClass: nginx
+  ingressNamespace: ingress-nginx
+  egress: [] # Explicit NetworkPolicy egress rules: Postgres, S3, Keycloak, DNS

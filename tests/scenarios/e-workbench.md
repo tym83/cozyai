@@ -1,0 +1,28 @@
+# Workbench acceptance criteria
+
+These are release gates, not claims that they have passed. Missing fixtures,
+credentials or integrations are **blocked**, never successful skips. The live
+runner currently covers E5 retrieval only; other rows remain acceptance work.
+
+| Scenario | Fixture and action | Numeric gate | Evidence |
+|---|---|---|---|
+| E5 retrieval | Two users with disjoint source groups, 100 protected documents; search before and after source ACL removal | Zero unauthorized chunks/scores; source revocation ≤900 s; retain an independent accessible baseline throughout | `tests/e2e/workbench.py`, token-free JSON measurements |
+| E5 outage | Stop ACL connector for 20 min and continue retrieval | Expired grants return zero chunks after 840 s; request deadline ≤30 s | `TestRevocationDeadlineDuringConnectorOutage`; live outage still required |
+| E5 history/traces | Revoke source after an answer and a trace have been saved; read through all UI/API/export paths | Zero revoked text/citations in 900 s, including cached history and traces | Blocked until history/trace integrations exist |
+| E6 | Keycloak login; spawn each GPUClass profile; call gateway from two users 100 times each; stop activity | 100% pods in AppCluster; exact configured GPU resources; 200 calls attributed to correct subjects; idle pod removed within idle timeout +120 s | Controller tests and upstream chart rendering; live SSO/kernel/meter assertions still required |
+| J4 notebook/MLflow | Record run and immutable version, export signed weights, scan Model, submit model-approve, distinct human approval | Zero deployment authority from MLflow tags; exact scanner digest; zero self-approvals; no executable pickle imports | Registry tests; live AEP approval still required |
+| J5 | Application's own key uses gateway and configured guardrails | 100 requests attributed to application component; forbidden model gets 403; revoked key denied ≤5 s | Existing gateway coverage; workbench stand composition still required |
+
+Run unit tests with `GOFLAGS=-p=2 nice -n 10 go test ./internal/workbench/... ./internal/controller/workbench`.
+For chart compatibility set `COZYAI_JUPYTER_CHART` to the mirrored JupyterHub
+4.3.1 archive. CI downloads only the chart, never model weights.
+
+Live retrieval driver: `python3 tests/e2e/workbench.py --config /secure/fixture.json`.
+The JSON requires `fixture` (prefix `workbench-e2e-`), `search_url`, `query`,
+`revoked_document`, `baseline_document`, `allowed_token_file`,
+`denied_token_file`, `source_revocation_url`, `source_admin_token_file`.
+The source adapter must revoke at the real source and acknowledge only after
+commit; deleting Qdrant points directly invalidates the experiment. Token files
+must be renewed by the fixture's OIDC client, without changing the user's groups.
+Use separate organizations and operator-owned fixture documents. No default
+stand credentials or destructive source URLs are supplied.

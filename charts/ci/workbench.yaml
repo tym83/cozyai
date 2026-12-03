@@ -1,0 +1,16 @@
+# Render-only fixtures. The synthetic digests are never deployment defaults.
+mlflow:
+  enabled: true
+  image: registry.example/mlflow@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  oauthProxyImage: registry.example/oauth2-proxy@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  replicas: 2
+  host: mlflow.bank.example
+  tlsSecret: mlflow-tls
+  connectionSecret: mlflow-connection
+  caSecret: corporate-ca
+  artifactRoot: s3://bank-artifacts/mlflow
+  s3Endpoint: https://s3.bank.example
+  allowedGroup: /bank/research
+  oidcIssuer: https://id.bank.example/realms/bank
+  oidcClientID: mlflow
+  oidcSecret: mlflow-oidc

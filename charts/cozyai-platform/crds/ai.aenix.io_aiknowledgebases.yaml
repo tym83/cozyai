@@ -1,0 +1,210 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: aiknowledgebases.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: AIKnowledgeBase
+    listKind: AIKnowledgeBaseList
+    plural: aiknowledgebases
+    singular: aiknowledgebase
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AIKnowledgeBase is the GitOps source of truth; the index is derived
+          state.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AIKnowledgeBaseSpec declares ingestion, embedding and source
+              permissions.
+            properties:
+              aiSystem:
+                minLength: 1
+                type: string
+              chunkCharacters:
+                default: 1024
+                format: int32
+                maximum: 8192
+                minimum: 128
+                type: integer
+              dimensions:
+                format: int32
+                maximum: 65536
+                minimum: 1
+                type: integer
+              embeddingModel:
+                minLength: 1
+                type: string
+              groundingModel:
+                minLength: 1
+                type: string
+              groundingThresholdPercent:
+                default: 90
+                format: int32
+                maximum: 100
+                minimum: 1
+                type: integer
+              sources:
+                items:
+                  description: KnowledgeSource contains only source identity and references
+                    to credentials.
+                  properties:
+                    credentialsSecretName:
+                      minLength: 1
+                      type: string
+                    kind:
+                      enum:
+                      - s3
+                      - sharepoint
+                      - confluence
+                      - upload
+                      type: string
+                    name:
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    uri:
+                      description: URI is the allowlisted source location, never a
+                        presigned credential URL.
+                      maxLength: 2048
+                      type: string
+                  required:
+                  - credentialsSecretName
+                  - kind
+                  - name
+                  - uri
+                  type: object
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              suspended:
+                type: boolean
+              syncSeconds:
+                default: 300
+                description: SyncSeconds leaves room for ingestion and the hard 14-minute
+                  ACL expiry.
+                format: int32
+                maximum: 600
+                minimum: 30
+                type: integer
+            required:
+            - aiSystem
+            - dimensions
+            - embeddingModel
+            - groundingModel
+            - sources
+            type: object
+          status:
+            description: WorkbenchStatus acknowledges readiness only after dependent
+              workloads do.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+              url:
+                type: string
+              workload:
+                description: WorkloadRef is where the controller placed an object
+                  in a workload cluster.
+                properties:
+                  cluster:
+                    description: Cluster is the workload cluster name (ComputePlane
+                      or AEP app cluster).
+                    type: string
+                  namespace:
+                    description: Namespace in the workload cluster.
+                    type: string
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
