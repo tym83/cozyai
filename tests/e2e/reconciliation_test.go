@@ -51,7 +51,7 @@ func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[s
 			}
 			raw, err := k.CoreV1().Pods(tenant).GetLogs(pod.Name, &corev1.PodLogOptions{Container: container.Name, SinceTime: &since, LimitBytes: &limit}).DoRaw(ctx)
 			if err != nil {
-				t.Fatal("independent API audit stream unavailable")
+				t.Fatalf("independent API audit stream unavailable for %s/%s: %v", pod.Name, container.Name, err)
 			}
 			if int64(len(raw)) >= limit {
 				t.Fatal("audit log truncated; complete independent evidence required")
