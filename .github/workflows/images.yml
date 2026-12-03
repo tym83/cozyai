@@ -90,6 +90,7 @@ jobs:
               binary=/usr/local/bin/model-artifact
               docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL, sqlite3, bz2, lzma, ctypes, ssl, uuid; print("downloader imports passed")'
               docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/model_signing "$IMAGE" verify sigstore --help | grep -- --identity_provider
+              docker run --rm -i --read-only --tmpfs /work:rw,uid=65532,gid=65532,mode=700 --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" - < tests/e2e/downloader-runtime.py
             fi
             docker run --rm --platform "linux/$arch" --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
             grep -Ei 'usage' /tmp/runtime-help.log
