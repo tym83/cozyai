@@ -93,8 +93,7 @@ func gpuQuota(t *testing.T, r *result) {
 			return false
 		})
 	}
-	excess := gpuFixture(t, "tenant-aicust1", "")
-	excess.patch(map[string]any{"gpu": map[string]any{"class": "h100-sim", "count": int64(2)}})
+	excess := gpuFixture(t, "tenant-aicust1", "", 2)
 	poll(t, "excess request has quota reason", 2*time.Minute, func() bool {
 		obj := excess.get()
 		reason, _, _ := unstructured.NestedString(obj.Object, "status", "reason")
