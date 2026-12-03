@@ -26,3 +26,22 @@ commit; deleting Qdrant points directly invalidates the experiment. Token files
 must be renewed by the fixture's OIDC client, without changing the user's groups.
 Use separate organizations and operator-owned fixture documents. No default
 stand credentials or destructive source URLs are supplied.
+
+### E5 audit delivery and release boundary
+
+- Disconnect the audit receiver for 180 seconds; successful searches must have
+  durable `.requested`, one `.source` per chunk and `.release` records on their
+  serving replica PVC. Content fields and bearer tokens: **0** occurrences.
+- Restart each replica in turn while disconnected; reconnect the receiver and
+  require **100%** of recorded event IDs delivered within **120 seconds**, with
+  **0** missing unique IDs after receiver deduplication. At-least-once duplicates
+  are permitted, changed payloads for the same ID are not.
+- Fill the 64-MiB spool or deny writes; **100/100** requests must return 503 with
+  **0** content bytes and **0** model requests when the initial append fails.
+  Fail a source/release append after inference: **0** answers may be returned.
+- Change authorization/configuration while an append is delayed: **0** expired
+  or withdrawn results may be released. Resume only after a durable writer works.
+
+Automated boundary/restart tests: `go test ./internal/workbench/service
+./internal/controller/workbench ./cmd/workbench-api`. These use HTTP/fake clients;
+the actual 180-second outage, PVC restart and SIEM/WORM checks remain stand gates.

@@ -11,6 +11,9 @@ data:
   tenant-bank-nonprod.json: |
     {
       "image": "ghcr.io/tym83/cozyai-workbench-api@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "auditURL": "https://audit.bank.example/cozyai",
+      "auditTokenSecret": "workbench-audit",
+      "auditStorageClass": "replicated-encrypted",
       "gatewayURL": "https://ai.bank.example/v1",
       "qdrantURL": "https://workbench-qdrant.tenant-bank-nonprod.svc:6333",
       "issuerURL": "https://id.bank.example/realms/bank",
@@ -21,7 +24,7 @@ data:
       "servingTLSSecret": "knowledge-serving-tls",
       "clientTLSSecret": "knowledge-client-tls",
       "trustBundleSecret": "corporate-roots",
-      "egress": [{"cidr":"192.0.2.10/32","port":443},{"cidr":"192.0.2.11/32","port":443},{"cidr":"192.0.2.12/32","port":6333}]
+      "egress": [{"cidr":"192.0.2.10/32","port":443},{"cidr":"192.0.2.11/32","port":443},{"cidr":"192.0.2.12/32","port":6333},{"cidr":"192.0.2.13/32","port":443}]
     }
 ---
 apiVersion: ai.aenix.io/v1alpha1

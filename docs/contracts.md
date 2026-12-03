@@ -650,8 +650,12 @@ and backend-specific overlays live in `config/observability`; see `docs/observab
   by workbench code or inferred from MLflow tags.
 - No workbench configuration tables are added to the platform database. MLflow
   runtime state belongs in the organization Cozystack Postgres and artifacts in
-  its bucket. Chat, tracing, content policy grants and durable workbench audit
-  delivery remain open integration work. See [workbench.md](workbench.md).
+  its bucket. Chat, tracing and content policy grants remain open integration work. RAG
+  persists metadata through `internal/audit` before issuing model requests or
+  releasing content; unavailable/full spools fail closed. Two StatefulSet replicas
+  retain independent encrypted-class PVCs and deliver to the public HTTPS AEP
+  `/cozyai` endpoint with an organization token. Delivery is at least once;
+  downstream deduplication uses event IDs. See [workbench.md](workbench.md).
 
 Workbench `/v1/answer` shares the search input and OIDC boundary. Its model names
 and grounding threshold come only from Kubernetes-projected configuration.

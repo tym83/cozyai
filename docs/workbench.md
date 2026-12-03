@@ -155,7 +155,7 @@ The grounding helper calls an approved judge through the gateway, requires a
 bounded score and known source IDs, and fails closed on malformed output or
 unavailability. It is not a proof of factual correctness. The `/v1/answer` API composes retrieval,
 generation and this check, with current source authorization between stages. Audit output currently contains subject and chunk
-IDs only; durable AEP audit delivery remains pending. HTTP bodies and tokens are
+IDs only; durable AEP audit delivery uses the per-replica spool below. HTTP bodies and tokens are
 not logged.
 
 ## Chat, traces and licensing
@@ -234,11 +234,12 @@ Secret requirements in the resolved AppCluster namespace:
 | writeKeySecret | `api-key`; initialization Job only, separate Secret required |
 | servingTLSSecret | `tls.crt`, `tls.key`; SAN covers generated Service DNS, e.g. organization namespace wildcard |
 | clientTLSSecret | `tls.crt`, `tls.key`, `ca.crt`; outgoing mTLS identity and incoming client CA |
+| auditTokenSecret | `token`; separate organization-scoped AEP forwarder bearer token |
 | trustBundleSecret | `ca.crt`; upstream root bundle via SSL_CERT_FILE |
 
 The reconciler creates a UID-derived collection and resource names, projected
 knowledge/source ConfigMap, default-deny NetworkPolicy, initialization Job,
-two-replica Deployment, Service and PDB. The Job has no Kubernetes token and uses
+two-replica StatefulSet, Service and PDB. The Job has no Kubernetes token and uses
 the writer key only. It must complete index validation before serving starts.
 Pods also have no API token, run non-root with read-only roots, and probe their
 own `/readyz` using mTLS and Service-name certificate verification. `/readyz`
@@ -260,7 +261,7 @@ the finalizer waits for removal. Organization namespaces, Secrets, PVCs and
 Qdrant data are retained. Recreating a CR gets a different UID/collection, so it
 cannot expose retained data. Retention/erasure and snapshot policy still require
 the organization's data lifecycle integration. `RetrievalReady=True` acknowledges
-the initialized index and current deployment; `Ready=False/IngestionPending`
+the initialized index and current StatefulSet; `Ready=False/IngestionPending`
 explicitly records that source connectors/synchronization are not yet wired.
 
 ### Live grounding corpus gate (K17)
@@ -324,3 +325,39 @@ The isolated parsing stage is described in [Document parsing](workbench-parser.m
 It has a real Docling worker, AppCluster sandbox runner, strict result/ACL boundary
 and separate preparation/run manifests. Source adapters and durable queue wiring
 remain unfinished; this stage does not make AIKnowledgeBase ingestion Ready.
+
+### Durable RAG audit
+
+Provider configuration requires `auditURL` (public HTTPS AEP forwarder),
+`auditTokenSecret` and `auditStorageClass` (organization-encrypted storage).
+Add the audit ingress address/443 to explicit egress; there is no management
+pod-network dependency. Trust roots use `SSL_CERT_FILE`. The initializer receives
+neither audit credentials nor a spool. Rotate the Secret and roll both replicas
+to load a new token; the mounted token is read at process startup.
+
+Before model/index work, RAG durably appends `knowledge.search.requested` or
+`knowledge.answer.requested`. Before content release it appends one `.source`
+event per chunk ID and a `.release` authorization event. Authenticated failures
+with a resolved knowledge base append `.denied` and a fixed reason code. Events
+contain verified actor/organization, knowledge-base identity, chunk IDs, server
+request UUID and decision only. They contain no prompts, source/answer text,
+tokens, group memberships or client request IDs. A release event records an
+authorization decision, not proof that the client received a response. Failure
+of any append returns 503 without content; there is no stdout-only fallback.
+ACL expiry, request deadline and current configuration are checked after writes.
+
+Each stable replica ordinal has its own retained 1-GiB RWO PVC. The shared client
+fsyncs records and directory entries, bounds the spool to 64 MiB, retries with
+1–60 second backoff, and deletes a record only after a 2xx acknowledgement.
+A restarted ordinal resumes its spool; receiver deduplication uses stable event
+IDs. A full disk/spool denies new requests. Older unaudited Deployments are
+removed before the StatefulSet starts. Existing spool ownership/storage-class
+mismatches block attachment. Storage class changes require an explicit migration.
+
+Suspension, provider withdrawal and deletion retain spools. While pods are stopped
+there is no delivery: restore the same UID runtime or mount each retained PVC
+in an authorized single-writer recovery process using the shared audit client.
+Do not delete retained volumes until the receiver confirms ingestion and the
+organization retention policy permits it. Live disk-loss/restart/recovery,
+WORM/SIEM delivery and encryption/key-erasure drills remain acceptance gates;
+unit tests do not establish those infrastructure properties.

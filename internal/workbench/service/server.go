@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
@@ -22,6 +24,7 @@ type Authenticator interface {
 
 // Knowledge is read from a Kubernetes-projected configuration on every call.
 type Knowledge struct {
+	AISystem                  string `json:"aiSystem,omitempty"`
 	AnswerModel               string `json:"answerModel,omitempty"`
 	GroundingThresholdPercent int    `json:"groundingThresholdPercent,omitempty"`
 	MaxAnswerTokens           int    `json:"maxAnswerTokens,omitempty"`
@@ -31,7 +34,12 @@ type Knowledge struct {
 	Dimensions                int    `json:"dimensions"`
 	Suspended                 bool   `json:"suspended"`
 }
+
+// AuditSink must durably persist metadata before returning success.
+type AuditSink interface{ Append(audit.Event) error }
+
 type Server struct {
+	Audit     AuditSink
 	Tenant    string
 	Auth      Authenticator
 	Knowledge func() (Knowledge, error)
@@ -53,7 +61,22 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) { s.respond(w, r
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
+	requestID := uuid.NewString()
+	var actor, knowledge, aiSystem string
+	action := "knowledge.search"
+	if answerRequested {
+		action = "knowledge.answer"
+	}
+	record := func(phase, resource, result string) error {
+		if s.Audit == nil {
+			return errors.New("audit unavailable")
+		}
+		return s.Audit.Append(audit.Event{ID: requestID + "/" + phase + "/" + resource, Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "cozyai.workbench", Action: action + "." + phase, Actor: actor, Organization: s.Tenant, Resource: resource, Details: audit.Details{RequestID: requestID, Policy: knowledge, AISystem: aiSystem, Result: result}})
+	}
 	fail := func(status int, code string) {
+		if actor != "" && knowledge != "" && record("denied", knowledge, code) != nil {
+			status, code = 503, "audit_unavailable"
+		}
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
 	}
@@ -74,6 +97,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 		fail(503, "knowledge_unavailable")
 		return
 	}
+	actor, knowledge, aiSystem = p.Subject, k.Name, k.AISystem
 	if answerRequested && (k.AnswerModel == "" || k.GroundingModel == "" || k.GroundingThresholdPercent < 0 || k.GroundingThresholdPercent > 100 || k.MaxAnswerTokens < 0 || k.MaxAnswerTokens > 4096) {
 		fail(503, "answer_unavailable")
 		return
@@ -98,6 +122,10 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 	}
 	if input.Limit < 1 || input.Limit > 100 {
 		fail(400, "invalid_limit")
+		return
+	}
+	if err = record("requested", k.Name, "accepted"); err != nil {
+		fail(503, "audit_unavailable")
 		return
 	}
 	gateway := s.Gateway
@@ -171,6 +199,28 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 			return
 		}
 	}
+	// Record authorization decisions before releasing any source content. These
+	// events do not claim the client received a response. Each chunk has its own
+	// metadata-only event; partial append failure cannot release a partial body.
+	for _, chunk := range chunks {
+		if err = record("source", chunk.ID, "authorized"); err != nil {
+			fail(503, "audit_unavailable")
+			return
+		}
+	}
+	if err = record("release", k.Name, "authorized"); err != nil {
+		fail(503, "audit_unavailable")
+		return
+	}
+	if ctx.Err() != nil {
+		fail(503, "request_expired")
+		return
+	}
+	current, loadErr := s.Knowledge()
+	if loadErr != nil || current != k {
+		fail(503, "knowledge_changed")
+		return
+	}
 	// Recheck immediately before serialization so request latency cannot extend
 	// an ACL lease. Do not stream partial results before all checks succeed.
 	now := time.Now().UTC()
@@ -200,7 +250,7 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	k, err := s.Knowledge()
-	if err != nil || k.Name == "" || k.Suspended || k.Dimensions < 1 || k.Dimensions > 65536 || k.EmbeddingModel == "" {
+	if s.Audit == nil || err != nil || k.Name == "" || k.Suspended || k.Dimensions < 1 || k.Dimensions > 65536 || k.EmbeddingModel == "" {
 		http.Error(w, "not ready", 503)
 		return
 	}

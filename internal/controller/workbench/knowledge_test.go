@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -22,7 +23,7 @@ import (
 )
 
 func runtimeFixture() KnowledgeRuntime {
-	return KnowledgeRuntime{Image: "registry.example/workbench@sha256:" + strings.Repeat("a", 64), GatewayURL: "https://gateway.example/v1", QdrantURL: "https://qdrant.example:6333", IssuerURL: "https://id.example/realms/bank", Audience: "gateway", Group: "bank-users", ReadKeySecret: "qdrant-reader", WriteKeySecret: "qdrant-writer", ServingTLSSecret: "serving-tls", ClientTLSSecret: "client-tls", TrustBundleSecret: "trust", Egress: []api.WorkbenchEgress{{CIDR: "192.0.2.1/32", Port: 443}}}
+	return KnowledgeRuntime{AuditURL: "https://audit.example/cozyai", AuditTokenSecret: "audit-token", AuditStorageClass: "encrypted", Image: "registry.example/workbench@sha256:" + strings.Repeat("a", 64), GatewayURL: "https://gateway.example/v1", QdrantURL: "https://qdrant.example:6333", IssuerURL: "https://id.example/realms/bank", Audience: "gateway", Group: "bank-users", ReadKeySecret: "qdrant-reader", WriteKeySecret: "qdrant-writer", ServingTLSSecret: "serving-tls", ClientTLSSecret: "client-tls", TrustBundleSecret: "trust", Egress: []api.WorkbenchEgress{{CIDR: "192.0.2.1/32", Port: 443}}}
 }
 func knowledgeFixture() *api.AIKnowledgeBase {
 	return &api.AIKnowledgeBase{ObjectMeta: metav1.ObjectMeta{Name: "policies", Namespace: "tenant-bank", UID: "knowledge-one", Generation: 1}, Spec: api.AIKnowledgeBaseSpec{AISystem: "risk", Dimensions: 1024, EmbeddingModel: "embed", GroundingModel: "judge", AnswerModel: "answer"}}
@@ -37,6 +38,9 @@ func TestProviderRuntimeValidation(t *testing.T) {
 		{"URL credentials", func(c *KnowledgeRuntime) { c.GatewayURL = "https://token@gateway/v1" }},
 		{"shared writer secret", func(c *KnowledgeRuntime) { c.ReadKeySecret = c.WriteKeySecret }},
 		{"unbounded egress", func(c *KnowledgeRuntime) { c.Egress[0].CIDR = "0.0.0.0/0" }},
+		{"missing audit", func(c *KnowledgeRuntime) { c.AuditURL = "" }},
+		{"missing audit storage", func(c *KnowledgeRuntime) { c.AuditStorageClass = "" }},
+		{"shared audit credential", func(c *KnowledgeRuntime) { c.AuditTokenSecret = c.WriteKeySecret }},
 		{"missing group", func(c *KnowledgeRuntime) { c.Group = "" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,7 +65,7 @@ func TestKnowledgeRenderSeparatesWriter(t *testing.T) {
 	k := knowledgeFixture()
 	c := runtimeFixture()
 	objects, job := renderKnowledge(k, c)
-	deployment := objects[4].(*appsv1.Deployment)
+	deployment := objects[4].(*appsv1.StatefulSet)
 	b, _ := json.Marshal(deployment)
 	if strings.Contains(string(b), c.WriteKeySecret) {
 		t.Fatal("writer Secret leaked into retrieval")
@@ -72,6 +76,12 @@ func TestKnowledgeRenderSeparatesWriter(t *testing.T) {
 	}
 	if *deployment.Spec.Replicas != 2 || *deployment.Spec.Template.Spec.AutomountServiceAccountToken || *job.Spec.Template.Spec.AutomountServiceAccountToken {
 		t.Fatal("unsafe workload defaults")
+	}
+	if len(deployment.Spec.VolumeClaimTemplates) != 1 || *deployment.Spec.VolumeClaimTemplates[0].Spec.StorageClassName != c.AuditStorageClass || deployment.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted != appsv1.RetainPersistentVolumeClaimRetentionPolicyType || deployment.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled != appsv1.RetainPersistentVolumeClaimRetentionPolicyType {
+		t.Fatal("audit spool is not retained per replica")
+	}
+	if strings.Contains(string(b), c.AuditTokenSecret) {
+		t.Fatal("audit token leaked into initializer")
 	}
 	if deployment.Spec.Template.Spec.Containers[0].ReadinessProbe.Exec == nil {
 		t.Fatal("mTLS readiness missing")
@@ -94,7 +104,7 @@ func TestKnowledgeLifecycle(t *testing.T) {
 	b, _ := json.Marshal(c)
 	provider := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: RuntimeConfigName, Namespace: "cozy-ai"}, Data: map[string]string{k.Namespace + ".json": string(b)}}
 	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(k, provider).WithStatusSubresource(k).Build()
-	remote := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&batchv1.Job{}, &appsv1.Deployment{}).Build()
+	remote := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&batchv1.Job{}, &appsv1.StatefulSet{}).Build()
 	resolver := workload.NewFake()
 	resolver.Add(k.Namespace, workload.KindAppCluster, remote)
 	apply := func(ctx context.Context, cl client.Client, o client.Object) error {
@@ -118,8 +128,43 @@ func TestKnowledgeLifecycle(t *testing.T) {
 		}
 	}
 	reconcile()
+	// A retained foreign or wrong-class PVC must never be attached.
+	for _, foreign := range []bool{true, false} {
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metadata(k, "audit-spool-"+knowledgeName(k)+"-0")}
+		if foreign {
+			pvc.Labels[knowledgeOwner] = "other-uid"
+		}
+		if err := remote.Create(t.Context(), pvc); err != nil {
+			t.Fatal(err)
+		}
+		reconcile()
+		current := &api.AIKnowledgeBase{}
+		if err := management.Get(t.Context(), request.NamespacedName, current); err != nil {
+			t.Fatal(err)
+		}
+		condition := meta.FindStatusCondition(current.Status.Conditions, "RetrievalReady")
+		expected := "AuditStorageConflict"
+		if foreign {
+			expected = "OwnershipConflict"
+		}
+		if condition == nil || condition.Reason != expected {
+			t.Fatalf("unexpected spool admission: %#v", condition)
+		}
+		if err := remote.Delete(t.Context(), pvc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Migration retires only the previous UID-owned unaudited Deployment.
+	legacy := &appsv1.Deployment{ObjectMeta: metadata(k, knowledgeName(k))}
+	if err := remote.Create(t.Context(), legacy); err != nil {
+		t.Fatal(err)
+	}
 	reconcile()
-	var deployments appsv1.DeploymentList
+	if err := remote.Get(t.Context(), client.ObjectKeyFromObject(legacy), &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+		t.Fatal("legacy unaudited deployment survived", err)
+	}
+	reconcile()
+	var deployments appsv1.StatefulSetList
 	_ = remote.List(t.Context(), &deployments)
 	if len(deployments.Items) != 0 {
 		t.Fatal("served before index initialized")
@@ -133,13 +178,13 @@ func TestKnowledgeLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcile()
-	var deployment appsv1.Deployment
+	var deployment appsv1.StatefulSet
 	if err := remote.Get(t.Context(), client.ObjectKey{Name: knowledgeName(k), Namespace: k.Namespace}, &deployment); err != nil {
 		t.Fatal(err)
 	}
 	deployment.Status.ObservedGeneration = deployment.Generation
 	deployment.Status.UpdatedReplicas = 2
-	deployment.Status.AvailableReplicas = 2
+	deployment.Status.ReadyReplicas = 2
 	if err := remote.Status().Update(t.Context(), &deployment); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +217,11 @@ func TestKnowledgeLifecycle(t *testing.T) {
 	if len(deployments.Items) != 0 {
 		t.Fatal("runtime survived provider authorization removal")
 	}
+	// Finalization retains the audit volume, including undelivered records.
+	spool := &corev1.PersistentVolumeClaim{ObjectMeta: metadata(k, "audit-spool-"+knowledgeName(k)+"-0")}
+	if err := remote.Create(t.Context(), spool); err != nil {
+		t.Fatal(err)
+	}
 	// Finalization removes only owned runtime objects, retaining customer data.
 	retained := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "customer-data", Namespace: k.Namespace}}
 	if err := remote.Create(t.Context(), retained); err != nil {
@@ -183,6 +233,9 @@ func TestKnowledgeLifecycle(t *testing.T) {
 	reconcile()
 	if err := management.Get(t.Context(), request.NamespacedName, &api.AIKnowledgeBase{}); err == nil {
 		t.Fatal("finalizer did not finish")
+	}
+	if err := remote.Get(t.Context(), client.ObjectKeyFromObject(spool), &corev1.PersistentVolumeClaim{}); err != nil {
+		t.Fatal("audit spool was removed", err)
 	}
 	if err := remote.Get(t.Context(), client.ObjectKeyFromObject(retained), &corev1.Secret{}); err != nil {
 		t.Fatal("customer secret was removed", err)

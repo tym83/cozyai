@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 	"github.com/tym83/cozyai/internal/workbench/service"
 )
@@ -45,6 +47,9 @@ func run() error {
 	clientCA := flag.String("client-ca", "/etc/workbench/mtls/ca.crt", "CA authenticating incoming ingress/service certificates")
 	probe := flag.Bool("probe-ready", false, "Probe this pod's mTLS readiness endpoint")
 	probeName := flag.String("probe-server-name", "", "TLS service identity for the local readiness probe")
+	auditURL := flag.String("audit-url", "", "Public HTTPS AEP audit-forwarder endpoint")
+	auditDir := flag.String("audit-dir", "/var/lib/workbench/audit", "Durable per-replica audit spool")
+	auditTokenFile := flag.String("audit-token-file", "/etc/workbench/audit/token", "Organization audit bearer token file")
 	flag.Parse()
 	if *probe {
 		return probeReady(*probeName, *clientCert, *clientKey)
@@ -57,8 +62,13 @@ func run() error {
 			return errors.New("all upstreams require HTTPS")
 		}
 	}
+	auditClient, err := newAudit(*auditDir, *auditURL, *auditTokenFile)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go func() { _ = auditClient.Run(ctx) }()
 	certificate, err := tls.LoadX509KeyPair(*clientCert, *clientKey)
 	if err != nil {
 		return errors.New("workload mTLS credentials unavailable")
@@ -84,7 +94,7 @@ func run() error {
 	if secret == "" {
 		return errors.New("QDRANT_API_KEY is required")
 	}
-	s := &service.Server{Tenant: *tenant, Auth: service.OIDC{Verifier: provider.Verifier(&oidc.Config{ClientID: *audience}), Tenant: *tenant, RequiredGroup: *group},
+	s := &service.Server{Audit: auditClient, Tenant: *tenant, Auth: service.OIDC{Verifier: provider.Verifier(&oidc.Config{ClientID: *audience}), Tenant: *tenant, RequiredGroup: *group},
 		Gateway: rag.JSONClient{BaseURL: *gateway, Transport: transport}, Index: rag.Qdrant{Client: rag.JSONClient{BaseURL: *qdrant, APIKey: secret, Transport: transport}, Collection: *collection}, Logger: slog.Default(),
 		Knowledge: func() (service.Knowledge, error) {
 			var k service.Knowledge
@@ -135,4 +145,20 @@ func probeReady(serverName, certPath, keyPath string) error {
 		return errors.New("knowledge runtime is not ready")
 	}
 	return nil
+}
+
+func newAudit(dir, endpoint, tokenFile string) (*audit.Client, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("audit requires a public HTTPS endpoint without URL credentials, query or fragment")
+	}
+	token, err := os.ReadFile(tokenFile)
+	if err != nil || len(token) == 0 || len(token) > 8192 || strings.ContainsAny(strings.TrimSpace(string(token)), "\r\n") {
+		return nil, errors.New("audit token unavailable or invalid")
+	}
+	c, err := audit.New(dir, endpoint, strings.TrimSpace(string(token)))
+	if err != nil {
+		return nil, errors.New("audit spool unavailable")
+	}
+	return c, nil
 }

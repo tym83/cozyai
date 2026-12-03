@@ -108,6 +108,28 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		return finish(false, "RuntimeUnavailable", "valid provider runtime configuration is required")
 	}
+	// Retire the pre-audit Deployment before exposing the durable runtime.
+	// Only this knowledge UID's owned resources can be removed.
+	if n, err := core.PruneList(ctx, cl.Client, &appsv1.DeploymentList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: "true"}, nil); err != nil {
+		return ctrl.Result{}, err
+	} else if n > 0 {
+		return finish(false, "AuditMigration", "retiring runtime without persistent audit")
+	}
+	// StatefulSet PVCs survive restarts and suspension. Never attach another
+	// owner's retained spool or silently change its encryption/storage class.
+	for ordinal := 0; ordinal < 2; ordinal++ {
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metadata(&k, fmt.Sprintf("audit-spool-%s-%d", knowledgeName(&k), ordinal))}
+		if err := checkKnowledgeOwner(ctx, cl.Client, pvc, &k); err != nil {
+			return finish(false, "OwnershipConflict", err.Error())
+		}
+		if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(pvc), pvc); err == nil {
+			if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != runtime.AuditStorageClass || !pvc.DeletionTimestamp.IsZero() {
+				return finish(false, "AuditStorageConflict", "retained audit volume requires an explicit storage migration")
+			}
+		} else if !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, err
+		}
+	}
 	desired, job := renderKnowledge(&k, runtime)
 	desired = append(desired, job)
 	// Validate ownership of the entire plan before changing any derived object.
@@ -159,7 +181,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		return finish(false, "IndexInitializing", "waiting for collection and ACL indexes")
 	}
-	deployment := desired[4].(*appsv1.Deployment)
+	deployment := desired[4].(*appsv1.StatefulSet)
 	if err := r.Apply(ctx, cl.Client, deployment); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -167,13 +189,13 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if _, err := core.PruneList(ctx, cl.Client, &batchv1.JobList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: "true"}, keep); err != nil {
 		return ctrl.Result{}, err
 	}
-	var live appsv1.Deployment
+	var live appsv1.StatefulSet
 	if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(deployment), &live); err != nil {
 		return ctrl.Result{}, err
 	}
 	k.Status.Workload = api.WorkloadRef{Cluster: cl.Name, Namespace: k.Namespace}
 	k.Status.URL = fmt.Sprintf("https://%s.%s.svc:8443", knowledgeName(&k), k.Namespace)
-	if live.Status.ObservedGeneration != live.Generation || live.Status.UpdatedReplicas != 2 || live.Status.AvailableReplicas != 2 {
+	if live.Status.ObservedGeneration != live.Generation || live.Status.UpdatedReplicas != 2 || live.Status.ReadyReplicas != 2 || live.Status.CurrentRevision != live.Status.UpdateRevision {
 		return finish(false, "Deploying", "waiting for current retrieval replicas and mTLS readiness")
 	}
 	return finish(true, "RetrievalAvailable", "retrieval and index runtime are ready")
@@ -195,7 +217,7 @@ func checkKnowledgeOwner(ctx context.Context, c client.Client, obj client.Object
 func (r *KnowledgeReconciler) prune(ctx context.Context, c client.Client, k *api.AIKnowledgeBase, keep map[string]bool) (int, error) {
 	count := 0
 	// Drop the route and serving pods first. No Secret, PVC or namespace is deleted.
-	for _, list := range []client.ObjectList{&corev1.ServiceList{}, &appsv1.DeploymentList{}, &batchv1.JobList{}, &corev1.ConfigMapList{}, &policyv1.PodDisruptionBudgetList{}, &netv1.NetworkPolicyList{}} {
+	for _, list := range []client.ObjectList{&corev1.ServiceList{}, &appsv1.DeploymentList{}, &appsv1.StatefulSetList{}, &batchv1.JobList{}, &corev1.ConfigMapList{}, &policyv1.PodDisruptionBudgetList{}, &netv1.NetworkPolicyList{}} {
 		n, err := core.PruneList(ctx, c, list, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: "true"}, keep)
 		if err != nil {
 			return count, err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
 func TestGroundedAnswerPipeline(t *testing.T) {
-	for _, scenario := range []string{"success", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed"} {
+	for _, scenario := range []string{"success", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			now := time.Now()
 			generated, judged, checks := 0, 0, 0
@@ -91,9 +93,18 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 				}
 			}))
 			defer upstream.Close()
-			server := Server{Tenant: "tenant-bank", Auth: authenticator(func(context.Context, string) (rag.Principal, error) {
+			server := Server{Audit: testAudit(t), Tenant: "tenant-bank", Auth: authenticator(func(context.Context, string) (rag.Principal, error) {
 				return rag.Principal{Tenant: "tenant-bank", Subject: "alice", Groups: []string{"risk"}, ValidUntil: now.Add(time.Hour)}, nil
 			}), Knowledge: func() (Knowledge, error) { return k, nil }, Gateway: rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport}, Index: rag.Qdrant{Collection: "kb", Client: rag.JSONClient{BaseURL: upstream.URL, APIKey: "read-only", Transport: upstream.Client().Transport}}, Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+			if scenario == "audit-release-failed" {
+				sink := server.Audit
+				server.Audit = auditFunc(func(e audit.Event) error {
+					if strings.HasSuffix(e.Action, ".release") {
+						return errors.New("disk full")
+					}
+					return sink.Append(e)
+				})
+			}
 			r := httptest.NewRequest("POST", "/v1/answer", strings.NewReader(`{"query":"private-question"}`))
 			r.Header.Set("Authorization", "Bearer alice")
 			w := httptest.NewRecorder()

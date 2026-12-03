@@ -18,6 +18,9 @@ const RuntimeConfigName = "cozyai-workbench-runtime"
 // Each data key is <tenant>.json. Secret references are workload-local; no secret
 // material crosses the management API or enters generated configurations.
 type KnowledgeRuntime struct {
+	AuditURL          string                `json:"auditURL"`
+	AuditTokenSecret  string                `json:"auditTokenSecret"`
+	AuditStorageClass string                `json:"auditStorageClass"`
 	Image             string                `json:"image"`
 	GatewayURL        string                `json:"gatewayURL"`
 	QdrantURL         string                `json:"qdrantURL"`
@@ -49,16 +52,22 @@ func parseKnowledgeRuntime(raw string) (KnowledgeRuntime, error) {
 	if !pinnedImage.MatchString(c.Image) || c.Audience == "" || c.Group == "" {
 		return c, errors.New("pinned image, audience and organization group are required")
 	}
-	for _, s := range []string{c.GatewayURL, c.QdrantURL, c.IssuerURL} {
+	for _, s := range []string{c.GatewayURL, c.QdrantURL, c.IssuerURL, c.AuditURL} {
 		u, err := url.Parse(s)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return c, errors.New("provider upstream URLs must be HTTPS without credentials, query or fragment")
 		}
 	}
-	for _, name := range []string{c.ReadKeySecret, c.WriteKeySecret, c.ServingTLSSecret, c.ClientTLSSecret, c.TrustBundleSecret} {
+	for _, name := range []string{c.ReadKeySecret, c.WriteKeySecret, c.ServingTLSSecret, c.ClientTLSSecret, c.TrustBundleSecret, c.AuditTokenSecret} {
 		if len(validation.IsDNS1123Subdomain(name)) != 0 {
 			return c, errors.New("workload Secret names are required")
 		}
+	}
+	if len(validation.IsDNS1123Subdomain(c.AuditStorageClass)) != 0 {
+		return c, errors.New("encrypted audit storage class is required")
+	}
+	if c.AuditTokenSecret == c.ReadKeySecret || c.AuditTokenSecret == c.WriteKeySecret {
+		return c, errors.New("audit credentials require a separate Secret")
 	}
 	if c.ReadKeySecret == c.WriteKeySecret {
 		return c, errors.New("reader and writer credentials require separate Secrets")

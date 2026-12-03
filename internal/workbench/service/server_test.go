@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
@@ -35,7 +36,7 @@ func TestSearchBoundary(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"points": []any{map[string]any{"id": "c", "payload": map[string]any{"tenant": "tenant-bank", "knowledge_base": "kb", "document": "d", "groups": []string{"risk"}, "acl_checked_at": now.UnixMilli(), "text": "private-document-text"}}}}})
 	}))
 	defer upstream.Close()
-	server := Server{Tenant: "tenant-bank", Auth: authenticator(func(_ context.Context, token string) (rag.Principal, error) {
+	server := Server{Audit: testAudit(t), Tenant: "tenant-bank", Auth: authenticator(func(_ context.Context, token string) (rag.Principal, error) {
 		return rag.Principal{Tenant: "tenant-bank", Subject: "alice", Groups: []string{"risk"}, ValidUntil: now.Add(time.Hour)}, nil
 	}),
 		Knowledge: func() (Knowledge, error) { return Knowledge{Name: "kb", EmbeddingModel: "embed", Dimensions: 2}, nil }, Gateway: rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport}, Index: rag.Qdrant{Client: rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport}, Collection: "bank"}, Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
@@ -88,7 +89,7 @@ func TestReadinessChecksCollectionWithReaderKey(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"status": "green", "config": map[string]any{"params": map[string]any{"vectors": map[string]any{"size": 2, "distance": "Cosine"}, "replication_factor": 3, "write_consistency_factor": 2}}, "payload_schema": schema}})
 	}))
 	defer server.Close()
-	s := Server{Knowledge: func() (Knowledge, error) { return Knowledge{Name: "kb", EmbeddingModel: "embed", Dimensions: 2}, nil }, Index: rag.Qdrant{Collection: "kb", Client: rag.JSONClient{BaseURL: server.URL, APIKey: "reader", Transport: server.Client().Transport}}}
+	s := Server{Audit: testAudit(t), Knowledge: func() (Knowledge, error) { return Knowledge{Name: "kb", EmbeddingModel: "embed", Dimensions: 2}, nil }, Index: rag.Qdrant{Collection: "kb", Client: rag.JSONClient{BaseURL: server.URL, APIKey: "reader", Transport: server.Client().Transport}}}
 	for _, code := range []int{200, 503} {
 		if code == 503 {
 			delete(schema, "groups")
@@ -99,4 +100,13 @@ func TestReadinessChecksCollectionWithReaderKey(t *testing.T) {
 			t.Fatalf("got %d want %d", w.Code, code)
 		}
 	}
+}
+
+func testAudit(t *testing.T) *audit.Client {
+	t.Helper()
+	c, err := audit.New(t.TempDir(), "https://audit.invalid/cozyai", "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
