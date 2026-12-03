@@ -98,3 +98,17 @@ class HuggingFaceEndpoint(unittest.TestCase):
                 with self.subTest(endpoint=endpoint), patch.dict(os.environ, {'HF_ENDPOINT': endpoint}), patch.dict('sys.modules', {'huggingface_hub': module}):
                     downloader.fetch({'huggingFace': {'repo': 'owner/model', 'revision': 'pinned'}}, Path(tmp))
                     self.assertEqual(module.HfApi.call_args.kwargs['endpoint'], expected)
+
+
+class ExportSelection(unittest.TestCase):
+    def test_safetensors_excludes_only_known_alternative_exports(self):
+        for name in ('pytorch_model.bin', 'pytorch_model-00001-of-00002.bin',
+                     'tf_model.h5', 'model.onnx', 'onnx/model_O4.onnx',
+                     'openvino/openvino_model.bin', 'openvino/openvino_model.xml'):
+            with self.subTest(name=name):
+                self.assertFalse(downloader.selected_hf_file(name, 'safetensors'))
+                self.assertTrue(downloader.selected_hf_file(name, 'onnx'))
+        for name in ('model.safetensors', 'config.json', 'tokenizer.json',
+                     'modeling.py', 'payload.pkl', 'unknown.bin', 'onnx/payload.py'):
+            with self.subTest(name=name):
+                self.assertTrue(downloader.selected_hf_file(name, 'safetensors'))
