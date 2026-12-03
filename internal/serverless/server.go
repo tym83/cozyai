@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/keymaterial"
 	"io"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 )
 
 type Server struct {
+	Corporate      *identity.Requests
 	TrustedProxies []netip.Prefix
 	Jobs           store.Jobs
 	Auth           Authenticator
@@ -154,6 +156,13 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key, err := s.Auth.Authenticate(ctx, bearer(r), keymaterial.ClientAddress(r, s.TrustedProxies))
+	if err != nil && s.Corporate != nil && !strings.HasPrefix(bearer(r), keymaterial.KeyPrefix) {
+		var u identity.User
+		u, err = s.Corporate.Authenticate(r)
+		if err == nil {
+			key, err = identity.Key(u, r.Header.Get("X-Tenant"))
+		}
+	}
 	if err != nil {
 		fail(w, 401, "invalid_api_key")
 		return

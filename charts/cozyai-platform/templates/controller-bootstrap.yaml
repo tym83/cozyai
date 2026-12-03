@@ -1,0 +1,65 @@
+{{- if .Values.components.controller.enabled }}
+{{- if .Values.controller.gitopsWebhook.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-controller
+spec:
+  selector: {app.kubernetes.io/name: cozyai-controller}
+  ports:
+    - {name: webhook, port: 443, targetPort: webhook}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: cozyai-gitops
+webhooks:
+  - name: gitops.ai.aenix.io
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        namespace: {{ .Release.Namespace }}
+        name: cozyai-controller
+        path: /validate-gitops
+      caBundle: {{ required "controller.gitopsWebhook.caBundle is required" .Values.controller.gitopsWebhook.caBundle | quote }}
+    rules:
+      - apiGroups: [ai.aenix.io]
+        apiVersions: ["*"]
+        resources: ["*", "*/status"]
+        operations: [UPDATE, DELETE]
+        scope: "*"
+{{- end }}
+{{- end }}
+{{- if .Values.components.controller.enabled }}
+{{- $defaults := deepCopy .Values.bootstrap.defaults }}
+{{- $_ := set $defaults "meterURL" (default (printf "https://%s/internal/meter/v1/intervals" .Values.meter.ingress.host) $defaults.meterURL) }}
+{{- $_ := set $defaults "meterCredentialsSecret" (default .Values.meter.credentialsSecret $defaults.meterCredentialsSecret) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-bootstrap-defaults
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    ai.aenix.io/managed-by: gitops
+data:
+  defaults.json: {{ mustToJson $defaults | quote }}
+{{- end }}
+{{- range $tenant, $config := .Values.bootstrap.tenants }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $tenant }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    ai.aenix.io/bootstrap: "true"
+  annotations:
+    ai.aenix.io/managed-by: gitops
+data:
+  config.json: {{ mustToJson (merge (dict "apiVersion" "bootstrap.ai.aenix.io/v1alpha1" "tenant" $tenant) (deepCopy $config)) | quote }}
+{{- end }}

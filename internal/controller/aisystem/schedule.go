@@ -35,6 +35,9 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if s.Spec.Mode == "monitor" {
+		return r.monitor(ctx, &s)
+	}
 	if s.Namespace != "tenant-"+s.Spec.Organization+"-prod" {
 		return r.scheduleStatus(ctx, &s, false, "OrganizationMismatch", "rollback schedules must belong to the organization's production tier")
 	}

@@ -36,8 +36,9 @@ const evaluationFinalizer = "ai.aenix.io/evaluation"
 
 type EvaluationReconciler struct {
 	client.Client
-	Resolver workload.ClusterResolver
-	Image    string
+	Resolver     workload.ClusterResolver
+	Image        string
+	RedTeamImage string
 }
 
 func condition(conditions *[]metav1.Condition, generation int64, ready bool, reason, message string) {
@@ -102,7 +103,11 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		}
 		return r.fail(ctx, &e, "InvalidTarget", err)
 	}
-	if !imageDigest.MatchString(r.Image) {
+	image := r.Image
+	if e.Spec.Suite.Engine != "" {
+		image = r.RedTeamImage
+	}
+	if !imageDigest.MatchString(image) {
 		return r.fail(ctx, &e, "InvalidImage", fmt.Errorf("evaluation image must be digest-pinned"))
 	}
 	job := &batchv1.Job{}
@@ -112,7 +117,7 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		if err = apply(ctx, cl.Client, ns); err != nil {
 			return ctrl.Result{}, err
 		}
-		desired, err := BuildJob(&e, r.Image, target, model)
+		desired, err := BuildJob(&e, image, target, model)
 		if err != nil {
 			return r.fail(ctx, &e, "InvalidSuite", err)
 		}

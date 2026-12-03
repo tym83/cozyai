@@ -20,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/serverless"
 	"github.com/tym83/cozyai/internal/store"
@@ -77,6 +78,11 @@ func run() error {
 		s.TrustedProxies = append(s.TrustedProxies, p)
 	}
 
+	corporate, tlsConfig, err := identity.Load(ctx, os.Getenv("COZYAI_IDENTITY_FILE"))
+	if err != nil {
+		return err
+	}
+	s.Corporate = corporate
 	s.WorkerSecret = workerSecret
 	s.WebhookSecret = webhookSecret
 	cfg, e := rest.InClusterConfig()
@@ -113,13 +119,22 @@ func run() error {
 	})
 	hm.Handle("GET /metrics", promhttp.Handler())
 	servers := []*http.Server{{Addr: listen, Handler: s.Public()}, {Addr: internal, Handler: s.Internal()}, {Addr: health, Handler: hm}}
+	if tlsConfig != nil {
+		servers = append(servers, &http.Server{Addr: ":8443", Handler: s.Public(), TLSConfig: tlsConfig})
+	}
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {
 		srv.ReadHeaderTimeout = 5 * time.Second
 		srv.ReadTimeout = 30 * time.Second
 		srv.WriteTimeout = 10 * time.Minute
 		srv.IdleTimeout = time.Minute
-		go func() { errs <- srv.ListenAndServe() }()
+		go func() {
+			if srv.TLSConfig != nil {
+				errs <- srv.ListenAndServeTLS("", "")
+			} else {
+				errs <- srv.ListenAndServe()
+			}
+		}()
 	}
 	done := make(chan struct{})
 	go func() { defer close(done); s.Maintain(ctx) }()

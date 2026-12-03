@@ -1,0 +1,123 @@
+{{- define "cozyai.openbao.instance" -}}
+{{- $b := .config }}
+{{- $name := .name }}
+{{- $tenant := .tenant }}
+{{- if not (has $b.seal (list "kmip" "awskms" "azurekeyvault" "gcpckms" "transit")) }}{{ fail "unsupported external OpenBao seal" }}{{ end }}
+{{- if not (hasPrefix "2.6." $b.imageTag) }}{{ fail "OpenBao seal configuration is qualified for 2.6.x; 2.7 requires external cloud KMS plugins" }}{{ end }}
+{{- if not $b.secretEnvironment }}{{ fail "OpenBao seal Secret environment references are required" }}{{ end }}
+{{- if and (eq $b.seal "kmip") (not $b.sealCredentialsSecret) }}{{ fail "KMIP requires sealCredentialsSecret" }}{{ end }}
+{{- if $tenant }}
+{{- range $env := $b.secretEnvironment }}
+{{- if has $env.envName (list "BAO_KMIP_WRAPPER_KEY_ID" "VAULT_AWSKMS_SEAL_KEY_ID" "VAULT_AZUREKEYVAULT_KEY_NAME" "VAULT_GCPCKMS_SEAL_CRYPTO_KEY" "VAULT_TRANSIT_SEAL_KEY_NAME" "BAO_SEAL_TYPE" "VAULT_SEAL_TYPE") }}{{ fail "tenant seal type/key cannot be overridden through environment" }}{{ end }}
+{{- end }}
+{{- end }}
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: {{ $name }}
+  labels:
+    ai.aenix.io/key-custody: external
+    {{- if $tenant }}
+    ai.aenix.io/tenant: {{ $tenant | quote }}
+    {{- end }}
+spec:
+  interval: 10m
+  releaseName: {{ $name }}
+  chart:
+    spec:
+      chart: openbao
+      version: {{ $b.chartVersion | quote }}
+      sourceRef: {kind: HelmRepository, name: cozyai-openbao}
+  values:
+    fullnameOverride: {{ $name }}
+    injector: {enabled: false}
+    global: {tlsDisable: false}
+    server:
+      image: {repository: openbao/openbao, tag: {{ $b.imageTag | quote }}}
+      serviceAccount:
+        annotations: {{ $b.serviceAccountAnnotations | toJson }}
+      extraEnvironmentVars:
+        BAO_CACERT: /openbao/tls/ca.crt
+      extraSecretEnvironmentVars: {{ $b.secretEnvironment | toJson }}
+      volumes:
+        {{- if $b.sealCredentialsSecret }}
+        - name: kms
+          secret: {secretName: {{ $b.sealCredentialsSecret }}, defaultMode: 288}
+        {{- end }}
+        - name: tls
+          secret: {secretName: {{ $b.tlsSecret }}, defaultMode: 288}
+      volumeMounts:
+        {{- if $b.sealCredentialsSecret }}
+        - {name: kms, mountPath: /openbao/kms, readOnly: true}
+        {{- end }}
+        - {name: tls, mountPath: /openbao/tls, readOnly: true}
+      dataStorage:
+        size: {{ $b.storageSize }}
+        {{- if $b.storageClass }}
+        storageClass: {{ $b.storageClass | quote }}
+        {{- end }}
+      auditStorage: {enabled: true, size: 10Gi}
+      standalone: {enabled: false}
+      ha:
+        enabled: true
+        replicas: 3
+        raft:
+          enabled: true
+          setNodeId: true
+          config: |
+            ui = false
+            disable_mlock = true
+            listener "tcp" {
+              address = "[::]:8200"
+              cluster_address = "[::]:8201"
+              tls_cert_file = "/openbao/tls/tls.crt"
+              tls_key_file = "/openbao/tls/tls.key"
+              tls_min_version = "tls12"
+            }
+            seal {{ $b.seal | quote }} {
+              {{- if $b.sealKeyID }}
+              {{ index (dict "kmip" "kms_key_id" "awskms" "kms_key_id" "azurekeyvault" "key_name" "gcpckms" "crypto_key" "transit" "key_name") $b.seal }} = {{ $b.sealKeyID | quote }}
+              {{- end }}
+              {{- if eq $b.seal "kmip" }}
+              client_cert = "/openbao/kms/client.crt"
+              client_key = "/openbao/kms/client.key"
+              ca_cert = "/openbao/kms/ca.crt"
+              {{- end }}
+            }
+            storage "raft" {
+              path = "/openbao/data"
+              retry_join {
+                leader_api_addr = "https://{{ $name }}-0.{{ $name }}-internal:8200"
+                leader_ca_cert_file = "/openbao/tls/ca.crt"
+              }
+            }
+            service_registration "kubernetes" {}
+{{- end }}
+{{- if or .Values.openbao.enabled .Values.openbao.tenantInstances }}
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: cozyai-openbao
+spec:
+  interval: 1h
+  url: https://openbao.github.io/openbao-helm
+{{- if .Values.openbao.enabled }}
+---
+{{ include "cozyai.openbao.instance" (dict "config" .Values.openbao "name" "cozyai-openbao" "tenant" "") }}
+{{- end }}
+{{- $keys := dict }}
+{{- if .Values.openbao.sealKeyID }}{{ $_ := set $keys .Values.openbao.sealKeyID true }}{{ end }}
+{{- range $tenant, $config := .Values.openbao.tenantInstances }}
+{{- if not (regexMatch "^tenant-[a-z0-9]([a-z0-9-]*[a-z0-9])?$" $tenant) }}{{ fail "tenantInstances keys must be tenant namespaces" }}{{ end }}
+{{- if gt (len $tenant) 63 }}{{ fail "tenant namespace exceeds 63 characters" }}{{ end }}
+{{- $key := required "tenantInstances require a dedicated sealKeyID" $config.sealKeyID }}
+{{- if hasKey $keys $key }}{{ fail "tenantInstances must not share a wrapping key" }}{{ end }}
+{{- $_ := set $keys $key true }}
+{{- $_ := required "tenantInstances require explicit TLS Secret" $config.tlsSecret }}
+{{- $_ := required "tenantInstances require explicit seal credential references" $config.secretEnvironment }}
+{{- $b := mergeOverwrite (deepCopy $.Values.openbao) (deepCopy $config) }}
+{{- $name := printf "cozyai-bao-%s-%s" (trunc 24 $tenant | trimSuffix "-") (sha256sum $tenant | trunc 8) }}
+---
+{{ include "cozyai.openbao.instance" (dict "config" $b "name" $name "tenant" $tenant) }}
+{{- end }}
+{{- end }}

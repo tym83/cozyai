@@ -1,0 +1,57 @@
+apiVersion: ai.aenix.io/v1alpha1
+kind: APIKey
+metadata:
+  name: analyst
+  namespace: tenant-bank-nonprod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  owner: {kind: service, name: analyst}
+  agentPolicy: analyst
+  secretTarget: {name: analyst-key, key: token}
+---
+# Security-operator owned. Replace URLs and keyID before applying.
+apiVersion: ai.aenix.io/v1alpha1
+kind: MCPServer
+metadata:
+  name: bank-data
+  namespace: tenant-bank-nonprod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  url: https://data.bank.example/mcp
+  audience: bank-data
+  tools: [read_balance]
+---
+apiVersion: ai.aenix.io/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: analyst
+  namespace: tenant-bank-nonprod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  classification: confidential
+  requestsPerMinute: 60
+  suspended: false
+  systemPrompt: Answer bank research questions using cited sources.
+  bindings:
+    - keyID: REPLACE_WITH_APIKEY_STATUS_KEYID
+      tools:
+        - server: bank-data
+          tools: [read_balance]
+  routes:
+    - provider: internal
+      url: https://ai.bank.example/v1/chat/completions
+      model: approved-bank-model
+      credential: {name: internal-model-key, key: token}
+    - provider: azure
+      url: https://bank-resource.openai.azure.com/openai/v1/chat/completions
+      model: approved-deployment
+      credential: {name: azure-openai, key: token}
+      allowedClassifications: [public, internal]
+    - provider: bedrock
+      url: https://bedrock-runtime.us-east-1.amazonaws.com/model/approved-model/converse
+      model: approved-model
+      credential: {name: bedrock-short-term, key: token}
+      allowedClassifications: [public, internal]

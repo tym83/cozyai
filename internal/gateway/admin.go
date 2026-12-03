@@ -10,8 +10,8 @@ import (
 	"github.com/google/uuid"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
-	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/gateway/keys"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -37,7 +37,7 @@ type keyView struct {
 }
 
 func view(k store.APIKey) keyView {
-	s := ai.APIKeySpec{Owner: ai.APIKeyOwner{Kind: k.OwnerKind, Name: k.Owner}, Project: k.Project, Component: k.Component, AISystem: k.AISystem, AllowedModels: k.AllowedModels, Limits: ai.APIKeyLimits{RequestsPerMinute: k.RPMLimit, TokensPerMinute: k.TPMLimit, MaxConcurrency: k.MaxConcurrency}}
+	s := ai.APIKeySpec{Owner: ai.APIKeyOwner{Kind: k.OwnerKind, Name: k.Owner}, Project: k.Project, Component: k.Component, AISystem: k.AISystem, AgentPolicy: k.AgentPolicy, AllowedModels: k.AllowedModels, Limits: ai.APIKeyLimits{RequestsPerMinute: k.RPMLimit, TokensPerMinute: k.TPMLimit, MaxConcurrency: k.MaxConcurrency}}
 	if k.ExpiresAt != nil {
 		v := metav1.NewTime(*k.ExpiresAt)
 		s.ExpiresAt = &v
@@ -138,7 +138,7 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "limits must be positive"))
 			return
 		}
-		k := store.APIKey{ID: uuid.NewString(), Name: body.Name, Tenant: tenant, Owner: s.Owner.Name, OwnerKind: s.Owner.Kind, Project: s.Project, Component: s.Component, AISystem: s.AISystem, AllowedModels: s.AllowedModels, RPMLimit: s.Limits.RequestsPerMinute, TPMLimit: s.Limits.TokensPerMinute, MaxConcurrency: s.Limits.MaxConcurrency, CreatedAt: time.Now().UTC(), Source: store.KeySourceAPI}
+		k := store.APIKey{ID: uuid.NewString(), Name: body.Name, Tenant: tenant, Owner: s.Owner.Name, OwnerKind: s.Owner.Kind, Project: s.Project, Component: s.Component, AISystem: s.AISystem, AgentPolicy: s.AgentPolicy, AllowedModels: s.AllowedModels, RPMLimit: s.Limits.RequestsPerMinute, TPMLimit: s.Limits.TokensPerMinute, MaxConcurrency: s.Limits.MaxConcurrency, CreatedAt: time.Now().UTC(), Source: store.KeySourceAPI}
 		k.UpdatedAt = k.CreatedAt
 		if s.ExpiresAt != nil {
 			k.ExpiresAt = &s.ExpiresAt.Time

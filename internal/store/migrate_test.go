@@ -11,7 +11,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -167,18 +166,25 @@ func schemaContracts(t *testing.T, pool *pgxpool.Pool) {
 	if _, err := listener.Exec(ctx, "LISTEN "+NotifyChannelAPIKeys); err != nil {
 		t.Fatal(err)
 	}
-	id := uuid.NewString()
+	// NOTIFY channels are database-wide even when tests use separate schemas.
+	// Deliberately queue an unrelated key change to cover concurrent packages.
+	mustExec(t, pool, "SELECT pg_notify($1, $2)", NotifyChannelAPIKeys, "unrelated-key")
+	var id string
+	if err := pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
 	mustExec(t, pool, `INSERT INTO api_keys (id, prefix, hmac, hmac_key_id, owner_kind, owner, tenant, allowed_cidrs) VALUES ($1, 'cz-aaaa', '\x01', 'v1', 'user', 'alice', 'tenant-a', '{10.0.0.0/8}')`, id)
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	// LISTEN channels are database-wide, including the isolated schemas used
-	// by concurrently running package tests. Ignore unrelated key events.
+	// NOTIFY channels are database-wide, while parallel packages isolate tables
+	// with schemas. Ignore their notifications and still require our own event.
 	for {
 		n, err := listener.Conn().WaitForNotification(waitCtx)
 		if err != nil {
-			t.Fatalf("waiting for key notification: %v", err)
+			t.Fatalf("waiting for API key %s notification: %v", id, err)
 		}
-		if n.Payload == id {
+		if n.Channel == NotifyChannelAPIKeys && n.Payload == id {
+
 			break
 		}
 	}
