@@ -55,6 +55,10 @@ create_once('cozyai-key-pepper', {'current':decode(legacy, 'COZYAI_HMAC_KEY_ID')
 create_once('cozyai-gateway-credentials', {
     'database-url':values['COZYAI_PG_DSN'],
     'valkey-url':'redis://:' + urllib.parse.quote(values['COZYAI_VALKEY_PASSWORD'], safe='') + '@rfrm-valkey-cozyai.tenant-aiprov.svc:6379/0'})
+pepper = secret('cozy-ai', 'cozyai-key-pepper')
+create_once('cozyai-sandbox-api', {
+    'DATABASE_URL': values['COZYAI_PG_DSN'],
+    'hmac-keys.json': json.dumps({key: encoded for key, encoded in pepper['data'].items() if key != 'current'})})
 # Cozystack provisions the bucket; model acquisition stays inside the cluster.
 bucket = secret('tenant-aiprov', 'bucket-cozyai-models-controller-credentials')
 if bucket:
