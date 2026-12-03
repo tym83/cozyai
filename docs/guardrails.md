@@ -201,3 +201,8 @@ that separate factual-grounding capability requires its own checker and currentl
 fails closed. Bind policies explicitly to the agent, provider model or server/tool
 selector sent by the agents component. The content tables use migration 0007,
 after the merged agent-key-binding migration.
+
+CI also builds Dockerfile.guardrails-worker and executes that exact image with
+its numeric nonroot user, read-only root/model filesystems, a 64 MiB /tmp and
+2 CPU/4 GiB limits. Mask/block/allow must work under those restrictions. Runtime
+HOME/HF/XDG caches are directed into /tmp, never the immutable image or model PVC.

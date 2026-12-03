@@ -51,6 +51,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Build and execute the shipped worker image with production restrictions
+        run: |
+          docker build -f Dockerfile.guardrails-worker -t cozyai-guardrails-worker:test .
+          docker run -d --name guardrails-worker-image --network host --cpus 2 --memory 4g --read-only --tmpfs /tmp:rw,uid=65532,gid=65532,size=64m -v /tmp/guardrails-model:/models:ro cozyai-guardrails-worker:test
+          trap 'docker logs guardrails-worker-image; docker rm -f guardrails-worker-image' EXIT
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8091/readyz && break; sleep 1; done
+          python tests/e2e/guardrails-worker-image.py
       - uses: helm/kind-action@v1
         with:
           cluster_name: guardrails-load
