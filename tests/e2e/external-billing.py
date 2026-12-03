@@ -4,12 +4,15 @@
 Required BILLING_E2E_ variables:
  URL: HTTPS gateway URL; METER_URL: HTTPS authenticated meter URL.
  KEY: scoped key bound to AgentPolicy billing-azure; BEDROCK_KEY: key bound to
- billing-bedrock; EXHAUSTED_KEY: key bound to billing-exhausted (provider cap 0).
+ billing-bedrock; EXHAUSTED_KEY: key bound to billing-exhausted with key budget 0.
  METER_TOKEN: meter read credential; NAMESPACE: dedicated *-agents-e2e tenant.
  Each successful provider fixture returns normalized input=1000, cached=200,
  written=100, output=50. Configure input=2, output=6, cached=0.2, written=2.5
  USD/million for both models, currency USD, ample key/tenant/provider budget.
- AgentPolicy classifications are internal; fixture DLP permits the static input.
+ AgentPolicy classifications are internal and requestsPerMinute is at least 60;
+ fixture DLP permits the static input.
+ Provider caps must remain positive for the successful routes in this tenant.
+ Provider-cap isolation/exhaustion is checked by the PostgreSQL/Valkey driver.
  No production cloud endpoint is permitted in these fixtures. The driver sends
  6 successful calls to each provider and 20 denied calls; it changes no objects.
  Evidence contains counts/timings only, never credentials or provider bodies.
