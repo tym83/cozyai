@@ -110,8 +110,12 @@ func (f *crFixture) exec(args ...string) []byte {
 	return out
 }
 
-func gpuFixture(t *testing.T, tenant, volume string) *crFixture {
-	spec := map[string]any{"image": "busybox:1.37", "gpu": map[string]any{"class": "h100-sim", "count": int64(1)}, "command": []any{"sh", "-ec", "exec sleep 7200"}, "containerDisk": "1Gi"}
+func gpuFixture(t *testing.T, tenant, volume string, requested ...int64) *crFixture {
+	count := int64(1)
+	if len(requested) > 0 {
+		count = requested[0]
+	}
+	spec := map[string]any{"image": "busybox:1.37", "gpu": map[string]any{"class": "h100-sim", "count": count}, "command": []any{"sh", "-ec", "exec sleep 7200"}, "containerDisk": "1Gi"}
 	if volume != "" {
 		spec["networkVolume"] = map[string]any{"name": volume, "mountPath": "/workspace"}
 	}
