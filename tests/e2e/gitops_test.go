@@ -49,7 +49,11 @@ func fluxFixture(t *testing.T, path string, remote bool) {
 	if remote {
 		spec["kubeConfig"] = map[string]any{"secretRef": map[string]any{"name": "computeplane-cluster-admin-kubeconfig", "key": "super-admin.svc"}}
 	}
-	_, err = api.Create(ctx, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization", "metadata": map[string]any{"name": name, "namespace": namespace}, "spec": spec}}, metav1.CreateOptions{})
+	metadata := map[string]any{"name": name, "namespace": namespace}
+	if remote {
+		metadata["labels"] = map[string]any{"sharding.fluxcd.io/key": "tenants"}
+	}
+	_, err = api.Create(ctx, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization", "metadata": metadata, "spec": spec}}, metav1.CreateOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
