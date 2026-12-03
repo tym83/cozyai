@@ -296,3 +296,26 @@ specified together. The source revocation adapter has a separate optional
 `source_tls` object with these keys; the retrieval client certificate is never
 sent to the adapter implicitly. Both clients disable redirects, reject URL
 credentials/query strings, verify CA/hostname and reread token files per call.
+
+### Export the approval request after scanning
+
+After GitOps has applied the MLflow candidate and the acquisition controller has
+marked its current generation Ready, export that persisted Model and produce a
+reviewable AEP request:
+
+```sh
+kubectl -n tenant-bank-nonprod get model credit-v3 -o json > scanned-model.json
+workbench-model --mode=approval --scanned-model=scanned-model.json \
+  --organization=bank --tier=nonprod \
+  --justification='Evaluation and signature reviewed' > model-approve.json
+```
+
+The command rejects stale/unready scans, an organization/tier mismatch, missing
+persisted identity, missing justification and attempts to override the model
+identity with candidate flags. It copies the scanner's digest, never the MLflow
+OCI tag's claimed digest. It emits a request payload only: submit it through the
+organization's authenticated AEP change workflow. The file is an untrusted
+snapshot; AEP must re-read the live Model, revalidate the digest and enforce
+separate requester/approver identities. The command neither creates a
+ModelApproval nor deploys or promotes a model. This offline CLI test is not the
+J4 stand approval/migration/restore acceptance test.
