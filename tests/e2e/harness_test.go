@@ -46,7 +46,8 @@ var suite = struct {
 	dir        string
 	results    map[string]*result
 	components map[string]string
-}{results: map[string]*result{}, components: map[string]string{}}
+	images     map[string]string
+}{results: map[string]*result{}, components: map[string]string{}, images: map[string]string{}}
 
 func TestMain(m *testing.M) {
 	if os.Getenv("COZYAI_E2E") == "1" {
@@ -117,15 +118,30 @@ func runScenario(t *testing.T, id string) {
 		r.Finished = time.Now().UTC()
 		if t.Failed() {
 			r.Status = "fail"
+			if r.Reason == "" {
+				r.Reason = "Scenario assertion failed; inspect the verbose run log"
+			}
 		}
 		if r.Status == "running" {
 			r.Status = "pass"
+		}
+		// Preserve completed evidence even if a later scenario times out.
+		data, err := json.MarshalIndent(r, "", "  ")
+		if err == nil {
+			err = os.WriteFile(filepath.Join(suite.dir, id+".json"), append(data, '\n'), 0600)
+		}
+		if err != nil {
+			t.Error("persist scenario result", err)
 		}
 	})
 	var missing []string
 	for _, component := range s.Components {
 		state := componentState(component)
 		r.Measured[component] = state
+		base, _, _ := strings.Cut(component, "/")
+		if image := suite.images[base]; image != "" {
+			r.Measured[base+"Image"] = image
+		}
 		if state != "ready" {
 			missing = append(missing, component+": "+state)
 		}
@@ -177,8 +193,13 @@ func componentState(component string) string {
 	} else if len(strings.TrimSpace(string(b))) > 0 {
 		var d struct {
 			Metadata struct{ Generation int64 }
-			Spec     struct{ Replicas int }
-			Status   struct {
+			Spec     struct {
+				Replicas int
+				Template struct {
+					Spec struct{ Containers []struct{ Image string } }
+				}
+			}
+			Status struct {
 				ObservedGeneration int64
 				AvailableReplicas  int
 				UpdatedReplicas    int
@@ -188,6 +209,9 @@ func componentState(component string) string {
 			state = "invalid deployment response"
 		} else if d.Spec.Replicas > 0 && d.Status.AvailableReplicas >= d.Spec.Replicas && d.Status.UpdatedReplicas == d.Spec.Replicas && d.Status.ObservedGeneration >= d.Metadata.Generation {
 			state = "ready"
+			if len(d.Spec.Template.Spec.Containers) > 0 {
+				suite.images[component] = d.Spec.Template.Spec.Containers[0].Image
+			}
 		} else {
 			state = "deployment not ready"
 		}

@@ -30,11 +30,13 @@ type auditLifetime struct {
 // lifecycle_events nor reconciliation_reports is used as the expected baseline.
 func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[string]*auditLifetime {
 	t.Helper()
-	k, err := kubernetes.NewForConfig(managementConfig(t))
+	cfg := managementConfig(t)
+	cfg.Timeout = time.Minute
+	k, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, c := context.WithTimeout(context.Background(), time.Minute)
+	ctx, c := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer c()
 	pods, err := k.CoreV1().Pods(tenant).List(ctx, metav1.ListOptions{})
 	if err != nil {
