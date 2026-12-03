@@ -23,7 +23,7 @@ jobs:
     if: inputs.component != 'runtime-audit'
     runs-on: ubuntu-latest
     strategy:
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","cozyai","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
         variant: [standard, fips]
@@ -88,7 +88,7 @@ jobs:
             binary="/$COMPONENT"
             if [ "$COMPONENT" = downloader ]; then
               binary=/usr/local/bin/model-artifact
-              docker run --rm --platform "linux/$arch" --entrypoint /usr/bin/python3 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL; print("downloader imports passed")'
+              docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL, sqlite3, bz2, lzma, ctypes, ssl, uuid; print("downloader imports passed")'
               docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/model_signing "$IMAGE" verify sigstore --help | grep -- --identity_provider
             fi
             docker run --rm --platform "linux/$arch" --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
@@ -137,7 +137,7 @@ jobs:
   provenance:
     needs: subjects
     strategy:
-      max-parallel: 2
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
     permissions:
       actions: read
@@ -154,7 +154,7 @@ jobs:
   release-materials:
     needs: [subjects, provenance]
     strategy:
-      max-parallel: 2
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:

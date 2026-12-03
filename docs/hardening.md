@@ -163,3 +163,10 @@ Pod templates. For disconnected testing set `OPENBAO_CHART` to a local 0.30.8 ch
 or `OPENBAO_CHART_REPOSITORY` to the approved mirror.
 
 The application TLS policy also rejects negotiated non-AES-GCM TLS 1.3 suites in standard builds, before application data (including resumed sessions). Existing identity verification callbacks are preserved. FIPS builds additionally constrain algorithm execution inside the validated Go module.
+
+The downloader runtime uses distroless Debian 13 and a CPython 3.12 overlay
+from the matching Debian 13 builder: ModelScan currently requires Python <3.13.
+The base system Python is retained but the entrypoint explicitly selects 3.12.
+Both architectures exercise native-extension imports and the real signing CLI.
+ORAS 1.4.0 and the Python signing stack are included in the image SBOM/scan;
+they remain upstream components, outside the platform startup-check inventory.
