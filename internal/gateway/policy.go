@@ -26,6 +26,7 @@ type Policy struct {
 type Price struct {
 	book                    *rating.Book
 	series, model, provider string
+	policyVersion           string
 	at                      time.Time
 }
 
@@ -112,7 +113,7 @@ func (p *Policy) forModel(ctx context.Context, k store.APIKey, model, provider s
 		}
 	}
 	if _, ok := prices[model]; ok && cardErr == nil {
-		price = Price{book: book, series: series, model: model, provider: provider, at: now}
+		price = Price{book: book, series: series, model: model, provider: provider, policyVersion: u.ResourceVersion, at: now}
 	}
 
 	if k.Budget != nil {

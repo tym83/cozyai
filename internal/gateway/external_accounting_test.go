@@ -53,10 +53,12 @@ func TestExternalAccountingDispatch(t *testing.T) {
 	const azure = `{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":200,"cache_write_tokens":100}}}`
 	const bedrock = `{"output":{"message":{"content":[{"text":"safe"}]}},"usage":{"inputTokens":700,"outputTokens":50,"cacheReadInputTokens":200,"cacheWriteInputTokens":100}}`
 	for _, tc := range []struct {
-		name, provider, body, block                                                 string
-		upstream, want, calls, events                                               int
-		uncertain, noPrice, noRedis, journalFail, noAccounting, fallback, exhausted bool
+		name, provider, body, block                                                              string
+		upstream, want, calls, events                                                            int
+		uncertain, noPrice, noRedis, journalFail, noAccounting, fallback, exhausted, badCurrency bool
 	}{
+		{name: "currency mismatch", provider: "azure", body: azure, upstream: 200, want: 503, badCurrency: true},
+		{name: "usage exceeds request bounds", provider: "azure", body: `{"usage":{"prompt_tokens":1000,"completion_tokens":2049}}`, upstream: 200, want: 503, calls: 1, events: 1, uncertain: true},
 		{name: "provider exhausted", provider: "azure", body: azure, upstream: 200, want: 402, exhausted: true},
 		{name: "known rejection fallback", provider: "azure", body: azure, upstream: 429, want: 200, calls: 2, events: 1, fallback: true},
 		{name: "azure", provider: "azure", body: azure, upstream: 200, want: 200, calls: 1, events: 1},
@@ -91,6 +93,9 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			cached, written := ai.Price("0.2"), ai.Price("2.5")
 			price := ai.TokenPrice{InputPerMillion: "2", OutputPerMillion: "6", CachedInputPerMillion: &cached, CacheWriteInputPerMillion: &written}
 			card := &ai.RateCard{ObjectMeta: metav1.ObjectMeta{Name: "v1"}, Spec: ai.RateCardSpec{Currency: "USD", EffectiveFrom: metav1.NewTime(time.Now().Add(-time.Hour)), ExternalTokens: ai.ExternalTokenPrices{Azure: map[string]ai.TokenPrice{"m": price}, Bedrock: map[string]ai.TokenPrice{"m": price}}}}
+			if tc.badCurrency {
+				card.Spec.Currency = "EUR"
+			}
 			if tc.noPrice {
 				card.Spec.ExternalTokens = ai.ExternalTokenPrices{}
 			}

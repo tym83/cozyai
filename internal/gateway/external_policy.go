@@ -28,6 +28,9 @@ func (p *Policy) ExternalLimits(ctx context.Context, k store.APIKey, provider, m
 	if err = p.Client.Get(ctx, types.NamespacedName{Namespace: k.Tenant, Name: "default"}, &tenant); err != nil {
 		return nil, price, "", err
 	}
+	if tenant.ResourceVersion != price.policyVersion {
+		return nil, price, "", apierr.New(503, apierr.CodeUnavailable, "usage policy changed during admission")
+	}
 	org := tenant.Spec.Organization
 	policies := []ai.UsagePolicy{tenant}
 	scopes := [][]string{{k.Tenant}}
