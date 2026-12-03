@@ -81,6 +81,9 @@ func TestReleases(t *testing.T) {
 		if o.GetKind() != "HelmRelease" {
 			continue
 		}
+		if o.GetLabels()["sharding.fluxcd.io/key"] != "tenants" {
+			t.Fatal("workload release must use the tenant Flux shard")
+		}
 		secret, _, _ := unstructured.NestedString(o.Object, "spec", "kubeConfig", "secretRef", "name")
 		if secret != workload.AppClusterSecretName {
 			t.Fatal(secret)
