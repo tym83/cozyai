@@ -23,7 +23,7 @@ const (
 
 func GVK(kind string) schema.GroupVersionKind {
 	group := "extensions.agents.x-k8s.io"
-	if kind == "Sandbox" {
+	if kind == "Sandbox" || kind == "SandboxList" {
 		group = "agents.x-k8s.io"
 	}
 	return schema.GroupVersionKind{Group: group, Version: "v1beta1", Kind: kind}
