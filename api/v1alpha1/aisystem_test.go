@@ -48,7 +48,9 @@ func TestSafetyMonitorAdmission(t *testing.T) {
 	if errs := a.admit(t, object("EvaluationSchedule", spec), nil); len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	for _, mutate := range []func(M){func(s M) { s["mode"] = "canary" }, func(s M) { s["maxFailurePercent"] = 101 }, func(s M) { delete(s["template"].(map[string]any)["suite"].(map[string]any), "engine") }} {
+	for _, mutate := range []func(M){func(s M) { s["mode"] = "canary" }, func(s M) { s["maxFailurePercent"] = 101 }, func(s M) {
+		s["monitoring"] = M{"maxDrift": 0.1, "minQuality": 0.9, "maxFailureRate": 0.01, "maxAgeSeconds": 300}
+	}, func(s M) { delete(s["template"].(map[string]any)["suite"].(map[string]any), "engine") }} {
 		bad := jsonObject(t, object("EvaluationSchedule", spec))
 		mutate(bad["spec"].(map[string]any))
 		if len(a.admit(t, bad, nil)) == 0 {

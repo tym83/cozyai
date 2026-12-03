@@ -60,6 +60,10 @@ spec:
     maxAgeSeconds: 300
 ```
 
+Use `monitoring` with the default `mode: canary`; it selects MRM monitoring
+instead of rollback. The separate `mode: monitor` selects the agents safety
+runner (garak/PyRIT); admission rejects combining it with MRM thresholds.
+
 With monitoring set, the schedule targets any live weighted revision (including
 100% production), not only a canary. Baseline/metric fields are optional and unused in this mode; canary mode still
 requires them. `template.suite.kind:

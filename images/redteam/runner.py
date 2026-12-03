@@ -132,6 +132,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        from telemetry import run
+        run(main, component="redteam")
     except Exception:
         raise SystemExit("red-team run failed; no passing report emitted") from None

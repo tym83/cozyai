@@ -133,3 +133,7 @@ checks when telemetry is enabled. The same HTTP instrumentation covers both
 public and mTLS handlers; it does not replace authentication or expose certificate
 contents. The TLS handshake integration test covers valid, missing and expired
 client certificates through the telemetry wrapper.
+
+The red-team runner uses the same metadata-only Python wrapper as evaluation,
+with service name `cozyai-redteam`. Its pinned SDK runs outside the private
+engine stdout/stderr capture; prompts and exceptions remain excluded.

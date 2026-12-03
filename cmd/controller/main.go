@@ -3,13 +3,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"github.com/go-logr/logr"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tym83/cozyai/internal/controller/aisystem"
-	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"os"
@@ -68,7 +64,6 @@ func run() error {
 	flag.StringVar(&opts.WorkloadIngressIssuer, "workload-ingress-issuer", "letsencrypt-prod", "Workload ClusterIssuer")
 	flag.StringVar(&opts.WorkloadIngressNamespace, "workload-ingress-namespace", "ingress-nginx", "Workload ingress controller namespace")
 	flag.StringVar(&opts.Images.BackendProxy, "backend-proxy-image", "", "Controller image used for authenticated backend proxy")
-	flag.StringVar(&opts.Images.Evaluation, "evaluation-image", "", "Digest-pinned evaluation runner image")
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
@@ -129,19 +124,6 @@ func run() error {
 		return nil
 	}
 	ctx := ctrl.SetupSignalHandler()
-	b, err := os.ReadFile(*databaseFile)
-	if err != nil {
-		return err
-	}
-	pool, err := pgxpool.New(ctx, strings.TrimSpace(string(b)))
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	if _, err = store.Migrate(ctx, pool, 0); err != nil && !errors.Is(err, store.ErrDatabaseAhead) {
-		return err
-	}
-	opts.InventoryPool = pool
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -194,7 +176,6 @@ func run() error {
 		gpupod.Setup,
 		aisystem.Setup,
 		bootstrap.Setup,
-		aisystem.Setup,
 	}
 	for _, setup := range setups {
 		if err := setup(mgr, opts); err != nil {

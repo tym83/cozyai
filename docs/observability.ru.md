@@ -90,3 +90,7 @@ evaluation, gateway, serverless, meter, meter-agent, sandbox-api и pod-access
 и проверку SPIFFE; HTTP instrumentation применяется и к ним. Проверка TLS handshake
 через обёртку покрывает действительный, отсутствующий и просроченный клиентский
 сертификат. Содержимое сертификатов не добавляется в телеметрию.
+
+Red-team runner использует общий Python OTLP wrapper как `cozyai-redteam`.
+Три сигнала содержат только lifecycle metadata; вывод движков, prompts и
+исключения не включаются.
