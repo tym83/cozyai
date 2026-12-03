@@ -40,6 +40,12 @@ def create_once(name, values, namespace='cozy-ai', command=None):
     if r.returncode:
         raise SystemExit('Secret creation failed; no credential output retained')
     print('Created ' + name)
+if not secret('cozy-ai', 'cozyai-pod-access-ssh'):
+    generated = subprocess.run(['openssl', 'genpkey', '-algorithm', 'ED25519'],
+                               capture_output=True)
+    if generated.returncode or not generated.stdout.startswith(b'-----BEGIN PRIVATE KEY-----'):
+        raise SystemExit('Cannot generate SSH host identity')
+    create_once('cozyai-pod-access-ssh', {'key': generated.stdout.decode()})
 create_once('cozyai-serverless', values)
 create_once('cozyai-meter', {'dsn':values['COZYAI_PG_DSN'], 'hmacKey':secrets.token_hex(32)})
 # Preserve the legacy HMAC so deploying the rotated keyring never revokes keys.

@@ -22,6 +22,7 @@ K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-
 printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply --validate=false -f -
 "${K[@]}" apply --validate=false -f "$DIR/platform/ingress-egress.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/gateway-egress.yaml"
+"${K[@]}" apply --validate=false -f "$DIR/platform/pod-access.yaml"
 "$DIR/platform/secrets.sh"
 python3 "$DIR/platform/audit.py"
 apply_release_document() {
@@ -31,7 +32,22 @@ text = pathlib.Path(sys.argv[1]).read_text().replace('${COZYAI_REVISION}', sys.a
 print(text.split('\n---\n')[int(sys.argv[3])])
 PYDOC
 }
-# A values update can otherwise start an upgrade using the previous chart.
+# Source changes also trigger Helm upgrades immediately, before a later values
+# write. Suspend first so neither old-chart/new-image nor new-chart/old-image
+# combinations can start. Existing upgrades must finish before changing source.
+if [[ -n "$("${K[@]}" -n cozy-ai get helmrelease cozyai --ignore-not-found -o name)" ]]; then
+  "${K[@]}" -n cozy-ai patch helmrelease cozyai --type=merge -p '{"spec":{"suspend":true}}'
+  idle=false
+  for _ in $(seq 1 180); do
+    running="$("${K[@]}" -n cozy-ai get helmrelease cozyai -o 'jsonpath={.status.conditions[?(@.type=="Reconciling")].status}')"
+    if [[ "$running" != True ]]; then idle=true; break; fi
+    sleep 5
+  done
+  if [[ "$idle" != true ]]; then
+    echo "Previous Helm action is still active; release remains suspended for a safe retry" >&2
+    exit 1
+  fi
+fi
 apply_release_document 0
 "${K[@]}" -n cozy-ai wait gitrepository/cozyai --for="jsonpath={.status.artifact.revision}=stand-$REV@sha1:$REV" --timeout=180s
 CHART_VERSION="$(git -C "$DIR" show "$REV:charts/cozyai-platform/Chart.yaml" | sed -n 's/^version: *//p')"
@@ -50,9 +66,9 @@ GENERATION="$("${K[@]}" -n cozy-ai get helmrelease cozyai -o jsonpath='{.metadat
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for="jsonpath={.status.observedGeneration}=$GENERATION" --timeout=900s
 "${K[@]}" -n cozy-ai wait helmrelease/cozyai --for=condition=Ready --timeout=900s
 "${K[@]}" -n cozy-ai wait certificate/ai-workshop-tls --for=condition=Ready --timeout=300s
-for component in serverless meter gateway controller; do
+for component in serverless meter gateway controller pod-access; do
   "${K[@]}" -n cozy-ai wait "deployment/cozyai-$component" --for="jsonpath={.spec.template.spec.containers[0].image}=ghcr.io/tym83/cozyai-$component:sha-$IMAGE_REV" --timeout=300s
   "${K[@]}" -n cozy-ai rollout status "deployment/cozyai-$component" --timeout=180s
 done
-python3 "$DIR/platform/smoke.py" --components serverless meter gateway controller
+python3 "$DIR/platform/smoke.py" --components serverless meter gateway controller pod-access
 printf '\nDeployed chart revision %s, image revision %s; public component health passed\n' "$REV" "$IMAGE_REV"
