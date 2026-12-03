@@ -87,11 +87,14 @@ def recognizers():
         CheckedRecognizer("KZ_IIN", r"(?<!\w)[0-9]{12}(?!\w)", iin),
         CheckedRecognizer("KZ_BIN", r"(?<!\w)[0-9]{12}(?!\w)", bin_number),
         CheckedRecognizer("AE_ID", r"(?<!\w)784-?[0-9]{4}-?[0-9]{7}-?[0-9](?!\w)", luhn),
-        CheckedRecognizer("US_SSN", r"(?<!\w)[0-9]{3}-[0-9]{2}-[0-9]{4}(?!\w)", ssn),
+        CheckedRecognizer("US_SSN", r"(?<!\w)[0-9]{3}-?[0-9]{2}-?[0-9]{4}(?!\w)", ssn),
         CheckedRecognizer("IBAN", r"(?<!\w)(?:" + "|".join(country + r"[0-9]{2}(?: ?[A-Z0-9]){" + str(length-4) + "}" for country, length in IBAN_LENGTHS.items()) + r")(?!\w)", iban),
         CheckedRecognizer("CREDIT_CARD", r"(?<!\w)(?:[0-9][ -]?){12,18}[0-9](?!\w)", luhn),
         PatternRecognizer(supported_entity="EMAIL_ADDRESS", patterns=[Pattern("email", r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", .9)]),
-        PatternRecognizer(supported_entity="PHONE_NUMBER", patterns=[Pattern("phone", r"(?<!\w)\+[1-9][0-9 ()-]{7,20}[0-9](?!\w)", .85)]),
+        PatternRecognizer(supported_entity="PHONE_NUMBER", patterns=[
+            Pattern("phone", r"(?<!\w)\+[1-9][0-9 ()-]{7,20}[0-9](?!\w)", .85),
+            Pattern("kz domestic", r"(?<!\w)8[ (]*7[0-9]{2}[ )-]*[0-9]{3}[ -]*[0-9]{2}[ -]*[0-9]{2}(?!\w)", .85),
+        ]),
         PatternRecognizer(supported_entity="KZ_PASSPORT", patterns=[Pattern("passport", r"(?<!\w)N[0-9]{8}(?!\w)", .85)]),
     ]
 

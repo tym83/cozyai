@@ -8,14 +8,14 @@ Missing or ambiguous policies fail closed. No client-supplied tier or key name
 is trusted. Policies are Kubernetes objects; there is no policy database.
 
 The worker uses NeMo Guardrails (Apache-2.0) with a custom input rail and an
-ONNX DeBERTa classifier, plus Presidio (MIT) custom recognizers. No remote model
-code, GPU, model download or external LLM is used at runtime. The model card is
-[ProtectAI DeBERTa v2](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2).
-It is English-only, archived upstream and does not establish general jailbreak
-resistance. The current rail blocks classifier-detected instruction attacks;
-the bank must independently validate its dialogue/jailbreak corpus. Russian
-and Kazakh PII wrappers are tested; multilingual semantic protection is not
-claimed. See [K17](../tests/scenarios/k-bank.md) for the acceptance gap.
+ONNX mmBERT classifier, plus Presidio (MIT) custom recognizers. No remote model
+code, GPU, model download or external LLM is used at runtime. The classifier is
+[Horizon Labs Prompt Injection Guard small](https://huggingface.co/Horizon-Labs/prompt-injection-guard-small),
+a multilingual Apache-2.0 model covering direct/indirect instruction attacks
+and jailbreak attempts. Model and tokenizer are pinned together, including the
+upstream ANSI-tokenizer fix. Independent bank-corpus validation remains a
+release gate; upstream accuracy claims do not replace local measurements.
+See [K17](../tests/scenarios/k-bank.md).
 
 ```yaml
 apiVersion: ai.aenix.io/v1alpha1

@@ -48,6 +48,9 @@ func (r ContentRecorder) Record(ctx context.Context, req Request, p ai.AIGuardra
 			return errors.New("invalid content retention")
 		}
 	}
+	if days < 1 || days > 3660 {
+		return errors.New("content retention out of range")
+	}
 	risk, _, _ := unstructured.NestedString(obj.Object, "spec", "riskClass")
 	if risk == "high" && mode != "off" && days < 183 {
 		return errors.New("high risk retention below 183 days")

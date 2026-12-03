@@ -19,7 +19,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/guardrails-model
-          key: guardrails-90c9989b1a342275dd0d1a95aad283c04e075671
+          key: guardrails-8fcf1ab82c4c198841e068cdf469e39afbd6043d
         id: model
       - if: steps.model.outputs.cache-hit != 'true'
         run: python images/guardrails/fetch_model.py /tmp/guardrails-model
@@ -28,6 +28,16 @@ jobs:
           CLASSIFIER_DIR: /tmp/guardrails-model
           HF_HUB_OFFLINE: '1'
         run: python -m unittest discover -s images/guardrails -v
+      - name: CPU worker p95 latency budget
+        env:
+          CLASSIFIER_DIR: /tmp/guardrails-model
+          HF_HUB_OFFLINE: '1'
+        run: python images/guardrails/benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guardrails-cpu-evidence
+          path: guardrails-cpu-latency.json
   race:
     runs-on: ubuntu-latest
     steps:

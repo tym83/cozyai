@@ -1,11 +1,20 @@
 {
-  "repository": "protectai/deberta-v3-base-prompt-injection-v2",
-  "revision": "90c9989b1a342275dd0d1a95aad283c04e075671",
+  "repository": "Horizon-Labs/prompt-injection-guard-small",
+  "revision": "8fcf1ab82c4c198841e068cdf469e39afbd6043d",
   "license": "Apache-2.0",
-  "file": "onnx/model.onnx",
-  "sha256": "f0ea7f239f765aedbde7c9e163a7cb38a79c5b8853d3f76db5152172047b228c",
-  "language": "en",
+  "file": "onnx/model_quantized.onnx",
+  "sha256": "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7",
+  "language": "multilingual",
   "threshold": 0.5,
   "windowTokens": 512,
-  "overlapTokens": 128
+  "overlapTokens": 128,
+  "files": {
+    "onnx/model_quantized.onnx": "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7",
+    "tokenizer.json": "d7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1",
+    "config.json": "d6264037c9aa4b3d821c1c9a0329572033adbdb622788ecca91c3636066d9622",
+    "tokenizer_config.json": "ea349495764b24570b4560fe2e4a557e5c0a47e6bce782c2409b1d6445cf8633",
+    "special_tokens_map.json": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE": "5ffe2383027c7510933df2e7055440edde8c96b67b7a58fb477f9632c72b9c14"
+  }
 }
