@@ -115,8 +115,8 @@ and the controller's separate transit-token Secret. Mount corporate roots in
 the normal system trust store. Explicit egress must allow only Kubernetes API,
 Postgres, OpenBao, audit and DNS. The chart wires the gateway and controller.
 Direct content access needs a separately authorized internal network path;
-there is no public ingress for content. Gateway certificates must be renewed
-with a rollout (projected bearer tokens refresh on each call).
+there is no public ingress for content. Leaf certificates refresh on new TLS
+handshakes; CA trust changes require a rollout. Bearer tokens refresh per call.
 
 Prepare the model in CI or a controlled mirror with
 `python images/guardrails/fetch_model.py /models`; its revision/SHA-256 are

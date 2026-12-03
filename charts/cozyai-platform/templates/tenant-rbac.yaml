@@ -14,7 +14,7 @@ metadata:
     rbac.cozystack.io/aggregate-to-tenant-view: "true"
 rules:
   - apiGroups: ["ai.aenix.io"]
-    resources: ["aitrainingjobs", "models", "modelapprovals", "inferenceendpoints", "serverlessendpoints", "gpupods", "networkvolumes", "sandboxpools", "apikeys", "usagepolicies", "agentpolicies", "mcpservers"]
+    resources: ["aitrainingjobs", "models", "modelapprovals", "inferenceendpoints", "serverlessendpoints", "gpupods", "networkvolumes", "sandboxpools", "apikeys", "usagepolicies", "agentpolicies", "mcpservers", "aiguardrails"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["ai.aenix.io"]
     resources: ["clustermodels", "gpuclasses", "gpupodtemplates", "ratecards"]

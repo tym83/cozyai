@@ -1,6 +1,11 @@
 package guardrails
 
 import (
+	authv1 "k8s.io/api/authentication/v1"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -9,6 +14,30 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestInternalCallerMustBeExactGateway(t *testing.T) {
+	for _, name := range []string{"system:serviceaccount:cozy-ai:cozyai-gateway", "system:serviceaccount:other:cozyai-gateway", "user"} {
+		kube := kubefake.NewClientset()
+		kube.PrependReactor("create", "tokenreviews", func(action ktesting.Action) (bool, runtime.Object, error) {
+			return true, &authv1.TokenReview{Status: authv1.TokenReviewStatus{Authenticated: true, User: authv1.UserInfo{Username: name}}}, nil
+		})
+		a := Auth{Kubernetes: kube, GatewayUser: "system:serviceaccount:cozy-ai:cozyai-gateway"}
+		called := false
+		handler := a.Protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) }))
+		req := httptest.NewRequest("POST", "/internal/guardrails/v1/check", nil)
+		req.Header.Set("Authorization", "Bearer token")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if called != (name == a.GatewayUser) {
+			t.Fatal("identity escaped gateway boundary", name, w.Code)
+		}
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("POST", "/internal/guardrails/v1/check", nil))
+		if w.Code != 403 {
+			t.Fatal("anonymous allowed")
+		}
+	}
+}
 
 func approvedRequest() *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{

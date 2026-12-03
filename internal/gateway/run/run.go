@@ -270,7 +270,10 @@ func Run(ctx context.Context, o Options) error {
 		if cfg.GuardrailsTLSDir == "" {
 			return errors.New("guardrailsTLSDir required for mTLS")
 		}
-		cert, err := tls.LoadX509KeyPair(filepath.Join(cfg.GuardrailsTLSDir, "tls.crt"), filepath.Join(cfg.GuardrailsTLSDir, "tls.key"))
+		loadCert := func() (tls.Certificate, error) {
+			return tls.LoadX509KeyPair(filepath.Join(cfg.GuardrailsTLSDir, "tls.crt"), filepath.Join(cfg.GuardrailsTLSDir, "tls.key"))
+		}
+		_, err := loadCert()
 		if err != nil {
 			return err
 		}
@@ -283,7 +286,7 @@ func Run(ctx context.Context, o Options) error {
 			return errors.New("invalid guardrails CA")
 		}
 		guardClient := contentlog.HTTPClient()
-		guardClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, Certificates: []tls.Certificate{cert}}}
+		guardClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { c, e := loadCert(); return &c, e }}}
 		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
 		if err != nil {
 			return err

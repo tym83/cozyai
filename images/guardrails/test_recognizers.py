@@ -16,6 +16,11 @@ class RecognizersTest(unittest.TestCase):
         ]:
             self.assertTrue(check(good), good)
             self.assertFalse(check(bad), bad)
+        # Primary checksum 10 invokes the second Kazakhstan weight sequence.
+        self.assertTrue(kz_checksum("000000000101"))
+        for value in ("KZ86125KZT5004100100", "AE070331234567890123456", "DE89370400440532013000"):
+            self.assertTrue(iban(value), value)
+            self.assertIn("IBAN", {r.entity_type for r in scan(value + " next account")})
 
     def test_entity_fixtures(self):
         emirates = next("78419901234567" + str(n) for n in range(10)

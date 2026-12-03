@@ -34,6 +34,9 @@ func TestOpenBao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := bao.Hash(ctx, key, []byte("test content hash")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := bao.call(ctx, "POST", "keys/"+key+"/rotate", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}

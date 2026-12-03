@@ -112,6 +112,13 @@ func run() error {
 		return fmt.Errorf("invalid client CA")
 	}
 	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
+	if _, err := tls.LoadX509KeyPair(*cert, *key); err != nil {
+		return err
+	}
+	server.TLSConfig.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		c, e := tls.LoadX509KeyPair(*cert, *key)
+		return &c, e
+	}
 	health := http.NewServeMux()
 	health.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
 	health.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
@@ -137,7 +144,7 @@ func run() error {
 	}
 	go (contentlog.Forwarder{Store: store, URL: *auditURL, TokenFile: *auditToken, Client: httpClient}).Run(ctx)
 	errs := make(chan error, 2)
-	go func() { errs <- server.ListenAndServeTLS(*cert, *key) }()
+	go func() { errs <- server.ListenAndServeTLS("", "") }()
 	go func() { errs <- probe.ListenAndServe() }()
 	select {
 	case err = <-errs:
