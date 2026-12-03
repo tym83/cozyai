@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tym83/cozyai/main/docs/bootstrap-enrollment.schema.json",
+  "title": "Cozystack workload enrollment v1alpha1",
+  "description": "Validates the JSON object parsed from ConfigMap.data[config.json]. Optional service settings inherit platform defaults. Cross-field budget and cluster checks are specified in docs/contracts.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "budgets"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "bootstrap.ai.aenix.io/v1alpha1"
+    },
+    "tenant": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    },
+    "meterURL": {
+      "type": "string",
+      "pattern": "^https://[^/@?#]+/internal/meter/v1/intervals$"
+    },
+    "meterCredentialsSecret": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+    },
+    "cohort": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+    },
+    "budgets": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "class",
+          "nominal",
+          "hard"
+        ],
+        "properties": {
+          "class": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          },
+          "nominal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "hard": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "nodeLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 63
+            }
+          }
+        }
+      }
+    },
+    "charts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kueue": {
+          "$ref": "#/$defs/chartOverride"
+        },
+        "agent-sandbox": {
+          "$ref": "#/$defs/chartOverride"
+        },
+        "meter-agent": {
+          "$ref": "#/$defs/chartOverride"
+        },
+        "spegel": {
+          "$ref": "#/$defs/chartOverride"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "chartOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^/@?#]+(?:/[^?#]*)?$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^/].*$",
+          "not": {
+            "pattern": "\\.\\."
+          }
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

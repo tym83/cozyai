@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
-	"github.com/tym83/cozyai/internal/gateway/identity"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -43,7 +43,7 @@ func (s *Service) policy(ctx context.Context, k store.APIKey, agent string) (*ai
 		return nil, nil, ErrUnavailable
 	}
 
-	if k.AgentPolicy != agent && !strings.HasPrefix(k.ID, "oidc-") {
+	if k.AgentPolicy != agent && !strings.HasPrefix(k.ID, "identity-") {
 		return nil, nil, ErrDenied
 	}
 	var usage ai.UsagePolicy
@@ -193,8 +193,14 @@ func (s *Service) Tool(ctx context.Context, k store.APIKey, agent, subjectToken 
 	if err != nil || user.ServiceAccount || user.Subject == "" {
 		return nil, ErrDenied
 	}
-	if _, err = user.TenantFor(k.Tenant, identity.RoleUse, identity.RoleAdmin, identity.RoleSuperAdmin); err != nil {
+	if _, err = user.TenantFor(k.Tenant, identity.RoleUse, identity.RoleDeveloper, identity.RoleAdmin, identity.RoleSuperAdmin); err != nil {
 		return nil, ErrDenied
+	}
+	if strings.HasPrefix(k.ID, "identity-") {
+		delegated, keyErr := identity.Key(user, k.Tenant)
+		if keyErr != nil || delegated.ID != k.ID {
+			return nil, ErrDenied
+		}
 	}
 	// User-owned keys cannot impersonate another person even if both are members.
 	if k.OwnerKind == "user" && k.Owner != user.Subject {

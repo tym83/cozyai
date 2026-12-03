@@ -4,7 +4,6 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,10 +26,10 @@ import (
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
-	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/gateway/routing"
+	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/usage"
@@ -55,12 +54,14 @@ type Server struct {
 	TrustedProxies []netip.Prefix
 	Keys           *keys.Cache
 	Identity       identity.Authenticator
+	Corporate      *identity.Requests
 	Router         *routing.Router
 	Activator      *routing.Activator
 	Limits         *limits.Manager
 	Policy         *Policy
 	Journal        Recorder
 	Admin          *Admin
+	BreakGlass     http.Handler
 	Batch          *BatchAPI
 	Guard          guardrails.Hook
 	HTTP           *http.Client
@@ -105,19 +106,23 @@ func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	if err == nil {
 		return k, nil
 	}
-	if strings.HasPrefix(raw, keys.KeyPrefix) || s.Identity == nil {
+	if strings.HasPrefix(raw, keys.KeyPrefix) || (s.Identity == nil && s.Corporate == nil) {
 		return k, apierr.ErrInvalidAPIKey
 	}
-	u, err := s.Identity.Authenticate(r.Context(), raw)
+	var u identity.User
+	if s.Corporate != nil {
+		u, err = s.Corporate.Authenticate(r)
+	} else {
+		u, err = s.Identity.Authenticate(r.Context(), raw)
+	}
 	if err != nil {
 		return k, apierr.ErrInvalidAPIKey
 	}
-	tenant, err := u.TenantFor(r.Header.Get("X-Tenant"), identity.RoleUse, identity.RoleAdmin, identity.RoleSuperAdmin)
+	k, err = identity.Key(u, r.Header.Get("X-Tenant"))
 	if err != nil {
 		return k, apierr.New(403, apierr.CodeForbidden, "no permitted tenant identity")
 	}
-	id := fmt.Sprintf("oidc-%x", sha256.Sum256([]byte(tenant+"\x00"+u.Subject)))
-	return store.APIKey{ID: id, Tenant: tenant, Owner: u.Subject, OwnerKind: "user"}, nil
+	return k, nil
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	deadline := s.MaxDuration
@@ -159,6 +164,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if !s.Ready() {
 		apierr.Write(w, apierr.New(503, apierr.CodeUnavailable, "gateway is draining or accounting is unavailable").WithRetryAfter(time.Second))
+		return
+	}
+	if r.URL.Path == "/admin/v1/breakglass" && s.BreakGlass != nil {
+		s.BreakGlass.ServeHTTP(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/admin/v1/keys") && s.Admin != nil {

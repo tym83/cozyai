@@ -42,7 +42,8 @@ credentials must also set `APIKey.spec.agentPolicy` to this policy name. This
 binding cannot be removed or reassigned; issue a new key for another agent.
 It is projected into the key store and still blocks ordinary inference after
 policy deletion, including when the agents module is disabled. For OIDC it is
-`oidc-` followed by lowercase SHA-256 of `tenant + NUL + verified subject`.
+`identity-` followed by lowercase SHA-256 of
+`tenant + NUL + verified issuer + NUL + verified subject`.
 Both the binding and MCPServer must allow the exact server/tool. Empty tool
 lists grant nothing. Grants from distinct keys never combine. Registry deletion,
 policy deletion, suspension or a Kubernetes read error blocks dispatch. The
@@ -62,7 +63,7 @@ Request body:
 ```
 
 Use `Authorization: Bearer <gateway key>` and `X-Subject-Token: <user access token>`.
-The user token is independently verified with the configured OIDC issuer and
+The user token is independently verified with the configured OIDC issuer (or corporate identity token authenticators) and
 must have use/admin membership in the same tenant. User-owned keys must match
 the verified subject. A service-owned agent key can delegate only through the
 bank STS, which must enforce consent / `may_act`, client audience restrictions

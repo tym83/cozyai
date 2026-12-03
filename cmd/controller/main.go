@@ -11,11 +11,14 @@ import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/aisystem"
 	"github.com/tym83/cozyai/internal/controller/approval"
+	"github.com/tym83/cozyai/internal/controller/bootstrap"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/controller/gpupod"
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/controller/model"
+	"github.com/tym83/cozyai/internal/controller/sandbox"
 	"github.com/tym83/cozyai/internal/controller/volume"
+	"github.com/tym83/cozyai/internal/gitops"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -24,6 +27,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 func main() {
@@ -43,6 +48,7 @@ func run() error {
 	flag.BoolVar(&showVersion, "version", false, "Print build version")
 	flag.StringVar(&opts.ControllerNamespace, "namespace", opts.ControllerNamespace, "Platform namespace")
 	flag.StringVar(&opts.ProviderNamespace, "provider-namespace", opts.ProviderNamespace, "Provider workload namespace")
+	flag.StringVar(&opts.SandboxDNSImage, "sandbox-dns-image", "", "Digest-pinned CoreDNS image for sandbox-local DNS")
 	flag.StringVar(&opts.Domain, "domain", "", "Platform domain")
 	flag.StringVar(&opts.WorkloadIngressClass, "workload-ingress-class", "nginx", "Workload ingress class")
 	flag.StringVar(&opts.WorkloadIngressIssuer, "workload-ingress-issuer", "letsencrypt-prod", "Workload ClusterIssuer")
@@ -82,6 +88,8 @@ func run() error {
 	flag.StringVar(&opts.GPUPodSSHAddress, "gpupod-ssh-address", "", "Shared provider SSH host:port")
 	flag.StringVar(&opts.GPUPodTCPDomain, "gpupod-tcp-domain", "", "Shared provider TCP SNI domain")
 	flag.IntVar(&opts.GPUPodTCPPort, "gpupod-tcp-port", 443, "Shared provider TLS TCP port")
+	certs := flag.String("gitops-webhook-cert-dir", "", "Enable GitOps webhook with TLS certificates in this directory")
+	trusted := flag.String("gitops-trusted-users", "", "Comma-separated exact reconciler identities allowed to write GitOps objects")
 	flag.Parse()
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)
@@ -101,7 +109,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}})
+	managerOptions := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}}
+	if *certs != "" {
+		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs})
+	}
+	mgr, err := ctrl.NewManager(cfg, managerOptions)
 	if err != nil {
 		return err
 	}
@@ -123,14 +135,25 @@ func run() error {
 		setupAPIKeys,
 		model.Setup,
 		inference.Setup,
+		sandbox.Setup,
 		approval.Setup,
 		gpupod.Setup,
 		aisystem.Setup,
+		bootstrap.Setup,
 	}
 	for _, setup := range setups {
 		if err := setup(mgr, opts); err != nil {
 			return err
 		}
+	}
+	if *certs != "" {
+		users := map[string]bool{}
+		for _, s := range strings.Split(*trusted, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				users[s] = true
+			}
+		}
+		mgr.GetWebhookServer().Register("/validate-gitops", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}})
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err

@@ -70,6 +70,8 @@ type Options struct {
 	GPUPodSSHAddress    string
 	GPUPodTCPDomain     string
 	GPUPodTCPPort       int
+	// SandboxDNSImage is the digest-pinned CoreDNS sidecar image.
+	SandboxDNSImage string
 	// Resolver never falls back to the management cluster for tenant workloads.
 	Resolver workload.ClusterResolver
 	// Images contains digest-pinned runtime and helper images.

@@ -25,11 +25,12 @@ import (
 	"github.com/tym83/cozyai/internal/gateway"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
-	"github.com/tym83/cozyai/internal/gateway/identity"
 	"github.com/tym83/cozyai/internal/gateway/journal"
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/gateway/routing"
+	"github.com/tym83/cozyai/internal/identity"
+	"github.com/tym83/cozyai/internal/pam"
 	"github.com/tym83/cozyai/internal/store"
 	coordination "k8s.io/api/coordination/v1"
 	core "k8s.io/api/core/v1"
@@ -44,16 +45,18 @@ import (
 )
 
 type Config struct {
-	AgentsEnabled         bool     `json:"agentsEnabled"`
-	AgentExchangeURL      string   `json:"agentExchangeURL"`
-	AgentExchangeClientID string   `json:"agentExchangeClientID"`
-	AgentExchangeSecret   string   `json:"agentExchangeSecret"`
-	AgentAuditURL         string   `json:"agentAuditURL"`
-	AgentAuditSecret      string   `json:"agentAuditSecret"`
-	TrustedProxyCIDRs     []string `json:"trustedProxyCIDRs"`
-	Namespace             string   `json:"namespace"`
-	ProviderTenant        string   `json:"providerTenant"`
-	Replicas              int      `json:"replicas"`
+	AgentsEnabled         bool        `json:"agentsEnabled"`
+	AgentExchangeURL      string      `json:"agentExchangeURL"`
+	AgentExchangeClientID string      `json:"agentExchangeClientID"`
+	AgentExchangeSecret   string      `json:"agentExchangeSecret"`
+	AgentAuditURL         string      `json:"agentAuditURL"`
+	AgentAuditSecret      string      `json:"agentAuditSecret"`
+	PAM                   *pam.Config `json:"pam,omitempty"`
+	IdentityFile          string      `json:"identityFile"`
+	TrustedProxyCIDRs     []string    `json:"trustedProxyCIDRs"`
+	Namespace             string      `json:"namespace"`
+	ProviderTenant        string      `json:"providerTenant"`
+	Replicas              int         `json:"replicas"`
 	RPM, TPM, Concurrency int64
 	TenantRPM, TenantTPM  int64
 	External              []routing.External `json:"external"`
@@ -220,6 +223,28 @@ func Run(ctx context.Context, o Options) error {
 		}
 		s.TrustedProxies = append(s.TrustedProxies, p)
 	}
+	corporate, tlsConfig, err := identity.Load(ctx, cfg.IdentityFile)
+	if err != nil {
+		return err
+	}
+	s.Corporate = corporate
+	agentAuth := oidcAuth
+	if corporate != nil {
+		if oidcAuth != nil {
+			return errors.New("legacy OIDC and corporate identity cannot be enabled together")
+		}
+		agentAuth = corporate.Tokens
+		adminAuth = identity.Chain{corporate.Tokens, &identity.TokenReviewer{Client: kube, Audiences: []string{"cozyai"}}}
+	}
+	if cfg.PAM != nil {
+		if corporate == nil || tlsConfig == nil {
+			return errors.New("PAM requires corporate identity and direct mTLS")
+		}
+		s.BreakGlass, err = pam.New(*cfg.PAM, corporate.Tokens, kube)
+		if err != nil {
+			return err
+		}
+	}
 	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, FailOpen: cfg.GuardrailsFailOpen}
@@ -229,7 +254,7 @@ func Run(ctx context.Context, o Options) error {
 		if err := agents.ValidateEndpoints(cfg.AgentExchangeURL, cfg.AgentAuditURL, cfg.GuardrailsURL); err != nil {
 			return errors.New("agents require HTTPS exchange, audit and guardrails endpoints")
 		}
-		if cfg.GuardrailsURL == "" || cfg.GuardrailsFailOpen || oidcAuth == nil {
+		if cfg.GuardrailsURL == "" || cfg.GuardrailsFailOpen || agentAuth == nil {
 			return errors.New("agents require OIDC and fail-closed guardrails")
 		}
 		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
@@ -244,7 +269,7 @@ func Run(ctx context.Context, o Options) error {
 		if err != nil {
 			return err
 		}
-		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: oidcAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
+		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: agentAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
@@ -312,6 +337,11 @@ func Run(ctx context.Context, o Options) error {
 	health.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	public := &http.Server{Addr: o.PublicAddress, Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	probe := &http.Server{Addr: o.HealthAddress, Handler: health, ReadHeaderTimeout: 5 * time.Second}
+	var secure *http.Server
+	if tlsConfig != nil {
+		secure = &http.Server{Addr: ":8443", Handler: s, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+		go func() { errs <- secure.ListenAndServeTLS("", "") }()
+	}
 	go func() { errs <- public.ListenAndServe() }()
 	go func() { errs <- probe.ListenAndServe() }()
 	select {
@@ -327,6 +357,12 @@ func Run(ctx context.Context, o Options) error {
 	if e := public.Shutdown(shutdown); e != nil {
 		_ = public.Close()
 		err = e
+	}
+	if secure != nil {
+		if e := secure.Shutdown(shutdown); e != nil {
+			_ = secure.Close()
+			err = e
+		}
 	}
 	_ = probe.Shutdown(shutdown)
 	stop()

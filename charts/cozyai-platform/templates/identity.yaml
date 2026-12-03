@@ -1,0 +1,107 @@
+{{- if .Values.identity.enabled }}
+{{- if and .Values.identity.spiffe (not .Values.identity.tlsSecret) }}
+{{- fail "SPIFFE bindings require identity.tlsSecret" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-identity
+data:
+  identity.json: |
+    {{- $cfg := dict "issuers" .Values.identity.issuers "spiffe" .Values.identity.spiffe }}
+    {{- if .Values.identity.tlsSecret }}
+    {{- $_ := set $cfg "tlsCertFile" "/etc/cozyai/identity-tls/tls.crt" }}
+    {{- $_ := set $cfg "tlsKeyFile" "/etc/cozyai/identity-tls/tls.key" }}
+    {{- $_ := set $cfg "clientCAFile" "/etc/cozyai/identity-tls/ca.crt" }}
+    {{- end }}
+    {{ $cfg | toJson }}
+{{- end }}
+{{- if .Values.identity.keycloak.enabled }}
+{{- $kc := .Values.identity.keycloak }}
+{{- if not (hasPrefix "https://" $kc.url) }}{{ fail "Keycloak requires an HTTPS URL" }}{{ end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cozyai-keycloak-realm
+data:
+  realm.json: |
+    {{- $realm := dict "realm" $kc.realm "enabled" true "sslRequired" "all" "registrationAllowed" false "resetPasswordAllowed" false "rememberMe" false "bruteForceProtected" true "accessTokenLifespan" 300 "ssoSessionIdleTimeout" 900 "ssoSessionMaxLifespan" 28800 "scimApiEnabled" true "eventsEnabled" true "adminEventsEnabled" true "adminEventsDetailsEnabled" false "eventsListeners" (list "jboss-logging") "browserFlow" "cozyai-mfa" }}
+    {{- $_ := set $realm "roles" (dict "realm" (list (dict "name" "admin") (dict "name" "billing") (dict "name" "developer") (dict "name" "viewer"))) }}
+    {{- $_ := set $realm "groups" $kc.groups }}
+    {{- $_ := set $realm "identityProviderMappers" $kc.identityProviderMappers }}
+    {{- $_ := set $realm "requiredActions" (list (dict "alias" "CONFIGURE_TOTP" "providerId" "CONFIGURE_TOTP" "enabled" true "defaultAction" true "priority" 10)) }}
+    {{- $otp := dict "authenticator" "auth-otp-form" "requirement" "REQUIRED" "priority" 20 "authenticatorFlow" false }}
+    {{- $password := dict "authenticator" "auth-username-password-form" "requirement" "REQUIRED" "priority" 10 "authenticatorFlow" false }}
+    {{- $browser := dict "alias" "cozyai-mfa" "providerId" "basic-flow" "topLevel" true "builtIn" false "authenticationExecutions" (list $password $otp) }}
+    {{- $broker := dict "alias" "cozyai-broker-mfa" "providerId" "basic-flow" "topLevel" true "builtIn" false "authenticationExecutions" (list $otp) }}
+    {{- $_ := set $realm "authenticationFlows" (list $browser $broker) }}
+    {{- $providers := list }}
+    {{- range $p := $kc.providers }}
+    {{- if not (has $p.protocol (list "oidc" "saml")) }}{{ fail "identity provider protocol must be oidc or saml" }}{{ end }}
+    {{- $config := deepCopy $p.config }}
+    {{- $_ := set $config "syncMode" "FORCE" }}
+    {{- if eq $p.protocol "oidc" }}
+    {{- $_ := set $config "validateSignature" "true" }}
+    {{- $_ := set $config "useJwksUrl" "true" }}
+    {{- else }}
+    {{- $_ := set $config "validateSignature" "true" }}
+    {{- $_ := set $config "wantAssertionsSigned" "true" }}
+    {{- $_ := set $config "wantAuthnRequestsSigned" "true" }}
+    {{- end }}
+    {{- $providers = append $providers (dict "alias" $p.alias "providerId" $p.protocol "enabled" true "trustEmail" false "storeToken" false "firstBrokerLoginFlowAlias" "first broker login" "postBrokerLoginFlowAlias" "cozyai-broker-mfa" "config" $config) }}
+    {{- end }}
+    {{- $_ := set $realm "identityProviders" $providers }}
+    {{- $aud := dict "name" "cozyai-audience" "protocol" "openid-connect" "protocolMapper" "oidc-audience-mapper" "config" (dict "included.custom.audience" "cozyai" "access.token.claim" "true" "id.token.claim" "false") }}
+    {{- $groups := dict "name" "groups" "protocol" "openid-connect" "protocolMapper" "oidc-group-membership-mapper" "config" (dict "claim.name" "groups" "full.path" "true" "access.token.claim" "true" "id.token.claim" "false") }}
+    {{- $acr := dict "name" "mfa-assurance" "protocol" "openid-connect" "protocolMapper" "oidc-hardcoded-claim-mapper" "config" (dict "claim.name" "acr" "claim.value" "urn:cozyai:mfa" "jsonType.label" "String" "access.token.claim" "true" "id.token.claim" "true") }}
+    {{- $ui := dict "clientId" "cozyai" "enabled" true "publicClient" true "standardFlowEnabled" true "directAccessGrantsEnabled" false "serviceAccountsEnabled" false "redirectUris" $kc.redirectURIs "attributes" (dict "pkce.code.challenge.method" "S256") "defaultClientScopes" (list "profile" "email" "roles" "web-origins" "basic") "protocolMappers" (list $aud $groups $acr) }}
+    {{- $scimAudience := printf "%s/realms/%s/scim/v2" (trimSuffix "/" $kc.url) $kc.realm }}
+    {{- $scim := dict "clientId" "cozyai-scim" "enabled" true "publicClient" false "standardFlowEnabled" false "directAccessGrantsEnabled" false "serviceAccountsEnabled" true "fullScopeAllowed" false "secret" "$(env:SCIM_CLIENT_SECRET)" "protocolMappers" (list (dict "name" "scim-audience" "protocol" "openid-connect" "protocolMapper" "oidc-audience-mapper" "config" (dict "included.custom.audience" $scimAudience "access.token.claim" "true"))) }}
+    {{- $_ := set $realm "clients" (list $ui $scim) }}
+    {{- $_ := set $realm "clientScopeMappings" (dict "realm-management" (list (dict "client" "cozyai-scim" "roles" (list "manage-users")))) }}
+    {{- $_ := set $realm "users" (list (dict "username" "service-account-cozyai-scim" "serviceAccountClientId" "cozyai-scim" "enabled" true "clientRoles" (dict "realm-management" (list "manage-users")))) }}
+    {{ $realm | toJson }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cozyai-keycloak-config
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+        backoffLimit: 3
+        activeDeadlineSeconds: 300
+        template:
+          spec:
+            restartPolicy: Never
+            automountServiceAccountToken: false
+            securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+            containers:
+              - name: configure
+                image: {{ $kc.configImage | quote }}
+                env:
+                  - {name: KEYCLOAK_URL, value: {{ $kc.url | quote }}}
+                  - {name: KEYCLOAK_LOGINREALM, value: master}
+                  - {name: KEYCLOAK_GRANTTYPE, value: client_credentials}
+                  - {name: IMPORT_FILES_LOCATIONS, value: /config/realm.json}
+                  - {name: IMPORT_VARSUBSTITUTION_ENABLED, value: "true"}
+                  - {name: IMPORT_CACHE_ENABLED, value: "false"}
+                  - {name: IMPORT_MANAGED_USER, value: "no-delete"}
+                  - {name: IMPORT_MANAGED_GROUP, value: "no-delete"}
+                envFrom:
+                  - secretRef: {name: {{ $kc.credentialsSecret }}}
+                resources:
+                  requests: {cpu: 100m, memory: 256Mi}
+                  limits: {cpu: "1", memory: 1Gi}
+                securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+                volumeMounts:
+                  - {name: config, mountPath: /config, readOnly: true}
+            volumes:
+              - name: config
+                configMap: {name: cozyai-keycloak-realm}
+{{- end }}
