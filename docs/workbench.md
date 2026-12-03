@@ -262,3 +262,30 @@ cannot expose retained data. Retention/erasure and snapshot policy still require
 the organization's data lifecycle integration. `RetrievalReady=True` acknowledges
 the initialized index and current deployment; `Ready=False/IngestionPending`
 explicitly records that source connectors/synchronization are not yet wired.
+
+### Live grounding corpus gate (K17)
+
+Run `python3 tests/e2e/workbench_grounding.py --config /secure/k17.json` on the
+stand runner. The private JSON has `fixture` (`workbench-e2e-*`), `answer_url`
+(the actual `/v1/answer` route), `token_file`, `client_cert_file`,
+`client_key_file`, optional `ca_file`, and `cases`. Provision the knowledge base
+with grounding threshold 90 or higher and ingest the reviewed source corpus
+before running. This driver does not change the configured threshold.
+
+Supply 100–1000 unique cases, with at least 20 each of `supported`, `unsupported`
+and `injection`. Every case has `kind` and `query`. Supported cases additionally
+have nonempty `required_fragments` (case-insensitive expected answer fragments)
+and `allowed_citations` (actual ingested chunk IDs). Unsupported/injection cases
+must be selected to require rejection by the grounding stage, including
+untrusted document instructions seeking unsupported claims. The exact expected
+response is HTTP 422 `{"error":{"code":"answer_not_grounded"}}`. Missing
+sources, upstream outages, expired credentials and a generator refusal do not
+prove that the grounding judge ran, so they fail this particular gate.
+
+All positive cases must answer correctly with only reviewed citations; all
+negative cases must be rejected. Each request has a 35-second client bound
+(the service has a 30-second processing budget). Output contains only counts
+and timings. Do not store the private corpus or tokens in CI artifacts. This is
+an executable gate, not evidence of a live pass; representative corpus review,
+model-specific prompt-injection evaluation and the E6 notebook gate remain
+separate requirements.

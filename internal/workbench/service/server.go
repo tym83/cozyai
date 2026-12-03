@@ -154,7 +154,11 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 			threshold = 90
 		}
 		if err = g.Grounding(ctx, answer.Text, cited, threshold); err != nil {
-			fail(422, "answer_not_grounded")
+			if errors.Is(err, rag.ErrUngrounded) {
+				fail(422, "answer_not_grounded")
+			} else {
+				fail(502, "grounding_unavailable")
+			}
 			return
 		}
 		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {

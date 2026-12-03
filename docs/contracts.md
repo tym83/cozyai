@@ -670,3 +670,10 @@ separate workload Secrets. Resource/collection identity includes the CR UID;
 foreign objects are not adopted. The finalizer removes owned runtime objects,
 retaining namespace, Secrets, volumes and index data. Root Ready remains false
 until source ingestion is implemented. Embedding model/dimensions are immutable.
+
+Workbench answer errors distinguish content decisions from availability:
+`422 {"error":{"code":"answer_not_grounded"}}` means the judge result was
+below threshold or invalid. A transport/upstream failure returns
+`502 {"error":{"code":"grounding_unavailable"}}`. Neither returns partial
+answer content. Judge completions must finish with `stop`, without refusal or
+tool calls, and contain unique, authorized citation IDs.

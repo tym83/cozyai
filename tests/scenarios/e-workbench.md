@@ -1,8 +1,8 @@
 # Workbench acceptance criteria
 
 These are release gates, not claims that they have passed. Missing fixtures,
-credentials or integrations are **blocked**, never successful skips. The live
-runner currently covers E5 retrieval only; other rows remain acceptance work.
+credentials or integrations are **blocked**, never successful skips. Executable drivers cover E5 retrieval and the separate K17 grounding corpus
+gate. Other rows remain acceptance work; no live pass is implied.
 
 | Scenario | Fixture and action | Numeric gate | Evidence |
 |---|---|---|---|

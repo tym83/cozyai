@@ -105,6 +105,12 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 			} else if w.Code == 200 || strings.Contains(w.Body.String(), "private-") {
 				t.Fatalf("unverified answer exposed: %d %s", w.Code, w.Body.String())
 			}
+			if scenario == "judge-unavailable" && (w.Code != 502 || !strings.Contains(w.Body.String(), "grounding_unavailable")) {
+				t.Fatal("outage was reported as a grounding decision", w.Code, w.Body.String())
+			}
+			if scenario == "judge-rejects" && (w.Code != 422 || !strings.Contains(w.Body.String(), "answer_not_grounded")) {
+				t.Fatal("grounding rejection classification lost", w.Code, w.Body.String())
+			}
 			if (scenario == "empty" || scenario == "revoked-before-generation") && generated != 0 {
 				t.Fatal("generation saw forbidden/no evidence")
 			}

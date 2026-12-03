@@ -36,8 +36,11 @@ func (g Gateway) Grounding(ctx context.Context, answer string, chunks []Chunk, t
 		}}
 	var response struct {
 		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
+				Content   string          `json:"content"`
+				Refusal   string          `json:"refusal"`
+				ToolCalls json.RawMessage `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
@@ -45,6 +48,10 @@ func (g Gateway) Grounding(ctx context.Context, answer string, chunks []Chunk, t
 		return err
 	}
 	if len(response.Choices) != 1 {
+		return ErrUngrounded
+	}
+	choice := response.Choices[0]
+	if choice.FinishReason != "stop" || choice.Message.Refusal != "" || (len(choice.Message.ToolCalls) > 0 && string(choice.Message.ToolCalls) != "null" && string(choice.Message.ToolCalls) != "[]") {
 		return ErrUngrounded
 	}
 	var result struct {
@@ -63,10 +70,12 @@ func (g Gateway) Grounding(ctx context.Context, answer string, chunks []Chunk, t
 	if result.SupportedPercent == nil || *result.SupportedPercent < threshold || *result.SupportedPercent > 100 || len(result.Citations) == 0 {
 		return ErrUngrounded
 	}
+	seen := map[string]bool{}
 	for _, id := range result.Citations {
-		if !allowed[id] {
+		if !allowed[id] || seen[id] {
 			return ErrUngrounded
 		}
+		seen[id] = true
 	}
 	return nil
 }
