@@ -29,11 +29,20 @@ Data flows:
 8. Component → corporate proxy → remote service: the bank's TLS interception
    root and proxy are explicitly trusted intermediaries.
 
+9. SSH/browser/TLS TCP client → shared pod-access → tenant main-container exec:
+   connection identity, key/TokenReview authorization, pod UID and revocation are
+   checked across the management/workload boundary; no tenant shell runs in the gateway.
+10. Operator enrollment → bootstrap/Flux → workload system charts: cluster
+    credentials and pinned chart sources are privileged inputs. Platform meter-agent
+    receives the corporate policy; third-party chart adapters remain enrollment inputs.
+
 ## Threats and controls
 
 | STRIDE | Threat / entry point | Mechanism | Verification / residual boundary |
 |---|---|---|---|
 | Spoofing | Stolen API/worker key or forged tenant identity | HMAC-SHA256 key material, endpoint/tenant binding, TokenReview/OIDC, authenticated backend proxy | Auth isolation tests; IdP MFA/PAM and emergency revocation belong to identity controls K6 |
+| Spoofing / elevation | Shared terminal routes to another tenant or accepts weak SSH algorithms | Tenant/name/key binding, TokenReview/SAR, exact browser origin, pod UID/revocation checks; NIST ECDH, AES-CTR/HMAC-SHA256 and RSA-SHA2/ECDSA | Pod-access isolation/negotiation tests; FIPS browser WebSocket is refused because its SHA-1 handshake is outside the strict profile |
+| Tampering / elevation | Malicious enrollment changes cluster identity or chart supply chain | Exact resolver credential, operator-owned enrollment, pinned chart revisions, projected CA and private policy for meter-agent | Bootstrap configuration/projection tests; third-party chart trust/proxy settings and Flux privileges require operator review |
 | Spoofing | Fake storage/IdP/proxy certificate | Explicit corporate trust bundle, hostname verification, TLS 1.2+, frozen FIPS module | K8 untrusted CA refusal and proxy test; corporate root administrators remain trusted |
 | Tampering | Registry tag swap or compromised build output | Digest pinning, cosign signatures, isolated SLSA provenance, dual SBOM | K5 subject/digest verification; branch protection and release OIDC identity must be administered independently |
 | Tampering | Tenant overrides CA/proxy or creates public exposure | Reserved environment fields in common apply path, private class, rejection of public Services/CIDRs, egress allow-list | K8 negative render/unit/live audit; arbitrary code can ignore env and must remain confined by network policy |

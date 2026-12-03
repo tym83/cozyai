@@ -10,11 +10,15 @@
 Границы доверия: клиент → ingress/gateway; gateway → workload ingress/engine;
 controller → API workload-кластера; worker/meter-agent → HTTPS платформы;
 источник модели → scanner/bucket/engine; Git → CI → provenance/registry;
-e2e-runner → подписанный пакет; компонент → корпоративный proxy.
+e2e-runner → подписанный пакет; компонент → корпоративный proxy;
+SSH/browser/TLS TCP → общий pod-access → exec основного контейнера арендатора;
+операторский enrollment → bootstrap/Flux → системные charts workload-кластера.
 
 | STRIDE | Угроза | Механизм / проверка |
 |---|---|---|
 | Подмена | Чужие ключи, tenant, сертификаты | HMAC-SHA256, tenant/endpoint binding, OIDC/TokenReview, проверка hostname и CA; auth-тесты, K8/K9 |
+| Подмена / повышение прав | Terminal другого арендатора или слабый SSH | Tenant/key binding, TokenReview/SAR, точный Origin, UID/revocation, NIST ECDH, AES-CTR/HMAC-SHA256, RSA-SHA2/ECDSA; тесты pod-access; WebSocket SHA-1 запрещён в FIPS |
+| Изменение / повышение прав | Подмена cluster credential или bootstrap chart | Точный resolver, operator-owned enrollment, закреплённые revisions, CA/private policy meter-agent; bootstrap-тесты; сторонние chart adapters и права Flux проверяет оператор |
 | Изменение | Подмена образа, модели, egress или bundle | Digest, cosign, отдельный SLSA generator, одобрения моделей, общий apply и private-only; K5/K8 |
 | Отказ от авторства | Отрицание выпуска или изменение отчёта | GitOps, commit/run identity, матрица, SHA256SUMS, подпись; K20; сроки хранения аудита относятся к K3 |
 | Раскрытие | Межтенантный доступ, SSRF, утечка в evidence | Resolver без fallback, токены, NetworkPolicy, запрет redirect, явный список файлов; тесты изоляции и K20 |
