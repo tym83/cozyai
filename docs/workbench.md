@@ -2,8 +2,8 @@
 
 Status: **partial implementation, not a bank-ready release**. The repository now
 contains notebook reconciliation, a retrieval service and the MLflow draft export
-boundary. It does not yet contain the complete ingestion/connectors, Qdrant
-provisioner, LibreChat history protection or Langfuse integration. Do not enable
+boundary. It does not yet contain the complete ingestion/connectors, knowledge-base
+reconciliation, LibreChat history protection or Langfuse integration. Do not enable
 chat/history/traces on the assumption that these protections exist.
 
 ## Notebooks
@@ -89,6 +89,26 @@ implementation requires an existing scanned Model; consequently the concrete
 sequence is MLflow version → scanned candidate Model → model-approve → approved
 Model → model-promote. MLflow stages/tags never deploy a model. The AEP AI change
 handler is an external integration, not shipped by this branch.
+
+## Organization Qdrant
+
+The same application-cluster chart has opt-in `qdrant.enabled`. It creates at
+least three peers with topology spreading, retained encrypted-class PVCs and a
+one-peer disruption budget. Set a reviewed digest image, `tlsSecret` containing
+`tls.crt`, `tls.key`, `ca.crt`, and `apiKeySecret` containing separate `api-key`
+and `read-only-api-key`. The certificate SANs must cover the API Service and all
+peer DNS names. The container must support the Qdrant binary and `/bin/sh` paths
+used by the chart. Pin and audit that exact image before installing.
+
+REST and peer transport use TLS; REST requires client certificates. NetworkPolicy
+admits REST only from same-namespace pods labelled `ai.aenix.io/qdrant-access:
+"true"` and peer traffic only between these Qdrant pods. Use the read-only key
+for retrieval and the write key only in trusted ingestion jobs. Telemetry and
+unlisted egress are disabled. TCP readiness proves only a listening socket;
+stand acceptance must query `/readyz` and `/cluster` with mTLS and demonstrate
+quorum recovery. Collection/index creation, snapshot export to the organization
+bucket, restore testing and certificate rotation of peer connections remain
+release work; the snapshot staging directory is ephemeral, not a backup.
 
 ## Retrieval boundary
 

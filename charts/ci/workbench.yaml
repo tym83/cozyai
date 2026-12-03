@@ -14,3 +14,10 @@ mlflow:
   oidcIssuer: https://id.bank.example/realms/bank
   oidcClientID: mlflow
   oidcSecret: mlflow-oidc
+qdrant:
+  enabled: true
+  image: registry.example/qdrant@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  replicas: 3
+  storageClass: encrypted
+  tlsSecret: qdrant-tls
+  apiKeySecret: qdrant-api

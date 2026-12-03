@@ -20,3 +20,12 @@ mlflow:
   ingressClass: nginx
   ingressNamespace: ingress-nginx
   egress: [] # Explicit NetworkPolicy egress rules: Postgres, S3, Keycloak, DNS
+qdrant:
+  enabled: false
+  image: "" # reviewed unprivileged image pinned by digest
+  replicas: 3
+  storageClass: "" # organization OpenBao-backed encrypted volumes
+  storageSize: 20Gi
+  tlsSecret: "" # tls.crt, tls.key, ca.crt; SAN covers Service and peer DNS
+  apiKeySecret: "" # api-key (ingestion), read-only-api-key (retrieval)
+  dnsNamespace: kube-system
