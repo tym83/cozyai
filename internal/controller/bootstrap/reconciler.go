@@ -188,7 +188,11 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 		return err
 	}
 	ready := true
-	for _, u := range Releases(c, source, cl.Name) {
+	releases, err := Releases(c, source, cl.Name)
+	if err != nil {
+		return err
+	}
+	for _, u := range releases {
 		if err := r.apply(ctx, r.Client, u); err != nil {
 			return err
 		}

@@ -67,7 +67,10 @@ func TestParse(t *testing.T) {
 func TestReleases(t *testing.T) {
 	c := config()
 	original := config()
-	items := Releases(c, workload.DefaultSources()[1], "tenant-one/apps")
+	items, err := Releases(c, workload.DefaultSources()[1], "tenant-one/apps")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(items) != 8 {
 		t.Fatal(len(items))
 	}
@@ -348,7 +351,11 @@ func TestMeterAgentCorporatePolicy(t *testing.T) {
 	t.Setenv("COZYAI_PRIVATE_ONLY", "true")
 	t.Setenv("COZYAI_INTERNAL_INGRESS_CLASS", "bank-internal")
 	t.Setenv("COZYAI_PRIVATE_EGRESS_CIDRS", "10.0.0.0/8")
-	for _, o := range Releases(config(), workload.DefaultSources()[1], "tenant-one/apps") {
+	items, err := Releases(config(), workload.DefaultSources()[1], "tenant-one/apps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range items {
 		if o.GetKind() != "HelmRelease" || o.GetName() != "cozyai-meter-agent" {
 			continue
 		}

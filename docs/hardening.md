@@ -60,10 +60,16 @@ this is an explicit protocol boundary, not a skipped test.
 
 `cozyai` CLI and `pod-access` have standard/FIPS distroless image variants too.
 Bootstrap projects corporate trust before installing the remote meter-agent and
-passes the operator's corporate/private settings into its chart. Third-party
-bootstrap charts (Kueue, agent-sandbox and Spegel) keep their own chart-specific
-trust/proxy adapters in enrollment values; their binaries are outside the
-platform Go FIPS image inventory.
+passes the operator's corporate/private settings into its chart. Flux post-render patches inject corporate trust/proxy into the pinned Kueue,
+agent-sandbox and Spegel controllers (including Spegel's configuration init
+container). The same mechanism hardens older meter-agent chart revisions that
+ignore the new values. Patches preserve original args, credentials and mounts,
+and label these Pods for the private egress policy. Custom chart replacements
+must preserve these workload/container contracts and be render-audited. Third-party
+binaries remain outside the platform Go FIPS image inventory. Spegel's Helm
+post-delete hooks only clean node configuration; Flux does not post-render hooks.
+Node runtime/registry trust and proxy configuration must be managed by the bank,
+including Spegel's privileged containerd socket boundary.
 
 ## Corporate network
 

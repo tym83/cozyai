@@ -404,3 +404,9 @@ Identity integration extends K8/K9 with corporate JVM trust/proxy checks in
 `identity.yml` (read-only, non-root config CLI; invalid proxy must fail) and a
 CIS audit of the rendered nested OpenBao 0.30.8 chart: 0 findings and at least
 1 Pod template. The producer requires that OpenBao audit in the release pack.
+
+Hardening bootstrap contract: Flux post-render tests must cover all four managed
+releases (Kueue, agent-sandbox, meter-agent, Spegel), preserve image/args/credentials,
+override conflicting corporate env, and retain original resource names (0 misses).
+The pinned Spegel configuration init container receives the same trust/proxy.
+Node-runtime trust and Helm cleanup hooks are separate node-administration controls.

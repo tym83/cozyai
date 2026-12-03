@@ -27,7 +27,7 @@ func object(group, version, kind, ns, name string, spec map[string]any, tenant s
 }
 
 // Releases live alongside the kubeconfig on management; Helm storage lives remotely.
-func Releases(c Config, source workload.Source, cluster string) []*unstructured.Unstructured {
+func Releases(c Config, source workload.Source, cluster string) ([]*unstructured.Unstructured, error) {
 	var out []*unstructured.Unstructured
 	for _, name := range []string{"kueue", "agent-sandbox", "meter-agent", "spegel"} {
 		ch := c.Charts[name]
@@ -92,9 +92,16 @@ func Releases(c Config, source workload.Source, cluster string) []*unstructured.
 			"chart":      map[string]any{"spec": map[string]any{"chart": ch.Path, "version": ch.Version, "reconcileStrategy": "Revision", "sourceRef": map[string]any{"kind": "GitRepository", "name": release}}},
 			"install":    map[string]any{"createNamespace": true, "crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}},
 			"upgrade":    map[string]any{"crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}}, "values": values}
+		patches, err := corporatePatches(name, values, security.WorkloadPolicyFromEnv())
+		if err != nil {
+			return nil, err
+		}
+		if len(patches) > 0 {
+			spec["postRenderers"] = []any{map[string]any{"kustomize": map[string]any{"patches": patches}}}
+		}
 		out = append(out, object("helm.toolkit.fluxcd.io", "v2", "HelmRelease", c.Tenant, release, spec, c.Tenant))
 	}
-	return out
+	return out, nil
 }
 
 // Quotas projects distinct GPUClass resources into Kueue and the hard quota.

@@ -72,9 +72,16 @@ SSH и TLS TCP. Обычные образы сохраняют browser terminal.
 
 CLI cozyai и pod-access также имеют standard/FIPS distroless образы.
 Bootstrap проецирует CA перед установкой удалённого meter-agent и передаёт
-корпоративные/private настройки в его chart. Для сторонних Kueue, agent-sandbox
-и Spegel используются адаптеры trust/proxy конкретных charts в enrollment values;
-их бинарники не входят в инвентарь FIPS-образов платформы.
+корпоративные/private настройки в его chart. Flux post-render patches добавляют
+CA/proxy в закреплённые controllers Kueue, agent-sandbox и Spegel, включая
+configuration init container Spegel. Так же защищаются старые meter-agent charts,
+которые игнорируют новые values. Патчи сохраняют args, credentials и mounts,
+добавляют метку для private egress policy. Заменяемые charts должны сохранять
+контракты workload/container и проходить render-аудит. Сторонние бинарники
+не входят в инвентарь FIPS. Flux не обрабатывает Helm post-delete hooks Spegel:
+они только очищают конфигурацию узла. Trust/proxy container runtime и registry
+на узлах настраивает банк; доступ Spegel к containerd socket — отдельная
+привилегированная граница узла.
 
 ## Identity-компоненты
 
