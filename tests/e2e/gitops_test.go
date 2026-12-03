@@ -44,16 +44,26 @@ func fluxFixture(t *testing.T, path string, remote bool) {
 			t.Error("Flux source cleanup failed")
 		}
 	})
-	api := client.Resource(schema.GroupVersionResource{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Resource: "kustomizations"}).Namespace(namespace)
+	resource := schema.GroupVersionResource{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Resource: "kustomizations"}
+	kind := "Kustomization"
 	spec := map[string]any{"interval": "10s", "timeout": "3m", "path": "./tests/e2e/fixtures/gitops/" + path, "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": name}, "wait": false}
-	if remote {
-		spec["kubeConfig"] = map[string]any{"secretRef": map[string]any{"name": "computeplane-cluster-admin-kubeconfig", "key": "super-admin.svc"}}
-	}
 	metadata := map[string]any{"name": name, "namespace": namespace}
 	if remote {
+		// Use the stand's working remote HelmRelease shard: a tenant-labelled
+		// Kustomization remained unreconciled. Store Helm state outside the rebuilt NS.
+		resource = schema.GroupVersionResource{Group: "helm.toolkit.fluxcd.io", Version: "v2", Resource: "helmreleases"}
+		kind = "HelmRelease"
 		metadata["labels"] = map[string]any{"sharding.fluxcd.io/key": "tenants"}
+		spec = map[string]any{
+			"interval": "10s", "timeout": "3m", "releaseName": name,
+			"targetNamespace": "cozy-ai-system", "storageNamespace": "cozy-ai-system",
+			"kubeConfig":     map[string]any{"secretRef": map[string]any{"name": "computeplane-cluster-admin-kubeconfig", "key": "super-admin.svc"}},
+			"chart":          map[string]any{"spec": map[string]any{"chart": "./tests/e2e/fixtures/gitops/" + path, "reconcileStrategy": "Revision", "sourceRef": map[string]any{"kind": "GitRepository", "name": name}}},
+			"driftDetection": map[string]any{"mode": "enabled"},
+		}
 	}
-	_, err = api.Create(ctx, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization", "metadata": metadata, "spec": spec}}, metav1.CreateOptions{})
+	api := client.Resource(resource).Namespace(namespace)
+	_, err = api.Create(ctx, &unstructured.Unstructured{Object: map[string]any{"apiVersion": resource.GroupVersion().String(), "kind": kind, "metadata": metadata, "spec": spec}}, metav1.CreateOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
