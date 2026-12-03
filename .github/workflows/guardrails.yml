@@ -176,7 +176,18 @@ jobs:
           ref: cf6e485f99cba6f36314261d3e4ae22d512762e9
           path: .aep-contract
           persist-credentials: false
-      - name: Actual AEP receiver, retry identity and tamper verification
+      - name: Disposable Apache-2.0 S3 Object Lock backend
+        run: |
+          mkdir -p "$RUNNER_TEMP/guardrails-seaweed"
+          cat > "$RUNNER_TEMP/guardrails-s3.json" <<'JSON'
+          {"identities":[{"name":"guardrails-test","credentials":[{"accessKey":"guardrails-test","secretKey":"guardrails-test-secret"}],"actions":["Admin","Read","Write","List","Tagging"]}]}
+          JSON
+          docker run -d --name guardrails-worm --network host -v "$RUNNER_TEMP/guardrails-seaweed:/data" -v "$RUNNER_TEMP/guardrails-s3.json:/etc/s3.json:ro" chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d server -ip=127.0.0.1 -dir=/data -volume.max=1 -master.volumeSizeLimitMB=64 -s3 -s3.config=/etc/s3.json
+          for i in $(seq 1 60); do curl -sS -o /dev/null http://127.0.0.1:8333 && break; sleep 1; done
+          curl -sS -o /dev/null http://127.0.0.1:8333
+      - name: Actual AEP receiver, TLS syslog, WORM and tamper verification
+        env:
+          COZYAI_TEST_S3_HTTP_URL: http://127.0.0.1:8333
         run: |
           export COZYAI_AUDIT_CONTRACT_FIXTURE="$RUNNER_TEMP/guardrails-audit.json"
           set -o pipefail

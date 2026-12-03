@@ -177,3 +177,14 @@ RFC5424/RFC6587 syslog exporter over verified TLS to a local durable receipt
 fixture. It fsyncs receipts, compares event IDs/hashes/content and verifies the
 received chain. This establishes transport preservation and receipt completeness;
 it does not certify a bank SIEM parser, its retention policy or physical WORM.
+
+The isolated WORM gate uses digest-pinned SeaweedFS 4.56 (Apache-2.0, CI only),
+AEP's actual S3 exporter/objectstore adapter and a verified test TLS endpoint.
+Bucket-default COMPLIANCE retention is 24 hours. The test requires denial of
+version-specific deletion even with governance bypass, denial of retention
+shortening, preservation of the original archived version after a replacement,
+and rejection of the replacement by chain verification. Versioning permits new
+versions at the same key: evidence retrieval must pin the protected version and
+verify its trusted chain checkpoint. This tests API-enforced retention, not
+administrator access to storage media or the bank's backup/physical controls.
+Reference: https://github.com/seaweedfs/seaweedfs/wiki/S3-Object-Lock-and-Retention

@@ -64,3 +64,11 @@ The same AEP contract gate exercises the actual TLS syslog exporter: require
 and successful verification of the received chain. Frames use RFC6587 octet
 counting and RFC5424 headers. This isolated receiver proves transport delivery,
 not bank-specific SIEM parsing or WORM retention enforcement.
+
+WORM gate: the lifecycle job starts a disposable digest-pinned Apache-2.0
+SeaweedFS backend and uses AEP's real S3 exporter over test TLS. Require bucket
+COMPLIANCE default >=24h, AccessDenied for deleting the archived version with
+governance bypass and shortening its retention, byte-identical original after
+same-key replacement, and rejection of the replacement's invalid chain. Pin
+version IDs for retrieval: creating another version is valid S3 behavior.
+This verifies API retention, not physical-media protection or bank operations.

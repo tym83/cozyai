@@ -11,6 +11,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/tym83/aep/internal/objectstore"
 	"os"
 	"strconv"
 	"strings"
@@ -71,6 +77,7 @@ func TestGuardrailsOutboxContract(t *testing.T) {
 		t.Fatal("valid chain rejected", err)
 	}
 	verifyGuardrailsSyslog(t, first)
+	verifyGuardrailsWORM(t, first)
 	first[50].Action = "content.access.tampered"
 	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err == nil {
 		t.Fatal("modified event accepted")
@@ -172,4 +179,92 @@ func verifyGuardrailsSyslog(t *testing.T, events []Event) {
 		t.Fatal("SIEM receipt chain invalid", err)
 	}
 	t.Logf("E4 TLS syslog: %d/%d durable receipts; original IDs/hashes retained; receipt chain verified", len(events), len(events))
+}
+
+// Only the disposable CI backend is used; no shared bucket or credential.
+func verifyGuardrailsWORM(t *testing.T, events []Event) {
+	t.Helper()
+	endpoint := os.Getenv("COZYAI_TEST_S3_HTTP_URL")
+	if endpoint == "" {
+		t.Log("WORM backend not configured for this local contract-only run")
+		return
+	}
+	target, err := url.Parse(endpoint)
+	if err != nil || target.Hostname() != "127.0.0.1" || target.Scheme != "http" {
+		t.Fatal("WORM fixture requires loopback HTTP backend")
+	}
+	// AEP uses HTTPS. Terminate test TLS in front of the isolated S3 container.
+	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+	defer proxy.Close()
+	transport := proxy.Client().Transport.(*http.Transport).Clone()
+	defer transport.CloseIdleConnections()
+	s3, err := minio.New(strings.TrimPrefix(proxy.URL, "https://"), &minio.Options{Secure: true, Region: "us-east-1", BucketLookup: minio.BucketLookupPath, Transport: transport, Creds: credentials.NewStaticV4("guardrails-test", "guardrails-test-secret", "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	bucket := fmt.Sprintf("guardrails-audit-%d", time.Now().UnixNano())
+	if err = s3.MakeBucket(ctx, bucket, minio.MakeBucketOptions{ObjectLocking: true}); err != nil {
+		t.Fatal(err)
+	}
+	mode, days, unit := minio.Compliance, uint(1), minio.Days
+	if err = s3.SetObjectLockConfig(ctx, bucket, &mode, &days, &unit); err != nil {
+		t.Fatal(err)
+	}
+	archive := S3{Store: &objectstore.Store{Client: s3, Bucket: bucket, Prefix: "audit"}}
+	if err = archive.Send(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	var objects []minio.ObjectInfo
+	for object := range s3.ListObjects(ctx, bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
+		if object.Err != nil {
+			t.Fatal(object.Err)
+		}
+		objects = append(objects, object)
+	}
+	if len(objects) != 1 || objects[0].VersionID == "" {
+		t.Fatalf("expected one versioned audit chunk, got %d", len(objects))
+	}
+	object := objects[0]
+	actualMode, until, err := s3.GetObjectRetention(ctx, bucket, object.Key, object.VersionID)
+	if err != nil || actualMode == nil || *actualMode != minio.Compliance || until == nil || until.Before(time.Now().Add(23*time.Hour)) {
+		t.Fatalf("COMPLIANCE default missing: %v", err)
+	}
+	if err = s3.RemoveObject(ctx, bucket, object.Key, minio.RemoveObjectOptions{VersionID: object.VersionID, GovernanceBypass: true}); minio.ToErrorResponse(err).Code != "AccessDenied" {
+		t.Fatalf("locked version deletion was not denied: %v", err)
+	}
+	shorter := time.Now().Add(time.Hour)
+	if err = s3.PutObjectRetention(ctx, bucket, object.Key, minio.PutObjectRetentionOptions{VersionID: object.VersionID, Mode: &mode, RetainUntilDate: &shorter, GovernanceBypass: true}); minio.ToErrorResponse(err).Code != "AccessDenied" {
+		t.Fatalf("retention shortening was not denied: %v", err)
+	}
+	// S3 allows a new version at the same key; the protected version must survive.
+	if _, err = s3.PutObject(ctx, bucket, object.Key, strings.NewReader("tampered"), 8, minio.PutObjectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	original, err := s3.GetObject(ctx, bucket, object.Key, minio.GetObjectOptions{VersionID: object.VersionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := io.ReadAll(original)
+	original.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(payload, JSONL(events)) {
+		t.Fatal("protected archive version changed")
+	}
+	if _, err = Verify(bytes.NewReader(payload), "", events[len(events)-1].Hash); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s3.GetObject(ctx, bucket, object.Key, minio.GetObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Verify(latest, "", events[len(events)-1].Hash); err == nil {
+		latest.Close()
+		t.Fatal("tampered replacement passed chain verification")
+	}
+	latest.Close()
+	t.Log("E4 WORM: real versioned S3 archive; COMPLIANCE >=24h; root/bypass version deletion and retention shortening denied; original version intact after replacement; tampered replacement rejected")
 }
