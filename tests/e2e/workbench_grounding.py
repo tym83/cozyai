@@ -18,7 +18,7 @@ from workbench import NoRedirect
 
 def answer(config, query):
     url = urllib.parse.urlsplit(config["answer_url"])
-    if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
+    if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.query or url.fragment:
         raise ValueError("HTTPS answer URL without credentials required")
     token = pathlib.Path(config["token_file"]).read_text().strip()
     if not token or "\n" in token or "\r" in token:

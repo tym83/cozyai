@@ -289,3 +289,10 @@ and timings. Do not store the private corpus or tokens in CI artifacts. This is
 an executable gate, not evidence of a live pass; representative corpus review,
 model-specific prompt-injection evaluation and the E6 notebook gate remain
 separate requirements.
+
+The E5 retrieval driver accepts `ca_file`, `client_cert_file` and
+`client_key_file` for the workbench mTLS endpoint. Certificate and key must be
+specified together. The source revocation adapter has a separate optional
+`source_tls` object with these keys; the retrieval client certificate is never
+sent to the adapter implicitly. Both clients disable redirects, reject URL
+credentials/query strings, verify CA/hostname and reread token files per call.

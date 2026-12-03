@@ -21,18 +21,25 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(url, token_file, method="POST", body=None):
+def request(url, token_file, method="POST", body=None, tls=None):
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.fragment:
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
         raise ValueError("HTTPS fixture URL without credentials required")
     token = pathlib.Path(token_file).read_text().strip()
-    if not token or "\n" in token:
+    if not token or "\n" in token or "\r" in token:
         raise ValueError("invalid token file")
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Authorization": "Bearer " + token,
                                           "Content-Type": "application/json"})
-    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    tls = tls or {}
+    context = ssl.create_default_context(cafile=tls.get("ca_file"))
+    certificate, key = tls.get("client_cert_file"), tls.get("client_key_file")
+    if bool(certificate) != bool(key):
+        raise ValueError("both mTLS certificate and key are required")
+    if certificate:
+        context.load_cert_chain(certificate, key)
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(req, timeout=30) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
@@ -45,7 +52,7 @@ def request(url, token_file, method="POST", body=None):
 
 
 def documents(config, token_file):
-    data = request(config["search_url"], token_file, body={"query": config["query"], "limit": 100})
+    data = request(config["search_url"], token_file, body={"query": config["query"], "limit": 100}, tls=config)
     chunks = data.get("chunks")
     if not isinstance(chunks, list):
         raise ValueError("missing search results")
@@ -66,7 +73,7 @@ def run(config):
         raise AssertionError("unauthorized document disclosed")
     # The adapter must change the authoritative SOURCE permission, not the index.
     request(config["source_revocation_url"], config["source_admin_token_file"],
-            body={"fixture": fixture, "document": target, "operation": "revoke"})
+            body={"fixture": fixture, "document": target, "operation": "revoke"}, tls=config.get("source_tls"))
     started = time.monotonic()
     consecutive = 0
     while time.monotonic() - started < 900:
