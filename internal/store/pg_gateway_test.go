@@ -26,7 +26,7 @@ func TestAPIKeysPostgres(t *testing.T) {
 	ctx := t.Context()
 	rpm := int32(60)
 	budget := Decimal("12.500000000")
-	k := APIKey{ID: "6f1c1a52-6f5e-4b8a-9a43-1d6f2f1d0a01", Prefix: "abcd1234", HMAC: []byte{1, 2, 3}, HMACKeyID: "v1",
+	k := APIKey{ID: "6f1c1a52-6f5e-4b8a-9a43-1d6f2f1d0a01", AgentPolicy: "analyst", Prefix: "abcd1234", HMAC: []byte{1, 2, 3}, HMACKeyID: "v1",
 		Name: "ci", OwnerKind: "service", Owner: "ci", Tenant: "tenant-a", AllowedModels: []string{"llama"}, RPMLimit: &rpm,
 		Budget: &budget, BudgetPeriod: "month", AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}
 	if err := keys.Create(ctx, k); err != nil {
@@ -39,7 +39,7 @@ func TestAPIKeysPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != k.ID || *got.RPMLimit != 60 || string(*got.Budget) != "12.500000000" || got.AllowedCIDRs[0].String() != "10.0.0.0/8" ||
+	if got.AgentPolicy != k.AgentPolicy || got.ID != k.ID || *got.RPMLimit != 60 || string(*got.Budget) != "12.500000000" || got.AllowedCIDRs[0].String() != "10.0.0.0/8" ||
 		!slices.Equal(got.AllowedModels, []string{"llama"}) || got.Source != KeySourceAPI {
 		t.Fatalf("round trip: %+v", got)
 	}

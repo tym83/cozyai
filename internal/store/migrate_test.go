@@ -184,6 +184,7 @@ func schemaContracts(t *testing.T, pool *pgxpool.Pool) {
 			t.Fatalf("waiting for API key %s notification: %v", id, err)
 		}
 		if n.Channel == NotifyChannelAPIKeys && n.Payload == id {
+
 			break
 		}
 	}

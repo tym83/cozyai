@@ -61,6 +61,12 @@ spec:
           spec:
             description: APIKeySpec declares a gateway key. The tenant is the namespace.
             properties:
+              agentPolicy:
+                description: AgentPolicy confines this key to one agent route, even
+                  if its policy is deleted.
+                maxLength: 253
+                minLength: 1
+                type: string
               aisystem:
                 description: |-
                   AISystem registers the key under an AEP AISystem; keys outside any
@@ -209,6 +215,10 @@ spec:
               rule: has(self.secretTarget) != has(self.externalSecretRef)
             - message: the key material source is immutable; create a new APIKey
               rule: has(self.secretTarget) == has(oldSelf.secretTarget)
+            - message: an agent-bound key cannot be detached or reassigned; issue
+                a new key
+              rule: '!has(oldSelf.agentPolicy) || (has(self.agentPolicy) && self.agentPolicy
+                == oldSelf.agentPolicy)'
           status:
             description: APIKeyStatus is written by the controller. It never contains
               material.

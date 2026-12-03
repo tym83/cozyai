@@ -232,3 +232,23 @@ func TestVMILauncherIsNotDoubleBilled(t *testing.T) {
 		t.Fatal("VMI launcher duplicated GPU usage")
 	}
 }
+
+func TestEnterpriseAttribution(t *testing.T) {
+	a, s := newAgent(t)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	p := pod(at)
+	p.Labels[api.LabelProduct] = string(usage.ProductInferenceEndpoint)
+	p.Labels[api.LabelEndpoint] = "credit-model"
+	p.Labels[api.LabelAISystem] = "credit"
+	p.Labels["aep.aenix.io/project"] = "risk"
+	if _, err := a.ObservePod(p, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	iv := s.states["pod-uid/0"]
+	if iv.AISystem != "credit" || iv.Project != "risk" || iv.ObjectName != "credit-model" || iv.ObjectKind != "InferenceEndpoint" || iv.ObjectUID != "pod-uid" {
+		t.Fatalf("lost attribution: %+v", iv)
+	}
+}

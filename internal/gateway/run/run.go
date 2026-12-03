@@ -21,7 +21,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/gateway"
+	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/journal"
 	"github.com/tym83/cozyai/internal/gateway/keys"
@@ -43,6 +45,12 @@ import (
 )
 
 type Config struct {
+	AgentsEnabled         bool        `json:"agentsEnabled"`
+	AgentExchangeURL      string      `json:"agentExchangeURL"`
+	AgentExchangeClientID string      `json:"agentExchangeClientID"`
+	AgentExchangeSecret   string      `json:"agentExchangeSecret"`
+	AgentAuditURL         string      `json:"agentAuditURL"`
+	AgentAuditSecret      string      `json:"agentAuditSecret"`
 	PAM                   *pam.Config `json:"pam,omitempty"`
 	IdentityFile          string      `json:"identityFile"`
 	TrustedProxyCIDRs     []string    `json:"trustedProxyCIDRs"`
@@ -220,10 +228,12 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	s.Corporate = corporate
+	agentAuth := oidcAuth
 	if corporate != nil {
 		if oidcAuth != nil {
 			return errors.New("legacy OIDC and corporate identity cannot be enabled together")
 		}
+		agentAuth = corporate.Tokens
 		adminAuth = identity.Chain{corporate.Tokens, &identity.TokenReviewer{Client: kube, Audiences: []string{"cozyai"}}}
 	}
 	if cfg.PAM != nil {
@@ -238,6 +248,42 @@ func Run(ctx context.Context, o Options) error {
 	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, FailOpen: cfg.GuardrailsFailOpen}
+	}
+
+	if cfg.AgentsEnabled {
+		if err := agents.ValidateEndpoints(cfg.AgentExchangeURL, cfg.AgentAuditURL, cfg.GuardrailsURL); err != nil {
+			return errors.New("agents require HTTPS exchange, audit and guardrails endpoints")
+		}
+		if cfg.GuardrailsURL == "" || cfg.GuardrailsFailOpen || agentAuth == nil {
+			return errors.New("agents require OIDC and fail-closed guardrails")
+		}
+		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
+		if err != nil {
+			return err
+		}
+		var auditSecret core.Secret
+		if err = direct.Get(ctx, client.ObjectKey{Namespace: cfg.Namespace, Name: cfg.AgentAuditSecret}, &auditSecret); err != nil {
+			return err
+		}
+		spool, err := audit.New(filepath.Join(o.SpoolDir, replica, "agent-audit"), cfg.AgentAuditURL, string(auditSecret.Data["token"]))
+		if err != nil {
+			return err
+		}
+		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: agentAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-ticker.C:
+					if err := agents.ReplayAudit(runCtx, o.SpoolDir, cfg.AgentAuditURL, string(auditSecret.Data["token"])); err != nil {
+						slog.Error("agent audit delivery pending")
+					}
+				}
+			}
+		}()
 	}
 	bs := store.NewPGBatches(pool)
 	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000, MaxBytes: cfg.BodyLimits["/v1/files"]}

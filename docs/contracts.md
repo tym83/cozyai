@@ -29,6 +29,8 @@ Shared packages; any binary may import them, they import no `cmd`/component pack
 | `api/v1alpha1` | CRD types, well-known labels, annotations, finalizers, condition types and reasons. |
 | `internal/store` | Schema migrations, migration runner, repository interfaces and their Postgres implementations (each implementation lives next to the interface it implements and is written by the owning component's agent). |
 | `internal/usage` | Usage-event types and CloudEvents envelope; JSON Schema in `docs/usage-events.schema.json`. |
+| `internal/audit` | Metadata-only aep.audit/v1 client with durable per-replica spool and retry to AEP audit-forwarder `/cozyai`. |
+| `internal/enterprise` | Tenant inventory, shadow-AI discovery and EU/bank exports; reads Kubernetes and optionally attribution columns from usage/key tables. |
 | `internal/workload` | `ClusterResolver` and its fake. |
 | `internal/sandbox` | Shared agent-sandbox GVKs, runtime annotation names and resource accounting used by controller and sandbox API. |
 | `internal/controller/core` | Shared controller options, object helpers and meter admission client; sandbox API may reuse the admission protocol and suspension rule. |
@@ -278,6 +280,75 @@ and web exec select only container `workload`. Sessions have structured audit
 start/end events and periodic revocation checks. See [pod access](pod-access.md)
 for the complete wire protocol, deployment, RBAC and audit retention contract.
 
+## 14. Enterprise evaluation and allocation
+
+`AISystem`, immutable `Evaluation` and `EvaluationSchedule` are namespaced in
+`tenant-<org>-<tier>`. `internal/controller/aisystem.Setup(mgr, core.Options)`
+registers all three reconcilers. Evaluations execute Jobs only through the
+workload resolver, using the tier-local gateway/S3 credential Secret. Numeric
+results come from successful Job pod termination messages; samples stay in the
+workload cluster. The image is supplied by digest. Suites require S3 version ID
+and SHA-256. Golden/RAG judges require a single-revision pinned gateway endpoint.
+
+The schedule controller creates unstructured AEP `ChangeRequest` objects in
+`tenant-<org>` for `model-rollback`; AEP owns authorization and weight changes.
+It never writes approvals. Its desired payload contains `namespace`, `endpoint`,
+`revision`, `digest`, `evaluation`, `baselineEvaluation`. See
+[enterprise.md](enterprise.md) for comparisons, source contracts and exports.
+
+Inventory may read **only attribution** from `api_keys` and `usage_events` for
+API-issued keys and observed shadow AI. It never reads key hashes/material and
+never writes either table. The export CLI uses Kubernetes RBAC and an optional
+read-only database credential; no public unauthenticated export is introduced.
+
+New meter route: `GET /v1/usage/allocation`, existing billing role or configured
+internal SA token. Query fields: organization, tier, cluster, gpuClass,
+resourceId, from, to, amount, currency, rateCard, capacityGPUSeconds. Returns
+`cost.Row[]` distributing the AEP source charge by GPU-seconds, with idle rows
+marked Unallocated and `ai.aenix.io/allocation=true`. These replace the source
+capacity allocation and never add a charge. Existing routes are unchanged.
+The feed retains AEP currency; consumers must reject mismatched currencies.
+
+Remote evaluation NetworkPolicies grant only the evaluation pod selector
+access to the chosen endpoint/revision in the same namespace; endpoint policies
+otherwise remain gateway-only. Evaluation deletion removes this policy with
+the Job. Runner pods themselves satisfy the restricted pod security profile.
+
+### Agent governance extension (K15–K17)
+
+`internal/gateway/agents` is a gateway module, entered after existing key/OIDC
+validation at `/v1/agents/{policy}/tools/call` and `/chat/completions` (POST).
+`AgentPolicy` and `MCPServer` specs are security-operator-owned GitOps objects;
+the gateway reads them directly, with no cached authorization. It exposes no
+configuration write API. APIKey material and ownership remain gateway-owned.
+
+Agent permissions intersect the authenticated key binding and exact registry
+tool allowlist. `AgentPolicy.spec.suspended` fences subsequent dispatches.
+Per-agent shared rate state lives in Valkey; no configuration lives there.
+On-behalf-of tokens come from the bank STS via RFC 8693. DLP uses the existing
+Hook with additional phases documented in `docs/agents.md`; errors fail closed.
+Audit uses the shared `internal/audit` durable `aep.audit/v1` client, preserving
+received/dispatch/completed metadata without payloads. External model attempts
+require both an allowed classification and a fresh DLP check.
+
+`EvaluationSuite.engine` optionally selects `garak` or `pyrit` for safety suites.
+Existing EvaluationSchedule/Evaluation ownership and leader election are unchanged.
+The AISystem reconciler selects `core.Options.Images.RedTeam` for these Jobs,
+requires a pinned digest, runs them in the resolved workload cluster, and collects
+numeric `failure_rate`/`attempts` from their termination messages. No new reconciler
+registration or competing status writer is introduced.
+
+`APIKey.spec.agentPolicy` is projected into `api_keys.agent_policy` by the existing
+key writer (migration 0006). Nonempty bindings cannot be detached/reassigned;
+policy deletion never turns an agent key into an ordinary inference key.
+Agent API-key requests require an exact binding; OIDC users retain their verified
+subject bindings. Tenant UsagePolicy suspension applies to both agent routes.
+
+`EvaluationSchedule.spec.mode: monitor` runs periodic safety checks without a
+canary or baseline, in the organization base/nonprod/prod namespace. The absolute
+`maxFailurePercent` ceiling controls its Healthy condition; a failed report
+does not stop future runs and never creates a rollback request. Default canary
+mode retains the existing production rollback contract.
 ## Enterprise identity (K6/K7)
 
 `internal/identity` is shared by gateway and serverless; neither imports another

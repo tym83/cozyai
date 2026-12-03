@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/aisystem"
 	"github.com/tym83/cozyai/internal/controller/approval"
 	"github.com/tym83/cozyai/internal/controller/bootstrap"
 	"github.com/tym83/cozyai/internal/controller/core"
@@ -53,9 +54,11 @@ func run() error {
 	flag.StringVar(&opts.WorkloadIngressIssuer, "workload-ingress-issuer", "letsencrypt-prod", "Workload ClusterIssuer")
 	flag.StringVar(&opts.WorkloadIngressNamespace, "workload-ingress-namespace", "ingress-nginx", "Workload ingress controller namespace")
 	flag.StringVar(&opts.Images.BackendProxy, "backend-proxy-image", "", "Controller image used for authenticated backend proxy")
+	flag.StringVar(&opts.Images.Evaluation, "evaluation-image", "", "Digest-pinned evaluation runner image")
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
+	flag.StringVar(&opts.Images.RedTeam, "redteam-image", "", "Digest-pinned red-team runner image")
 	flag.StringVar(&opts.Images.Triton, "triton-image", "", "Digest-pinned Triton image")
 	var meterURL string
 	flag.StringVar(&meterURL, "meter-url", "http://cozyai-meter:8090", "Meter admission API")
@@ -121,6 +124,11 @@ func run() error {
 	opts.Management = direct
 	opts.Resolver = &workload.SecretResolver{Management: direct, Scheme: scheme}
 	opts.Admitter = &core.HTTPAdmitter{URL: meterURL, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token"}
+	opts.InventoryPool, err = openDatabase()
+	if err != nil {
+		return err
+	}
+	defer opts.InventoryPool.Close()
 	// Each component adds its Setup here; keep this registration point shared.
 	setups := []func(ctrl.Manager, core.Options) error{
 		volume.Setup,
@@ -130,6 +138,7 @@ func run() error {
 		sandbox.Setup,
 		approval.Setup,
 		gpupod.Setup,
+		aisystem.Setup,
 		bootstrap.Setup,
 	}
 	for _, setup := range setups {

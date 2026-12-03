@@ -39,6 +39,8 @@ spec:
             - --workload-ingress-issuer={{ .Values.controller.workloadIngressIssuer }}
             - --workload-ingress-namespace={{ .Values.controller.workloadIngressNamespace }}
             - --backend-proxy-image={{ .Values.controller.runtimeImages.backendProxy }}
+            - --redteam-image={{ include "cozyai.image" (dict "root" . "image" .Values.images.redteam) }}
+            - --evaluation-image={{ include "cozyai.image" (dict "root" . "image" .Values.images.evaluation) }}
             - --downloader-image={{ .Values.controller.runtimeImages.downloader }}
             - --model-bucket={{ .Values.controller.modelBucket }}
             - --model-bucket-endpoint={{ .Values.controller.modelBucketEndpoint }}

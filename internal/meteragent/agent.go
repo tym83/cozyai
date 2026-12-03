@@ -216,7 +216,13 @@ func (a *Agent) ObservePod(p *core.Pod, heartbeat *time.Time, now time.Time) (bo
 	if !previous.IsZero() {
 		start = previous
 	}
-	iv := usage.IntervalUsage{IntervalID: id, Product: usage.Product(p.Labels[api.LabelProduct]), Attribution: usage.Attribution{Tenant: a.Tenant, Org: p.Labels["aep.aenix.io/organization"], Tier: p.Labels["aep.aenix.io/tier"], Project: p.Labels["aep.aenix.io/project"], Component: p.Labels["aep.aenix.io/component"]}, WorkloadCluster: a.Cluster, Namespace: p.Namespace, ObjectKind: "Pod", ObjectName: p.Name, ObjectUID: string(p.UID), GPUClass: p.Labels[LabelGPUClass], CapacityClass: usage.CapacityClass(p.Labels[LabelCapacity]), TemplateID: p.Labels[api.LabelTemplateID], TemplateVersion: p.Labels[api.LabelTemplateVersion], Start: start.UTC().Truncate(time.Millisecond), CheckpointAt: now.UTC().Truncate(time.Millisecond), Billable: true}
+	iv := usage.IntervalUsage{IntervalID: id, Product: usage.Product(p.Labels[api.LabelProduct]), Attribution: usage.Attribution{Tenant: a.Tenant, Org: p.Labels["aep.aenix.io/organization"], Tier: p.Labels["aep.aenix.io/tier"], Project: p.Labels["aep.aenix.io/project"], Component: p.Labels["aep.aenix.io/component"], AISystem: p.Labels[api.LabelAISystem]}, WorkloadCluster: a.Cluster, Namespace: p.Namespace, ObjectKind: "Pod", ObjectName: p.Name, ObjectUID: string(p.UID), GPUClass: p.Labels[LabelGPUClass], CapacityClass: usage.CapacityClass(p.Labels[LabelCapacity]), TemplateID: p.Labels[api.LabelTemplateID], TemplateVersion: p.Labels[api.LabelTemplateVersion], Start: start.UTC().Truncate(time.Millisecond), CheckpointAt: now.UTC().Truncate(time.Millisecond), Billable: true}
+	// Keep the pod UID as the interval identity while attributing inference
+	// capacity to the management endpoint, rather than its ephemeral pod name.
+	if iv.Product == usage.ProductInferenceEndpoint && p.Labels[api.LabelEndpoint] != "" {
+		iv.ObjectKind = "InferenceEndpoint"
+		iv.ObjectName = p.Labels[api.LabelEndpoint]
+	}
 	if iv.CapacityClass == "" {
 		iv.CapacityClass = usage.CapacityOnDemand
 	}

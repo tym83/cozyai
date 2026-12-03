@@ -1,0 +1,72 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: mcpservers.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: MCPServer
+    listKind: MCPServerList
+    plural: mcpservers
+    singular: mcpserver
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: MCPServer is a tenant-local GitOps registry entry.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              MCPServerSpec registers a security-reviewed upstream. Only security operators
+              should have write access: registration grants network and delegation authority.
+            properties:
+              audience:
+                minLength: 1
+                type: string
+              suspended:
+                type: boolean
+              tools:
+                description: Tools is an exact allowlist; discovery cannot expand
+                  it.
+                items:
+                  pattern: ^[A-Za-z0-9_.-]{1,128}$
+                  type: string
+                maxItems: 128
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
+              url:
+                maxLength: 2048
+                pattern: ^https://
+                type: string
+            required:
+            - audience
+            - tools
+            - url
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true

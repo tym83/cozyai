@@ -79,7 +79,14 @@ type ExternalSecretRef struct {
 // APIKeySpec declares a gateway key. The tenant is the namespace.
 // +kubebuilder:validation:XValidation:rule="has(self.secretTarget) != has(self.externalSecretRef)",message="exactly one of secretTarget or externalSecretRef must be set"
 // +kubebuilder:validation:XValidation:rule="has(self.secretTarget) == has(oldSelf.secretTarget)",message="the key material source is immutable; create a new APIKey"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.agentPolicy) || (has(self.agentPolicy) && self.agentPolicy == oldSelf.agentPolicy)",message="an agent-bound key cannot be detached or reassigned; issue a new key"
 type APIKeySpec struct {
+	// AgentPolicy confines this key to one agent route, even if its policy is deleted.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	AgentPolicy string `json:"agentPolicy,omitempty"`
+
 	Owner APIKeyOwner `json:"owner"`
 	// +optional
 	// +kubebuilder:validation:MaxLength=63

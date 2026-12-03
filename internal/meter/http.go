@@ -70,6 +70,14 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, out)
 		return
 	}
+	if path == "/v1/usage/allocation" && r.Method == http.MethodGet {
+		if !p.Internal && !p.Billing {
+			failure(w, 403, "forbidden", fmt.Errorf("billing or internal role required"))
+			return
+		}
+		h.allocation(w, r)
+		return
+	}
 	if !p.Billing {
 		failure(w, 403, "forbidden", fmt.Errorf("billing role required"))
 		return

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"maps"
 	"time"
 
@@ -37,6 +38,8 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	// InventoryPool is the shared controller database pool for attribution reads.
+	InventoryPool *pgxpool.Pool
 	// Management bypasses the manager cache for provider workloads whose RBAC
 	// is namespaced; a cluster-wide informer would require broader permissions.
 	Management               client.Client
@@ -86,6 +89,8 @@ type Options struct {
 
 // Images are supplied by the platform chart, including disconnected mirrors.
 type Images struct {
+	RedTeam      string
+	Evaluation   string
 	BackendProxy string
 	Downloader   string
 	VLLMGPU      string

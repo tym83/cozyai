@@ -1,0 +1,46 @@
+name: evaluation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s images/evaluation
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.evaluation
+          load: true
+          tags: cozyai-evaluation:test
+          cache-from: type=gha,scope=evaluation-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=evaluation-${{ runner.arch }}
+      - name: Import actual runner dependencies
+        run: |
+          docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --entrypoint python cozyai-evaluation:test -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
+          docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --entrypoint garak cozyai-evaluation:test --help
+
+  envtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install envtest
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.35.x!)" >> "$GITHUB_ENV"
+      - run: go test -count=1 -run Envtest -v ./internal/controller/aisystem

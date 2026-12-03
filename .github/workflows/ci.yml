@@ -64,9 +64,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make charts-lint
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
+      - run: tests/e2e/agents-chart.sh
       - name: Budget-only enrollment inherits pinned service defaults
         run: go test -run TestHelmEnrollmentDefaults -v ./internal/controller/bootstrap
       - run: go test ./tests/identity
@@ -85,3 +83,4 @@ jobs:
           file: Dockerfile.downloader
           push: false
           platforms: linux/amd64
+

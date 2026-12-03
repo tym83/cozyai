@@ -132,3 +132,26 @@ func TestFake(t *testing.T) {
 		t.Fatalf("want ErrNoWorkloadCluster, got %v", err)
 	}
 }
+
+func TestAEPTierIsolation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(secret("tenant-bank-prod", AppClusterSecretName, KubeconfigKey, kubeconfig("https://prod.example"), "1"), secret("tenant-bank-nonprod", AppClusterSecretName, KubeconfigKey, kubeconfig("https://nonprod.example"), "1")).Build()
+	r := &SecretResolver{Management: management, Scheme: scheme, NewClient: func(*rest.Config) (client.Client, error) {
+		return fake.NewClientBuilder().WithScheme(scheme).Build(), nil
+	}}
+	prod, err := r.Resolve(t.Context(), "tenant-bank-prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonprod, err := r.Resolve(t.Context(), "tenant-bank-nonprod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prod.Kind != KindAppCluster || prod.Config.Host == nonprod.Config.Host {
+		t.Fatal("tier isolation lost")
+	}
+	if _, err = r.Resolve(t.Context(), "tenant-bank"); !errors.Is(err, ErrNoWorkloadCluster) {
+		t.Fatal("unexpected fallback")
+	}
+}

@@ -14,7 +14,7 @@ lint:
 # into the platform chart. The GPUClass shim goes to files/ so that the chart
 # can switch it off once cozystack.io GPUClass ships upstream.
 generate:
-	go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION) object crd paths=./api/... output:crd:artifacts:config=config/crd
+	go run sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_GEN_VERSION) object crd:allowDangerousTypes=true paths=./api/... output:crd:artifacts:config=config/crd
 	mkdir -p $(CHART)/crds $(CHART)/files
 	for f in config/crd/*.yaml; do case "$$f" in *gpuclasses*) cp "$$f" $(CHART)/files/;; *) cp "$$f" $(CHART)/crds/;; esac; done
 

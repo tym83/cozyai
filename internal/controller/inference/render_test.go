@@ -19,7 +19,7 @@ func TestRevisionRendering(t *testing.T) {
 		image   string
 	}{{"cpu", api.BackendVLLM, false, "cpu"}, {"gpu", api.BackendVLLM, true, "gpu"}, {"triton", api.BackendTriton, false, "triton"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "endpoint", Namespace: "tenant-a", UID: types.UID("abc")}, Spec: api.InferenceEndpointSpec{Backend: tc.backend}}
+			e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "endpoint", Namespace: "tenant-a", UID: types.UID("abc"), Labels: map[string]string{api.LabelAISystem: "credit", "aep.aenix.io/project": "bank", "unrelated": "private"}}, Spec: api.InferenceEndpointSpec{Backend: tc.backend}}
 			if tc.gpu {
 				e.Spec.GPU = &api.GPURequest{Class: "gpu", Count: 1}
 			}
@@ -30,6 +30,9 @@ func TestRevisionRendering(t *testing.T) {
 			d, svc, err := RenderRevision(e, "blue", "tenant-a", a, nil, core.Compute{}, 0, opts)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if d.Spec.Template.Labels[api.LabelAISystem] != "credit" || d.Spec.Template.Labels["aep.aenix.io/project"] != "bank" || d.Spec.Template.Labels["unrelated"] != "" {
+				t.Fatal("allocation labels were not propagated selectively")
 			}
 			if *d.Spec.Replicas != 0 || d.Spec.Template.Spec.Containers[0].Image != tc.image+pin {
 				t.Fatal("wrong runtime or replica count")

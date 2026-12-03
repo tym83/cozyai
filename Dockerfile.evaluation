@@ -1,0 +1,15 @@
+FROM python:3.12-slim AS build
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# garak's base2048 dependency has no arm64 wheel and needs a Rust build.
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cargo pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+COPY images/evaluation/constraints.txt /opt/cozyai/constraints.txt
+RUN pip install --no-cache-dir -c /opt/cozyai/constraints.txt 'lm_eval[api]==0.4.9.1' 'garak==0.12.0' 'boto3==1.35.99'
+
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libmagic1 libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local /usr/local
+COPY images/evaluation/runner.py /opt/cozyai/runner.py
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+USER 65532:65532
+ENTRYPOINT ["python", "/opt/cozyai/runner.py"]

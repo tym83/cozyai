@@ -145,7 +145,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		id = uuid.NewString()
 	}
 	now := time.Now().UTC()
-	k := store.APIKey{ID: id, Prefix: keymaterial.DisplayPrefix(material, hash), HMAC: hash, HMACKeyID: r.Ring.Current(), Name: obj.Name, OwnerKind: s.Owner.Kind, Owner: s.Owner.Name, Tenant: obj.Namespace, Project: s.Project, Component: s.Component, AISystem: s.AISystem, AllowedModels: s.AllowedModels, RPMLimit: s.Limits.RequestsPerMinute, TPMLimit: s.Limits.TokensPerMinute, MaxConcurrency: s.Limits.MaxConcurrency, Source: store.KeySourceGitOps, K8sRef: obj.Namespace + "/" + obj.Name + "/" + string(obj.UID), CreatedAt: now, UpdatedAt: now}
+	k := store.APIKey{ID: id, Prefix: keymaterial.DisplayPrefix(material, hash), HMAC: hash, HMACKeyID: r.Ring.Current(), Name: obj.Name, OwnerKind: s.Owner.Kind, Owner: s.Owner.Name, Tenant: obj.Namespace, Project: s.Project, Component: s.Component, AISystem: s.AISystem, AgentPolicy: s.AgentPolicy, AllowedModels: s.AllowedModels, RPMLimit: s.Limits.RequestsPerMinute, TPMLimit: s.Limits.TokensPerMinute, MaxConcurrency: s.Limits.MaxConcurrency, Source: store.KeySourceGitOps, K8sRef: obj.Namespace + "/" + obj.Name + "/" + string(obj.UID), CreatedAt: now, UpdatedAt: now}
 	if k.OwnerKind == "" {
 		k.OwnerKind = "service"
 	}
