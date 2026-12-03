@@ -26,7 +26,10 @@ def main():
     deadline = time.monotonic() + args.timeout
     while pending and time.monotonic() < deadline:
         for name, repo in list(pending.items()):
-            result = subprocess.run(K + ['get', 'clustermodel', name, '-o', 'json'], capture_output=True, timeout=30)
+            try:
+                result = subprocess.run(K + ['get', 'clustermodel', name, '-o', 'json'], capture_output=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                continue
             if result.returncode:
                 continue
             model = json.loads(result.stdout)

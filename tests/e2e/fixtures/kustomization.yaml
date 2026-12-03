@@ -4,3 +4,4 @@ resources:
   - bucket.yaml
   - catalog.yaml
   - models.json
+  - approvals.json
