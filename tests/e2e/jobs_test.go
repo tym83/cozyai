@@ -97,9 +97,6 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 			}
 		}
 		if state.Status.Succeeded > 0 || state.Status.Failed > 0 {
-			if state.Status.Succeeded != 1 {
-				t.Fatal("in-cluster Job failed; raw logs and credentials redacted")
-			}
 			break
 		}
 		select {
@@ -124,7 +121,21 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 	r.Measured["job"] = ns + "/" + name
 	r.Measured["jobPodUID"] = string(pod.UID)
 	if pod.Status.Phase != corev1.PodSucceeded {
-		t.Fatal("Job result came from an unsuccessful Pod")
+		for _, status := range pod.Status.ContainerStatuses {
+			if terminated := status.State.Terminated; terminated != nil {
+				r.Measured["jobExitCode"] = terminated.ExitCode
+				if r.ID == "D2" {
+					var diagnostic struct {
+						Cluster, Method, Exception string
+						Status                     int
+					}
+					if json.Unmarshal([]byte(terminated.Message), &diagnostic) == nil {
+						r.Measured["chaosAPIFailure"] = diagnostic
+					}
+				}
+			}
+		}
+		t.Fatal("in-cluster Job failed; sanitized exit diagnostics recorded")
 	}
 	r.Evidence = append(r.Evidence, fmt.Sprintf("Job %s/%s Pod UID %s", ns, name, pod.UID))
 	if len(pod.Status.ContainerStatuses) > 0 {
