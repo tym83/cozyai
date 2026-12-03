@@ -303,3 +303,7 @@ Executable regression: `python -m unittest discover -s images/guardrails -v`
 with `CLASSIFIER_DIR` mounted, plus `tests/e2e/guardrails.py` on the stand.
 Garak/PyRIT campaign scheduling and RAG groundedness belong to the evaluation
 and agents tasks; this service supplies the semantic inspection boundary.
+
+Held-out gate: `python3 tests/e2e/guardrails-corpus.py --help`. Its JSON evidence
+records separate language/direct/retrieval counts, rates and Wilson 95% intervals.
+Use an injection-only test policy to avoid counting PII blocks as injection recall.

@@ -92,8 +92,9 @@ target kind AI, requester equal to caller, desired `{namespace, systemUID}`,
 window <=24 h, and distinct human auditor/security approvals from the proper
 groups. Self/service-account approvals and any rejection deny. Each read
 commits an audit event before disclosing text. The service reads approvals, it
-cannot create them. The AEP handler must preserve an approved request for its
-window; the current `feat/ai` NotImplemented handler is an integration blocker.
+cannot create them. The AEP handler preserves an approved request for its window. The cross-repository
+contract test against AEP revision `cf6e485` passes; deploy that implementation
+before running the live approved-content access gate.
 
 Content ciphertext copies become unreadable after key deletion. Old OpenBao
 snapshots containing those keys can resurrect them: key-backup retention and
@@ -134,3 +135,13 @@ CI additionally runs 200 HTTPS checks at concurrency 4 through the real worker,
 OpenBao and Postgres with encrypted-full logging, enforcing p95 <=1500 ms.
 Kubernetes policy reads use a fake client in that test; real API-server and
 gateway latency remain covered by the stand driver, not inferred from CI.
+
+Run `python3 tests/e2e/guardrails-corpus.py --help` for K17 held-out corpus
+acceptance. Supply JSONL rows with unique id/text, language en/ru/kk and a boolean
+attack label, >=200 attacks and >=200 benign samples per language. Use a dedicated
+semantic-only policy (injection=block, all PII actions=allow). Both direct and
+retrieved-document paths must achieve recall >=95% and false-positive rate <=2%.
+Evidence includes corpus SHA-256, supplied model revision and Wilson 95% intervals,
+never corpus text. Transport failures abort instead of counting as detected attacks.
+The bank must supply independently labeled data; generated smoke fixtures are not
+a substitute for held-out acceptance.
