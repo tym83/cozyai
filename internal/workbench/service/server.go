@@ -142,6 +142,14 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 		fail(503, "retrieval_failed")
 		return
 	}
+	// Persist evidence identity before a model can consume it, even if
+	// generation or grounding subsequently fails and no answer is released.
+	for _, chunk := range chunks {
+		if err = record("retrieved", chunk.ID, "authorized"); err != nil {
+			fail(503, "audit_unavailable")
+			return
+		}
+	}
 	var answer rag.Answer
 	if answerRequested {
 		if len(chunks) == 0 {

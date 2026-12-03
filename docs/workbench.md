@@ -336,7 +336,8 @@ neither audit credentials nor a spool. Rotate the Secret and roll both replicas
 to load a new token; the mounted token is read at process startup.
 
 Before model/index work, RAG durably appends `knowledge.search.requested` or
-`knowledge.answer.requested`. Before content release it appends one `.source`
+`knowledge.answer.requested`. Before generation it persists `.retrieved` for every model-input chunk, including
+inputs of failed or rejected answers. Before content release it appends one `.source`
 event per chunk ID and a `.release` authorization event. Authenticated failures
 with a resolved knowledge base append `.denied` and a fixed reason code. Events
 contain verified actor/organization, knowledge-base identity, chunk IDs, server
@@ -356,7 +357,18 @@ mismatches block attachment. Storage class changes require an explicit migration
 
 Suspension, provider withdrawal and deletion retain spools. While pods are stopped
 there is no delivery: restore the same UID runtime or mount each retained PVC
-in an authorized single-writer recovery process using the shared audit client.
+in an authorized recovery pod with the same pinned workbench image and UID 65532.
+Run `/workbench-api --audit-replay --audit-dir=/var/lib/workbench/audit
+--audit-url=https://audit.example/cozyai --audit-token-file=/etc/workbench/audit/token`
+(with arguments on one command line). Mount exactly one retained replica PVC at
+`/var/lib/workbench`, its organization token read-only, and the CA bundle using
+`SSL_CERT_FILE`; permit only the approved audit ingress/DNS egress. Repeat for the
+other replica PVC. Recovery opens no server listener and requires neither Qdrant
+nor OIDC credentials. It has a five-minute deadline and prints only
+`{"drained":true}` on success. Receiver errors return nonzero and retain records;
+retry the command. A missing directory is an error, not successful empty recovery.
+The runtime and recovery command take the same exclusive filesystem lock, so
+recovery refuses a live writer even when RWO permits both pods on one node.
 Do not delete retained volumes until the receiver confirms ingestion and the
 organization retention policy permits it. Live disk-loss/restart/recovery,
 WORM/SIEM delivery and encryption/key-erasure drills remain acceptance gates;

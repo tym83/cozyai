@@ -17,7 +17,7 @@ import (
 )
 
 func TestGroundedAnswerPipeline(t *testing.T) {
-	for _, scenario := range []string{"success", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed"} {
+	for _, scenario := range []string{"success", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed", "audit-evidence-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			now := time.Now()
 			generated, judged, checks := 0, 0, 0
@@ -96,10 +96,10 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 			server := Server{Audit: testAudit(t), Tenant: "tenant-bank", Auth: authenticator(func(context.Context, string) (rag.Principal, error) {
 				return rag.Principal{Tenant: "tenant-bank", Subject: "alice", Groups: []string{"risk"}, ValidUntil: now.Add(time.Hour)}, nil
 			}), Knowledge: func() (Knowledge, error) { return k, nil }, Gateway: rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport}, Index: rag.Qdrant{Collection: "kb", Client: rag.JSONClient{BaseURL: upstream.URL, APIKey: "read-only", Transport: upstream.Client().Transport}}, Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
-			if scenario == "audit-release-failed" {
+			if scenario == "audit-release-failed" || scenario == "audit-evidence-failed" {
 				sink := server.Audit
 				server.Audit = auditFunc(func(e audit.Event) error {
-					if strings.HasSuffix(e.Action, ".release") {
+					if scenario == "audit-release-failed" && strings.HasSuffix(e.Action, ".release") || scenario == "audit-evidence-failed" && strings.HasSuffix(e.Action, ".retrieved") {
 						return errors.New("disk full")
 					}
 					return sink.Append(e)
@@ -122,7 +122,7 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 			if scenario == "judge-rejects" && (w.Code != 422 || !strings.Contains(w.Body.String(), "answer_not_grounded")) {
 				t.Fatal("grounding rejection classification lost", w.Code, w.Body.String())
 			}
-			if (scenario == "empty" || scenario == "revoked-before-generation") && generated != 0 {
+			if (scenario == "empty" || scenario == "revoked-before-generation" || scenario == "audit-evidence-failed") && generated != 0 {
 				t.Fatal("generation saw forbidden/no evidence")
 			}
 			if scenario == "uncited-revoked" && judged != 0 {

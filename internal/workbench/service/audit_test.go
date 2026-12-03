@@ -70,7 +70,7 @@ func TestAuditReleaseBoundary(t *testing.T) {
 			w := httptest.NewRecorder()
 			s.Handler().ServeHTTP(w, req)
 			if mode == "success" {
-				if w.Code != 200 || len(events) != 3 || events[1].Resource != "chunk-id" {
+				if w.Code != 200 || len(events) != 4 || events[1].Resource != "chunk-id" {
 					t.Fatalf("missing durable authorization: %d %#v", w.Code, events)
 				}
 			} else if w.Code == 200 || strings.Contains(w.Body.String(), "private-") {

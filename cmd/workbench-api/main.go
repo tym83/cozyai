@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 	"github.com/tym83/cozyai/internal/workbench/service"
+	"golang.org/x/sys/unix"
 )
 
 func main() {
@@ -50,9 +52,18 @@ func run() error {
 	auditURL := flag.String("audit-url", "", "Public HTTPS AEP audit-forwarder endpoint")
 	auditDir := flag.String("audit-dir", "/var/lib/workbench/audit", "Durable per-replica audit spool")
 	auditTokenFile := flag.String("audit-token-file", "/etc/workbench/audit/token", "Organization audit bearer token file")
+	replay := flag.Bool("audit-replay", false, "Drain a retained audit spool without serving requests")
 	flag.Parse()
 	if *probe {
 		return probeReady(*probeName, *clientCert, *clientKey)
+	}
+	if *replay {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if err := replayAudit(ctx, *auditDir, *auditURL, *auditTokenFile); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]bool{"drained": true})
 	}
 	if *tenant == "" || *group == "" || *audience == "" || *collection == "" {
 		return errors.New("tenant, group, audience and collection are required")
@@ -66,9 +77,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	defer auditClient.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() { _ = auditClient.Run(ctx) }()
+	auditDone := make(chan struct{})
+	go func() { defer close(auditDone); _ = auditClient.Run(ctx) }()
+	defer func() { stop(); <-auditDone }()
 	certificate, err := tls.LoadX509KeyPair(*clientCert, *clientKey)
 	if err != nil {
 		return errors.New("workload mTLS credentials unavailable")
@@ -147,7 +161,7 @@ func probeReady(serverName, certPath, keyPath string) error {
 	return nil
 }
 
-func newAudit(dir, endpoint, tokenFile string) (*audit.Client, error) {
+func newAudit(dir, endpoint, tokenFile string) (*auditRuntime, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("audit requires a public HTTPS endpoint without URL credentials, query or fragment")
@@ -160,5 +174,41 @@ func newAudit(dir, endpoint, tokenFile string) (*audit.Client, error) {
 	if err != nil {
 		return nil, errors.New("audit spool unavailable")
 	}
-	return c, nil
+	// The stable ordinal and recovery command share this process lock. RWO
+	// alone does not prevent two writers on the same node.
+	fd, err := unix.Open(filepath.Join(dir, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return nil, errors.New("audit writer lock unavailable")
+	}
+	if err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		_ = unix.Close(fd)
+		return nil, errors.New("audit spool already has a writer")
+	}
+	return &auditRuntime{Client: c, fd: fd}, nil
+}
+
+type auditRuntime struct {
+	*audit.Client
+	fd int
+}
+
+func (a *auditRuntime) Close() { _ = unix.Close(a.fd) }
+
+func replayAudit(ctx context.Context, dir, endpoint, tokenFile string) error {
+	// A typo must not create an empty directory and report recovery success.
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return errors.New("retained audit directory unavailable")
+	}
+	c, err := newAudit(dir, endpoint, tokenFile)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if err = c.Flush(ctx); err != nil {
+		return errors.New("audit replay incomplete; retained records require retry")
+	}
+	return nil
 }
