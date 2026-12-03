@@ -72,3 +72,32 @@ func TestP_WorkloadTLS(t *testing.T) {
 		})
 	}
 }
+
+// Independent audit must be observable before any outage or clock change.
+func TestP_IndependentAudit(t *testing.T) {
+	if suite.dir == "" {
+		t.Skip("stand access disabled")
+	}
+	r := &result{ID: "P-AUDIT", Status: "pass", Started: time.Now().UTC(), Threshold: "both customer API servers provide independently audited workload lifetimes", Measured: map[string]any{}, Evidence: []string{}}
+	suite.results[r.ID] = r
+	t.Cleanup(func() {
+		r.Finished = time.Now().UTC()
+		if t.Failed() {
+			r.Status = "fail"
+		}
+	})
+	for _, tenant := range []string{"tenant-aicust1", "tenant-aicust2"} {
+		t.Run(tenant, func(t *testing.T) {
+			records := independentLifetimes(t, tenant, time.Now().Add(-time.Hour), time.Now())
+			r.Measured[tenant] = len(records)
+			if len(records) == 0 {
+				t.Fatal("no independent audit lifetimes; first run workload TLS smoke to create an audited fixture")
+			}
+			for _, record := range records {
+				if len(record.AuditIDs) == 0 {
+					t.Fatal("lifetime has no source audit IDs")
+				}
+			}
+		})
+	}
+}

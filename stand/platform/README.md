@@ -56,3 +56,19 @@ day and bind an exact digest. Failed scans are never automatically approved.
 Workload HTTPS routes and their certificates must also be ready before customer
 model requests can pass. See `tests/e2e/README.md` for evidence and remaining
 external integration requirements.
+
+## Independent workload audit
+
+`deploy.sh` runs `audit.py` for the two customer namespaces. It configures
+the existing ComputePlane Flux chart values, preserving unrelated flags, mounts,
+volumes and post-renderers. Values also reach the chart's OIDC cleanup hook, which
+otherwise resets flags applied only through a post-renderer. The CRD validates
+the patch before the release changes. The control plane rolls its two replicas.
+
+The mounted policy records ResponseComplete create/update/patch/delete responses
+for Pods, Nodes and VMIs, including status. Secrets, exec streams and other
+resources are excluded. API-server stdout is the independent source used by
+D2/D3; only extracted lifetimes and audit IDs enter acceptance artifacts.
+Existing conflicting audit settings stop deployment instead of being overwritten.
+Log retention and full closed-day coverage must be verified before D3 can pass;
+enabling audit does not manufacture historical evidence.
