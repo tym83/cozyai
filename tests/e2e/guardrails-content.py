@@ -9,6 +9,16 @@ import urllib.request
 from pathlib import Path
 
 
+def verify_response(status, data, cache_control):
+    """Reject plaintext-bearing denials instead of discarding their bodies."""
+    assert cache_control == "no-store", "content response permits caching"
+    if status == 403:
+        assert data in (b"forbidden\n", b"content access denied\n"), "unexpected denial body"
+        return status, 0
+    assert status == 200, "unexpected content response status"
+    return status, len(data)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--url", required=True, help="HTTPS guardrails service base URL")
@@ -35,9 +45,9 @@ def main():
         try:
             with urllib.request.urlopen(request, context=tls, timeout=5) as response:
                 data = response.read()
-                return response.status, len(data)
+                return verify_response(response.status, data, response.headers.get("Cache-Control"))
         except urllib.error.HTTPError as error:
-            return error.code, 0
+            return verify_response(error.code, error.read(), error.headers.get("Cache-Control"))
 
     denied = [read(args.reader_token_file, ""), read(args.reader_token_file, "tenant-invalid/missing"),
               read(args.other_token_file, args.request)]
