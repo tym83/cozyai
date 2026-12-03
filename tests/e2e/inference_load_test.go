@@ -68,13 +68,18 @@ func endpointState(t *testing.T, api dynamic.ResourceInterface, name, state stri
 func singleActivation(t *testing.T, r *result) {
 	api, name := inferenceFixture(t, "a3", nil)
 	endpointState(t, api, name, "Idle", 5*time.Minute)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 26*time.Minute)
 	defer cancel()
 	current, err := api.Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, err := api.Watch(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + name, ResourceVersion: current.GetResourceVersion()})
+	// REST request deadlines also terminate streaming response bodies. The
+	// observer must cover the whole load Job, not the 20-second CRUD timeout.
+	watchConfig := managementConfig(t)
+	watchConfig.Timeout = 0
+	watchAPI := resourceClient(t, watchConfig, "tenant-aiprov", "inferenceendpoints")
+	watch, err := watchAPI.Watch(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + name, ResourceVersion: current.GetResourceVersion()})
 	if err != nil {
 		t.Fatal(err)
 	}
