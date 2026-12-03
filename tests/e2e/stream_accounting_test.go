@@ -16,7 +16,11 @@ import (
 )
 
 func streamDrain(t *testing.T, r *result) {
-	api, name := inferenceFixture(t, "a4", nil)
+	api, name := inferenceFixture(t, "a4", func(spec map[string]any) {
+		spec["scaling"].(map[string]any)["minReplicas"] = int64(1)
+	})
+	// Drain acceptance needs a running stream; cold activation has its own A3.
+	endpointState(t, api, name, "Ready", 10*time.Minute)
 	key, _, _ := issueKey(t, "tenant-aicust1", nil, nil)
 	client := sdkClient(key)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

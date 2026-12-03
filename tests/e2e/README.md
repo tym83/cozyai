@@ -55,3 +55,9 @@ paths without the stock CUDA image's disk footprint. J1 still selects the produc
 catalog's Jupyter template. D2 alone opts its coordinator Pod into the stand's
 existing `policy.cozystack.io/allow-to-apiserver` egress policy; its API permissions
 remain restricted by dedicated temporary ServiceAccounts and object-scoped roles.
+
+The two public CPU model fixtures keep one replica for compatibility, accounting
+and rate-limit probes. A3 creates its own zero-replica endpoint to measure cold
+activation. A4 warms its disposable endpoint before starting the stream, then
+sets its minimum to zero while streaming. A9 waits for both weighted revisions
+to be Ready before measuring routing percentages and rollback errors.

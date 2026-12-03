@@ -190,10 +190,35 @@ func zeroGPUQuota(t *testing.T) {
 }
 func canary(t *testing.T, r *result) {
 	api, name := inferenceFixture(t, "a9", func(spec map[string]any) {
+		spec["scaling"].(map[string]any)["minReplicas"] = int64(1)
 		revisions := spec["revisions"].([]any)
 		base := revisions[0].(map[string]any)
 		model := base["model"]
 		spec["revisions"] = []any{map[string]any{"name": "stable", "model": model, "weight": int64(90)}, map[string]any{"name": "canary", "model": model, "weight": int64(10)}}
+	})
+	// Traffic percentages and rollback failures must not include cold starts.
+	poll(t, "both canary revisions ready", 10*time.Minute, func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		obj, err := api.Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return false
+		}
+		revisions, _, _ := unstructured.NestedSlice(obj.Object, "status", "revisions")
+		if len(revisions) != 2 {
+			return false
+		}
+		for _, raw := range revisions {
+			revision, ok := raw.(map[string]any)
+			if !ok {
+				return false
+			}
+			n, _, _ := unstructured.NestedInt64(revision, "readyReplicas")
+			if n < 1 {
+				return false
+			}
+		}
+		return true
 	})
 	key, id, _ := issueKey(t, "tenant-aicust1", nil, map[string]any{"requestsPerMinute": 10000, "tokensPerMinute": 1000000})
 	loaded := loadJob(t, r, key, name, 1000, 10, false)
