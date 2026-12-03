@@ -54,6 +54,9 @@ func TestPostgresWorkerLoad(t *testing.T) {
 	if realAPI {
 		_ = corev1.AddToScheme(scheme)
 		cfg := ctrl.GetConfigOrDie()
+		// Match rest.InClusterConfig in cmd/guardrails. controller-runtime's
+		// kubeconfig loader otherwise disables client-side rate limiting.
+		cfg.QPS, cfg.Burst = 0, 0
 		var err error
 		cl, err = client.New(cfg, client.Options{Scheme: scheme})
 		if err != nil {
