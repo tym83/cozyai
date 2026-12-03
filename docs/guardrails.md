@@ -130,3 +130,7 @@ guardrails workflow. Python/ONNX and OpenBao integration tests run on CI, never
 download models on the Mac. [E3/E4](../tests/scenarios/e-guardrails.md),
 [S3](../tests/scenarios/s-guardrails.md) and K17 define numeric gates. The stand
 driver writes measured p95 evidence; CI unit tests are not a stand load result.
+CI additionally runs 200 HTTPS checks at concurrency 4 through the real worker,
+OpenBao and Postgres with encrypted-full logging, enforcing p95 <=1500 ms.
+Kubernetes policy reads use a fake client in that test; real API-server and
+gateway latency remain covered by the stand driver, not inferred from CI.

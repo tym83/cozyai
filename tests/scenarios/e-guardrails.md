@@ -19,6 +19,10 @@ cores each), p95 added latency <=1500 ms, 0 failed requests. Record the measured
 p95, concurrency, model revision and hardware with the release evidence. This
 threshold is a guardrail overhead budget, excluding model generation time.
 Re-run on bank hardware; a faster contract must be demonstrated, not assumed.
+CI `TestPostgresWorkerLoad` also runs 200 HTTPS service requests at concurrency
+4 with real CPU inference, transit and encrypted content persistence; p95 must
+be <=1500 ms and all 200 ciphertext records must exist. Kubernetes access uses
+a fake client in that integration test and is excluded from its latency claim.
 
 E4 content: unapproved, expired, wrong actor, wrong tenant, self-approved,
 same-person auditor/security, rejected, and service-account-approved requests

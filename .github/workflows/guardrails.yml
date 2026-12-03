@@ -8,6 +8,15 @@ jobs:
   cpu:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,6 +47,31 @@ jobs:
         with:
           name: guardrails-cpu-evidence
           path: guardrails-cpu-latency.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: End-to-end worker, encryption and journal load budget
+        env:
+          CLASSIFIER_DIR: /tmp/guardrails-model
+          COZYAI_TEST_GUARDRAILS_WORKER_URL: http://127.0.0.1:8091/inspect
+          COZYAI_TEST_OPENBAO_URL: http://localhost:8200
+          COZYAI_TEST_OPENBAO_TOKEN: guardrails-test-only
+          COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: |
+          docker run -d --name bao-load -p 8200:8200 -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 openbao/openbao:2.7.3 server -dev -dev-root-token-id=guardrails-test-only
+          for i in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
+          curl --fail -H 'X-Vault-Token: guardrails-test-only' -d '{"type":"transit"}' http://localhost:8200/v1/sys/mounts/transit
+          python -m uvicorn worker:app --app-dir images/guardrails --host 127.0.0.1 --port 8091 --no-access-log &
+          worker_pid=$!
+          trap 'kill "$worker_pid"' EXIT
+          for i in $(seq 1 60); do curl -fsS http://localhost:8091/readyz && break; sleep 1; done
+          set -o pipefail
+          go test -run TestPostgresWorkerLoad -v ./internal/guardrails | tee guardrails-service-load.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guardrails-service-load
+          path: guardrails-service-load.txt
   race:
     runs-on: ubuntu-latest
     steps:
