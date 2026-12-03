@@ -145,3 +145,10 @@ Evidence includes corpus SHA-256, supplied model revision and Wilson 95% interva
 never corpus text. Transport failures abort instead of counting as detected attacks.
 The bank must supply independently labeled data; generated smoke fixtures are not
 a substitute for held-out acceptance.
+
+The dedicated lifecycle CI job uses a real Kubernetes API and namespace
+controller with Postgres/OpenBao to verify content-key finalizers during transit
+outages, recovery, same-name recreation and tier namespace cascading deletion.
+The owning AISystem task's CRD is pinned for this isolated test; no shared workshop
+CRDs or applications are modified. It does not replace verification of AEP's
+organization-to-tier deletion trigger. See S3 for the opt-in standalone driver.

@@ -21,3 +21,15 @@ OpenBao key backups can resurrect deleted keys and is not crypto-shredding.
 
 Scope here is application content. Volume and bucket encryption are separate
 S3 checks owned by storage infrastructure and are not asserted by these tests.
+
+The `lifecycle` guardrails CI job runs `TestKubernetesContentLifecycle` against
+an isolated kind cluster, the pinned AISystem schema from its owning task,
+real Postgres and OpenBao. It verifies finalizer installation, an injected
+transit transport outage retaining deletion, a persisted fence rejecting writes,
+recovery within 60 seconds, same-name/new-UID isolation, and real namespace
+controller cascading deletion across prod/nonprod. All three copied ciphertexts
+must fail decryption; all destroyed UIDs must reject writes. This verifies the
+content-key side of tier deletion; AEP's organization-to-tier deletion trigger
+still requires its own deployed integration check. The opt-in test may also run
+on an explicitly disposable stand with the same environment variables; it
+creates only unique `guardrails-s3-*` namespaces.
