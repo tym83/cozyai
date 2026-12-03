@@ -190,6 +190,20 @@ func componentState(component string) string {
 		suite.components[component] = state
 		return state
 	}
+	// A previous scenario may deliberately restart a gateway Pod. Wait for
+	// recovery instead of skipping subsequent scenarios on a transient read.
+	deadline := time.Now().Add(3 * time.Minute)
+	for {
+		state := deploymentState(component)
+		if (state != "deployment not ready" && state != "Kubernetes read failed") || time.Now().After(deadline) {
+			suite.components[component] = state
+			return state
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func deploymentState(component string) string {
 	b, err := kube("cozy-ai", "get", "deployment", "cozyai-"+component, "--ignore-not-found", "-o", "json")
 	state := "deployment absent"
 	if err != nil {
@@ -220,7 +234,6 @@ func componentState(component string) string {
 			state = "deployment not ready"
 		}
 	}
-	suite.components[component] = state
 	return state
 }
 func kube(namespace string, args ...string) ([]byte, error) {
