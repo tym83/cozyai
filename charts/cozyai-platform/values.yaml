@@ -255,6 +255,8 @@ gpupod:
 # One provider gateway, shared across all tenant GPUPods.
 podAccess:
   enabled: false
+  tcp:
+    enabled: true
   replicas: 2
   host: ""
   sshHost: ""
@@ -268,6 +270,7 @@ podAccess:
   service:
     type: LoadBalancer
     sshPort: 2222
+    sshNodePort: 0
     tcpPort: 443
   ingress:
     className: ""
