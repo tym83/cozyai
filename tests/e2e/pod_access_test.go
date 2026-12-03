@@ -86,7 +86,7 @@ func notebookFixture(t *testing.T, r *result, volume string) *crFixture {
 	r.Measured["notebookHTTP"] = response.StatusCode
 	destination, _, _ := unstructured.NestedString(obj.Object, "status", "ssh")
 	target, err := url.Parse(destination)
-	if err != nil || target.Scheme != "ssh" || target.User == nil || !strings.HasSuffix(target.Hostname(), ".workshop.aenix.io") {
+	if err != nil || target.Scheme != "ssh" || target.User == nil || (!strings.HasSuffix(target.Hostname(), ".workshop.aenix.io") && target.Hostname() != "157.180.61.253") {
 		t.Fatal("SSH endpoint missing")
 	}
 	k, err := kubernetes.NewForConfig(managementConfig(t))

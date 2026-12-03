@@ -18,6 +18,7 @@ spec:
   interval: 1m
   timeout: 10m
   releaseName: cozyai
+  suspend: false
   chart:
     spec:
       chart: ./charts/cozyai-platform
@@ -41,6 +42,7 @@ spec:
       sandboxApi: {enabled: false}
       serverless: {enabled: true}
     images:
+      podAccess: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
       controller: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
       gateway: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
       serverless: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
@@ -56,7 +58,35 @@ spec:
       autoApproveModels: false
       runtimeImages:
         vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
+    bootstrap:
+      defaults:
+        charts:
+          meter-agent:
+            revision: "7a7a3d7f0f1c963b1cfedcc8ecc1b538ec21a637"
+            values:
+              image: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+          spegel:
+            values:
+              spegel:
+                containerdRegistryConfigPath: /etc/cri/conf.d/hosts
+      tenants:
+        tenant-aicust1:
+          budgets: [{class: h100-sim, nominal: 8, hard: 8}]
+        tenant-aicust2:
+          budgets: [{class: h100-sim, nominal: 8, hard: 8}]
+    podAccess:
+      enabled: true
+      tcp: {enabled: false}
+      host: pods.workshop.aenix.io
+      sshHost: "157.180.61.253"
+      sshHostKeySecret: cozyai-pod-access-ssh
+      service: {type: NodePort, sshPort: 2222, sshNodePort: 32402}
+      ingress:
+        className: tenant-root
+        clusterIssuer: letsencrypt-prod
+        tlsSecret: cozyai-pod-access-web-tls
     gpupod:
+      sshAddress: "157.180.61.253:32402"
       proxyDomain: workshop.aenix.io
       hostTemplate: "{{.Name}}.{{.Tenant}}.{{.Domain}}"
       ingressClass: nginx
