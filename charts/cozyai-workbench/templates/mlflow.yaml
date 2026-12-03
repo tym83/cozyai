@@ -28,21 +28,39 @@ spec:
           labelSelector:
             matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
       initContainers:
-        - name: validate-postgres
+        - name: migrate-postgres
           image: {{ $m.image | quote }}
           command: [python, -c]
           args:
             - |
-              import os, urllib.parse
+              import os, urllib.parse, subprocess, time
+              import sqlalchemy
               u = urllib.parse.urlsplit(os.environ["MLFLOW_BACKEND_STORE_URI"])
               q = urllib.parse.parse_qs(u.query)
               if u.scheme not in ("postgresql", "postgresql+psycopg2") or not u.hostname or q.get("sslmode") != ["verify-full"]:
                   raise SystemExit("Cozystack Postgres with sslmode=verify-full is required")
+              # Keep a dedicated session lock while the migration CLI uses its
+              # own connection. Concurrent replicas/rollouts serialize here.
+              engine = sqlalchemy.create_engine(os.environ["MLFLOW_BACKEND_STORE_URI"], connect_args={"connect_timeout": 10})
+              with engine.connect() as connection:
+                  deadline = time.monotonic() + 180
+                  while not connection.execute(sqlalchemy.text("SELECT pg_try_advisory_lock(721843091)")).scalar():
+                      if time.monotonic() >= deadline:
+                          raise SystemExit("MLflow migration lock deadline exceeded")
+                      time.sleep(2)
+                  subprocess.run(["mlflow", "db", "upgrade", os.environ["MLFLOW_BACKEND_STORE_URI"]], check=True, timeout=180)
+
           env:
             - name: MLFLOW_BACKEND_STORE_URI
               valueFrom: {secretKeyRef: {name: {{ $m.connectionSecret }}, key: backend-uri}}
+            - {name: PGSSLROOTCERT, value: /etc/workbench/ca.crt}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: MLFLOW_DISABLE_TELEMETRY, value: "true"}
+          volumeMounts:
+            - {name: ca, mountPath: /etc/workbench, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
-          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: 250m, memory: 128Mi}}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
       containers:
         - name: mlflow
           image: {{ $m.image | quote }}

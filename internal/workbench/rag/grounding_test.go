@@ -17,6 +17,7 @@ func TestGrounding(t *testing.T) {
 		{"invented source", `{"supported_percent":100,"citations":["other"]}`, false},
 		{"no evidence", `{"supported_percent":100,"citations":[]}`, false},
 		{"malformed", "I think so", false},
+		{"trailing object", `{"supported_percent":100,"citations":["c"]} {}`, false},
 		{"out of range", `{"supported_percent":101,"citations":["c"]}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

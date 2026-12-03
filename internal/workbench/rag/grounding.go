@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -53,6 +54,10 @@ func (g Gateway) Grounding(ctx context.Context, answer string, chunks []Chunk, t
 	d := json.NewDecoder(strings.NewReader(response.Choices[0].Message.Content))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&result); err != nil {
+		return ErrUngrounded
+	}
+	var trailing any
+	if err := d.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return ErrUngrounded
 	}
 	if result.SupportedPercent == nil || *result.SupportedPercent < threshold || *result.SupportedPercent > 100 || len(result.Citations) == 0 {

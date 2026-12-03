@@ -37,6 +37,9 @@ func TestNotebookReconcile(t *testing.T) {
 			resolver := workload.NewFake()
 			resolver.Add(n.Namespace, kind, remote)
 			r := NotebookReconciler{Client: management, Resolver: resolver, Apply: func(ctx context.Context, c client.Client, o client.Object) error {
+				if _, ok := o.(*corev1.Namespace); ok {
+					return c.Create(ctx, o)
+				}
 				applied++
 				u := o.(*unstructured.Unstructured)
 				u.SetGeneration(1)
@@ -99,5 +102,52 @@ func TestReadinessMustAcknowledgeGeneration(t *testing.T) {
 	u.SetGeneration(2)
 	if releaseReady(u) {
 		t.Fatal("stale Ready accepted")
+	}
+}
+
+func TestNotebookDoesNotAdoptForeignRelease(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = api.AddToScheme(scheme)
+	n := notebook()
+	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(n).WithStatusSubresource(n).Build()
+	release := &unstructured.Unstructured{}
+	release.SetGroupVersionKind(releaseGVK)
+	release.SetName("notebooks-" + n.Name)
+	release.SetNamespace(n.Namespace)
+	release.SetAnnotations(map[string]string{finalizer: "another-uid"})
+	remote := fake.NewClientBuilder().WithScheme(scheme).WithObjects(release).Build()
+	resolver := workload.NewFake()
+	resolver.Add(n.Namespace, workload.KindAppCluster, remote)
+	r := NotebookReconciler{Client: management, Resolver: resolver, Apply: func(context.Context, client.Client, client.Object) error {
+		t.Fatal("foreign resource modified")
+		return nil
+	}}
+	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(n)}
+	if _, err := r.Reconcile(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if err := management.Get(t.Context(), req.NamespacedName, n); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Status.Conditions) != 1 || n.Status.Conditions[0].Reason != "OwnershipConflict" {
+		t.Fatal(n.Status)
+	}
+}
+
+func TestNotebookMissingClusterFailsClosed(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = api.AddToScheme(scheme)
+	n := notebook()
+	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(n).WithStatusSubresource(n).Build()
+	r := NotebookReconciler{Client: management, Resolver: workload.NewFake(), Apply: func(context.Context, client.Client, client.Object) error { t.Fatal("management fallback"); return nil }}
+	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(n)}
+	if _, err := r.Reconcile(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if err := management.Get(t.Context(), req.NamespacedName, n); err != nil {
+		t.Fatal(err)
+	}
+	if n.Status.Conditions[0].Reason != "NoAppCluster" {
+		t.Fatal(n.Status)
 	}
 }

@@ -126,6 +126,8 @@ jobs:
           version: v3.17.3
       - name: Fetch pinned upstream JupyterHub chart (no workloads or models)
         run: helm pull jupyterhub --repo https://hub.jupyter.org/helm-chart/ --version 4.3.1 --destination /tmp
+      - name: Live-driver failure semantics
+        run: python3 -m unittest discover -s tests/e2e -v
       - name: Workbench races and real upstream chart rendering
         env:
           COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz

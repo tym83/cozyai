@@ -37,7 +37,11 @@ func (c JSONClient) call(ctx context.Context, method, path string, body, out any
 	}
 	ctx, cancel := context.WithTimeout(ctx, MaxRequestDuration)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, bytes.NewReader(b))
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, reader)
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,8 @@ import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/workload"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -109,6 +111,10 @@ func (r *NotebookReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			"image": string(p.Image), "extra_resource_limits": map[string]any{string(compute.ResourceName): int64(compute.GPUCount)},
 			"extra_resource_guarantees": map[string]any{string(compute.ResourceName): int64(compute.GPUCount)}, "tolerations": tolerations,
 		}})
+	}
+	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: n.Namespace, Labels: map[string]string{api.LabelManaged: "true", api.LabelTenant: n.Namespace, "pod-security.kubernetes.io/enforce": "baseline"}}}
+	if err := r.Apply(ctx, cl.Client, namespace); err != nil {
+		return ctrl.Result{}, err
 	}
 	values := notebookValues(&n, profiles)
 	release.SetAnnotations(map[string]string{finalizer: string(n.UID)})

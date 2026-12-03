@@ -3,6 +3,7 @@ package rag
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -93,8 +94,10 @@ func chunkID(a ACL, offset int, body string) string {
 	// repeated text from overwriting another organization's point.
 	h := sha256.New()
 	for _, s := range []string{a.Tenant, a.KnowledgeBase, a.Document, body} {
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], uint64(len(s)))
+		h.Write(size[:])
 		h.Write([]byte(s))
-		h.Write([]byte{0})
 	}
 	// Include position even for identical repeated blocks.
 	for n := offset; n > 0; n >>= 8 {

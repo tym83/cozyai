@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -39,6 +40,9 @@ func run() error {
 	config := flag.String("config", "/etc/workbench/knowledge.json", "Projected knowledge configuration")
 	cert := flag.String("tls-cert", "/etc/workbench/tls/tls.crt", "Serving certificate")
 	key := flag.String("tls-key", "/etc/workbench/tls/tls.key", "Serving key")
+	clientCert := flag.String("client-cert", "/etc/workbench/mtls/tls.crt", "Workload mTLS client certificate for gateway and Qdrant")
+	clientKey := flag.String("client-key", "/etc/workbench/mtls/tls.key", "Workload mTLS client key")
+	clientCA := flag.String("client-ca", "/etc/workbench/mtls/ca.crt", "CA authenticating incoming ingress/service certificates")
 	flag.Parse()
 	if *tenant == "" || *group == "" || *audience == "" || *collection == "" {
 		return errors.New("tenant, group, audience and collection are required")
@@ -50,8 +54,23 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	discovery, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
+	certificate, err := tls.LoadX509KeyPair(*clientCert, *clientKey)
+	if err != nil {
+		return errors.New("workload mTLS credentials unavailable")
+	}
+	ca, err := os.ReadFile(*clientCA)
+	if err != nil {
+		return errors.New("incoming mTLS CA unavailable")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) {
+		return errors.New("incoming mTLS CA is invalid")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
+	// JWKS refresh outlives initial discovery; timeout individual HTTP calls,
+	// not the persistent RemoteKeySet context.
+	discovery := oidc.ClientContext(ctx, &http.Client{Transport: transport, Timeout: 15 * time.Second})
 	provider, err := oidc.NewProvider(discovery, *issuer)
 	if err != nil {
 		return fmt.Errorf("OIDC discovery: %w", err)
@@ -61,7 +80,7 @@ func run() error {
 		return errors.New("QDRANT_API_KEY is required")
 	}
 	s := &service.Server{Tenant: *tenant, Auth: service.OIDC{Verifier: provider.Verifier(&oidc.Config{ClientID: *audience}), Tenant: *tenant, RequiredGroup: *group},
-		Gateway: rag.JSONClient{BaseURL: *gateway}, Index: rag.Qdrant{Client: rag.JSONClient{BaseURL: *qdrant, APIKey: secret}, Collection: *collection}, Logger: slog.Default(),
+		Gateway: rag.JSONClient{BaseURL: *gateway, Transport: transport}, Index: rag.Qdrant{Client: rag.JSONClient{BaseURL: *qdrant, APIKey: secret, Transport: transport}, Collection: *collection}, Logger: slog.Default(),
 		Knowledge: func() (service.Knowledge, error) {
 			var k service.Knowledge
 			b, err := os.ReadFile(*config)
@@ -75,7 +94,7 @@ func run() error {
 			return k, err
 		},
 	}
-	server := &http.Server{Addr: ":8443", Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	server := &http.Server{Addr: ":8443", Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServeTLS(*cert, *key) }()
 	select {

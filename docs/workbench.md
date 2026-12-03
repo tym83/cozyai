@@ -63,8 +63,10 @@ through the AEP bridge into the app cluster. `connectionSecret` contains
 `AWS_SECRET_ACCESS_KEY`. `caSecret` contains `ca.crt`. `artifactRoot` must be
 `s3://<organization-bucket>/mlflow` and the S3 endpoint must use HTTPS. No SQLite,
 local artifact fallback, MinIO deployment or inline password is supplied.
-Database migration sequencing/rollback and backup restore still need integration
-validation before production installation.
+Database migrations run in init containers under a Postgres advisory session
+lock, with a 180-second lock deadline and migration timeout. Concurrent replicas
+serialize upgrades. Live migration/rollback and backup restore still need
+integration validation before production installation.
 
 Export reviewed weights from an MLflow run to an immutable OCI artifact, set
 version tags `cozyai.oci=registry/repo@sha256:...` and
@@ -94,7 +96,9 @@ handler is an external integration, not shipped by this branch.
 Use `-h` for flags. It requires tenant, organization group, HTTPS OIDC issuer and
 audience, HTTPS gateway `/v1`, organization Qdrant HTTPS endpoint/collection,
 `QDRANT_API_KEY`, and serving TLS files. Corporate roots use the standard Go trust
-configuration. Client mTLS certificate wiring remains unfinished.
+configuration. Incoming connections require a certificate from `--client-ca`; the ingress must
+use mTLS to this backend. `--client-cert`/`--client-key` authenticate outbound
+gateway and Qdrant calls. OIDC remains mandatory independently of mTLS.
 
 Project a `knowledge.json` file from the desired Kubernetes configuration:
 
