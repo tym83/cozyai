@@ -71,6 +71,7 @@ func run() error {
 	flag.StringVar(&opts.Images.BackendProxy, "backend-proxy-image", "", "Controller image used for authenticated backend proxy")
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
+	flag.UintVar(&opts.VLLMCPUKVCacheGiB, "vllm-cpu-kv-cache-gib", 0, "Explicit CPU vLLM KV cache size in GiB (0 keeps runtime automatic sizing)")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
 	flag.StringVar(&opts.Images.RedTeam, "redteam-image", "", "Digest-pinned red-team runner image")
 	flag.StringVar(&opts.Images.Triton, "triton-image", "", "Digest-pinned Triton image")

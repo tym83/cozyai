@@ -148,3 +148,43 @@ func TestCPUThreadsRespectContainerQuota(t *testing.T) {
 		})
 	}
 }
+
+func TestCPUKVCacheOverride(t *testing.T) {
+	pin := "image@sha256:" + strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name    string
+		size    uint
+		gpu     bool
+		backend api.InferenceBackend
+		want    string
+	}{
+		{"automatic", 0, false, api.BackendVLLM, ""},
+		{"explicit", 1, false, api.BackendVLLM, "1"},
+		{"gpu", 1, true, api.BackendVLLM, ""},
+		{"triton", 1, false, api.BackendTriton, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{UID: "cache"}, Spec: api.InferenceEndpointSpec{Backend: tc.backend}}
+			if tc.gpu {
+				e.Spec.GPU = &api.GPURequest{Class: "gpu", Count: 1}
+			}
+			format := api.ModelFormat("safetensors")
+			if tc.backend == api.BackendTriton {
+				format = "onnx"
+			}
+			d, _, err := RenderRevision(e, "base", "tenant-a", Artifact{Digest: "sha256:" + strings.Repeat("b", 64), Format: format}, nil, core.Compute{}, 1, core.Options{VLLMCPUKVCacheGiB: tc.size, Images: core.Images{Downloader: pin, VLLMCPU: pin, VLLMGPU: pin, Triton: pin}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			for _, env := range d.Spec.Template.Spec.Containers[0].Env {
+				if env.Name == "VLLM_CPU_KVCACHE_SPACE" {
+					got = env.Value
+				}
+			}
+			if got != tc.want {
+				t.Fatalf("KV cache override %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

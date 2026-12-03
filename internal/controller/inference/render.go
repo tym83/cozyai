@@ -154,6 +154,9 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	if e.Spec.GPU == nil && e.Spec.Backend != api.BackendTriton {
 		// The CPU runtime's auto affinity sees host cores, not the cgroup CPU
 		// quota. Honor the container budget instead of spawning host-sized pools.
+		if opts.VLLMCPUKVCacheGiB > 0 {
+			engine.Env = append(engine.Env, corev1.EnvVar{Name: "VLLM_CPU_KVCACHE_SPACE", Value: strconv.FormatUint(uint64(opts.VLLMCPUKVCacheGiB), 10)})
+		}
 		threads := max(int64(1), compute.Resources.Limits.Cpu().MilliValue()/1000)
 		engine.Env = append(engine.Env,
 			corev1.EnvVar{Name: "VLLM_CPU_OMP_THREADS_BIND", Value: "nobind"},

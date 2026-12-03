@@ -58,6 +58,7 @@ spec:
       autoApproveModels: false
       hfEndpoint: https://huggingface.co
       extraArgs:
+        - --vllm-cpu-kv-cache-gib=1
         - --sandbox-dns-image=registry.k8s.io/coredns/coredns:v1.12.4@sha256:986f04c2e15e147d00bdd51e8c51bcef3644b13ff806be7d2ff1b261d6dfbae1
       runtimeImages:
         downloader: ghcr.io/tym83/cozyai-downloader@sha256:4ccc25e44188db12513c471e989b5610f73ae25c8393948e51a418ee35c33bf1

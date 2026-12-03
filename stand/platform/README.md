@@ -90,3 +90,8 @@ stand; it requires separately provisioned TCP-domain TLS and is not claimed test
 setting (12Gi per worker). The original 6Gi workers cannot schedule a 4Gi GPUPod
 alongside their system services. CPU, disk, replicas and roles remain with the
 existing stand configuration. Applying this setting may roll the worker VMs.
+
+The CPU fixture runtime uses `--vllm-cpu-kv-cache-gib=1`. Automatic cache sizing
+in the pinned vLLM image overestimated remaining cgroup memory after compiler and
+API-server allocation (4.75Gi requested with only 3.25Gi available in an 8Gi Pod).
+The controller's zero default retains automatic sizing for other installations.
