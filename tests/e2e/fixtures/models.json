@@ -44,7 +44,7 @@
         "backend": "vllm",
         "cpu": {
           "cpu": "1",
-          "memory": "4Gi"
+          "memory": "8Gi"
         },
         "engine": {
           "maxModelLen": 512

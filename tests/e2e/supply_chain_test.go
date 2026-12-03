@@ -59,7 +59,7 @@ func clonedModel(t *testing.T, r *result, tenant string, pickle bool, remoteCode
 	return model, cfg
 }
 func modelEndpoint(t *testing.T, model *crFixture) *crFixture {
-	return createCR(t, model.tenant, "inferenceendpoints", "InferenceEndpoint", map[string]any{"backend": "vllm", "cpu": map[string]any{"cpu": "1", "memory": "4Gi"}, "engine": map[string]any{"maxModelLen": int64(512)}, "revisions": []any{map[string]any{"name": "base", "model": map[string]any{"kind": "Model", "name": model.name}, "weight": int64(100)}}, "scaling": map[string]any{"minReplicas": int64(1), "maxReplicas": int64(1), "idleTimeout": "30s"}, "publish": map[string]any{"name": model.name, "visibility": "tenant"}})
+	return createCR(t, model.tenant, "inferenceendpoints", "InferenceEndpoint", map[string]any{"backend": "vllm", "cpu": map[string]any{"cpu": "1", "memory": "8Gi"}, "engine": map[string]any{"maxModelLen": int64(512)}, "revisions": []any{map[string]any{"name": "base", "model": map[string]any{"kind": "Model", "name": model.name}, "weight": int64(100)}}, "scaling": map[string]any{"minReplicas": int64(1), "maxReplicas": int64(1), "idleTimeout": "30s"}, "publish": map[string]any{"name": model.name, "visibility": "tenant"}})
 }
 func unapprovedEndpoint(t *testing.T, model *crFixture) *crFixture {
 	f := modelEndpoint(t, model)
