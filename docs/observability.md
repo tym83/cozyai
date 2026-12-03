@@ -9,8 +9,8 @@ Go services emit runtime heap/goroutine gauges every 15 seconds and startup span
 and logs. Gateway, serverless and meter HTTP handlers emit latency histograms and
 request spans, preserving streaming interfaces and W3C trace context. APIKey,
 AISystem/evaluation reconcilers and meter-agent deliveries emit operation spans.
-The sandbox placeholder is instrumented through the shared stub; its replacement
-must retain initialization and wrap its request handler with `telemetry.HTTP`.
+The sandbox API uses the same SDK and HTTP wrapper, retaining streaming exec
+without exporting commands, file contents or sandbox tokens.
 Evaluation emits duration, lifecycle log records and a run span without recording
 exceptions that might contain evaluated text. Business Prometheus metrics remain
 available; the optional Prometheus receiver forwards them through OTLP.

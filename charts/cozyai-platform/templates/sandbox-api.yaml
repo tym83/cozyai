@@ -13,6 +13,9 @@ spec:
       app.kubernetes.io/name: cozyai-sandbox-api
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
       labels:
         app.kubernetes.io/name: cozyai-sandbox-api
         app.kubernetes.io/component: sandbox-api
@@ -29,6 +32,10 @@ spec:
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.sandboxApi) | quote }}
           args:
             - {{ printf "--meter-url=%s" .Values.sandboxApi.meterURL | quote }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           env:
             - name: DATABASE_URL
               valueFrom:
