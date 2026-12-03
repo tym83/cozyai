@@ -126,7 +126,8 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k store.APIKey) 
 	e.Outcome = "allowed"
 	if err != nil {
 		e.Outcome = "denied"
-		if errors.Is(err, ErrUnavailable) {
+		var clientErr *apierr.Error
+		if errors.Is(err, ErrUnavailable) || (errors.As(err, &clientErr) && clientErr.Status >= 500) {
 			e.Outcome = "unavailable"
 		}
 	}

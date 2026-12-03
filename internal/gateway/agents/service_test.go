@@ -476,3 +476,36 @@ func (accountingFake) Reserve(context.Context, store.APIKey, ai.AgentModelRoute,
 type reservationFake struct{}
 
 func (reservationFake) Complete(context.Context, json.RawMessage, error) error { return nil }
+
+type revokeAccounting struct {
+	revoke    func()
+	cancelled bool
+}
+
+func (a *revokeAccounting) Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message, string) (Reservation, error) {
+	a.revoke()
+	return a, nil
+}
+func (a *revokeAccounting) Complete(_ context.Context, _ json.RawMessage, err error) error {
+	var call *CallError
+	a.cancelled = errors.As(err, &call) && !call.Dispatched
+	return nil
+}
+func TestPolicyRevokedDuringBilling(t *testing.T) {
+	s, k, p, _ := fixture(t)
+	p.Spec.Routes = p.Spec.Routes[1:]
+	if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	account := &revokeAccounting{revoke: func() {
+		p.Spec.Suspended = true
+		if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	s.Accounting = account
+	w := request(s, k, `{"input":"hello","classification":"internal"}`, "chat/completions")
+	if w.Code != 403 || !account.cancelled || len(s.Models.(*modelFake).routes) != 0 {
+		t.Fatalf("status %d cancelled %v", w.Code, account.cancelled)
+	}
+}

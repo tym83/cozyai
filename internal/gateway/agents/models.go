@@ -152,6 +152,17 @@ func (s *Service) Chat(ctx context.Context, k store.APIKey, agent string, r Chat
 				return nil, err
 			}
 		}
+		// Budget/price reads may take time: fence policy revocation again immediately
+		// before dispatch, and release the reservation if authorization changed.
+		fresh, _, policyErr = s.policy(ctx, k, agent)
+		if policyErr != nil || fresh.ResourceVersion != p.ResourceVersion {
+			if reservation != nil {
+				if err = reservation.Complete(ctx, nil, &CallError{Cause: ErrDenied}); err != nil {
+					return nil, err
+				}
+			}
+			return nil, ErrDenied
+		}
 		result, retry, callErr := s.Models.Call(ctx, k.Tenant, route, safe)
 		if reservation != nil {
 			if err = reservation.Complete(ctx, result, callErr); err != nil {
