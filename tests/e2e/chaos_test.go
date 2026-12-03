@@ -130,14 +130,43 @@ func encodedCA(t *testing.T, cfg *rest.Config) string {
 }
 
 func meterChaos(t *testing.T, r *result) {
-	// Fail before disruption if the independent required source is not deployed.
-	evidence := independentLifetimes(t, "tenant-aicust1", time.Now().Add(-2*time.Minute), time.Now())
+	// Create a fresh, unschedulable probe so a quiet cluster does not look like
+	// disabled audit capture. Require its exact UID in the API-server stream.
+	cfg := execTarget(t, "tenant-aicust1")
+	probeClient, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeNS := fmt.Sprintf("cozyai-e2e-audit-%d", time.Now().UnixNano())
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), time.Minute)
+	defer cancelProbe()
+	if _, err := probeClient.CoreV1().Namespaces().Create(probeCtx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: probeNS}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := probeClient.CoreV1().Namespaces().Delete(ctx, probeNS, metav1.DeleteOptions{}); err != nil {
+			t.Error("audit probe cleanup:", err)
+		}
+	})
+	from := time.Now()
+	automount := false
+	probe, err := probeClient.CoreV1().Pods(probeNS).Create(probeCtx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "audit-probe"},
+		Spec: corev1.PodSpec{NodeName: "cozyai-e2e-nonexistent-audit-node", AutomountServiceAccountToken: &automount,
+			Containers: []corev1.Container{{Name: "probe", Image: "registry.k8s.io/pause:3.10"}}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := independentLifetimes(t, "tenant-aicust1", from, time.Now())
 	r.Measured["preflightAuditObjects"] = len(evidence)
-	if len(evidence) == 0 {
-		t.Fatal("API-server audit capture must be enabled before meter chaos")
+	r.Measured["preflightAuditProbeUID"] = string(probe.UID)
+	if observed := evidence[string(probe.UID)]; observed == nil || len(observed.AuditIDs) == 0 {
+		t.Fatal("fresh probe UID absent from independent API-server audit capture")
 	}
 	pool, node := disposableNode(t)
-	cfg := execTarget(t, "tenant-aicust1")
 	workload, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		t.Fatal(err)

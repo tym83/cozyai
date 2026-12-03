@@ -16,7 +16,7 @@ The stand runs on the shared workshop cluster (`admin@workshop`, Cozystack 1.7.1
 
 Quotas are caps that keep the stand from crowding out other workshop tenants: `aiprov` 32 CPU / 48Gi / 200Gi, customers 48 CPU / 40Gi / 200Gi each. Cozystack turns the `cpu` quota into `requests.cpu = cpu / 10` (the KubeVirt CPU allocation ratio), so a customer needs 48 to fit the control plane pods and two 8-vCPU workers. Storage counts the temporary import scratch volumes that appear while a worker disk is created, which roughly doubles the disk footprint during a rollout.
 
-Worker memory is 6Gi because the workshop cluster is almost fully booked by memory requests (91–98 % on ws1–ws4). With 12Gi the second worker of each ComputePlane stayed unschedulable.
+The base bootstrap manifest uses 6Gi workers. Platform acceptance applies `stand/platform/workload-capacity.yaml` to raise them to 12Gi: a 4Gi GPUPod does not fit alongside the runtime controllers on the original workers. This rolls the worker VMs; all four replacement workers were verified Ready. The 30Gi disks remain unchanged and cannot unpack the stock RunPod CUDA notebook image. See `platform/README.md` for the deployment overlay.
 
 ## Bringing the stand up
 
