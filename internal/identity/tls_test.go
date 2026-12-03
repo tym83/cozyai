@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"github.com/tym83/cozyai/internal/telemetry"
 	"math/big"
 	"net"
 	"net/http"
@@ -73,13 +74,13 @@ func TestTLSHandshake(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(telemetry.HTTP("identity.handshake", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, e := auth.Authenticate(r); e != nil {
 			w.WriteHeader(401)
 			return
 		}
 		w.WriteHeader(204)
-	}))
+	})))
 	server.TLS = tc
 	server.StartTLS()
 	defer server.Close()
