@@ -133,8 +133,10 @@ download models on the Mac. [E3/E4](../tests/scenarios/e-guardrails.md),
 driver writes measured p95 evidence; CI unit tests are not a stand load result.
 CI additionally runs 200 HTTPS checks at concurrency 4 through the real worker,
 OpenBao and Postgres with encrypted-full logging, enforcing p95 <=1500 ms.
-Kubernetes policy reads use a fake client in that test; real API-server and
-gateway latency remain covered by the stand driver, not inferred from CI.
+CI enables the real Kubernetes mode: policy/system reads and TokenReview use
+an isolated API server. The standalone test defaults to a fake client unless
+COZYAI_TEST_GUARDRAILS_KUBERNETES=1 is set. Gateway routing/provider generation
+and production networking remain outside this service latency measurement.
 
 Run `python3 tests/e2e/guardrails-corpus.py --help` for K17 held-out corpus
 acceptance. Supply JSONL rows with unique id/text, language en/ru/kk and a boolean

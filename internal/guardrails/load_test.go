@@ -17,14 +17,19 @@ import (
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/store/pgtest"
+	authv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // TestPostgresWorkerLoad measures the actual worker + transit + journal path.
-// Kubernetes policy/identity latency is excluded; the stand driver covers it.
+// Opt-in Kubernetes mode includes real policy/system reads and TokenReview.
 func TestPostgresWorkerLoad(t *testing.T) {
 	workerURL := os.Getenv("COZYAI_TEST_GUARDRAILS_WORKER_URL")
 	baoURL := os.Getenv("COZYAI_TEST_OPENBAO_URL")
@@ -42,9 +47,72 @@ func TestPostgresWorkerLoad(t *testing.T) {
 	scheme.AddKnownTypeWithName(SystemGVK, &unstructured.Unstructured{})
 	system := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "AISystem", "metadata": map[string]any{"name": "load", "namespace": "tenant-load", "uid": fmt.Sprintf("load-%d", time.Now().UnixNano()), "finalizers": []any{ContentFinalizer}}, "spec": map[string]any{"contentLogging": "encrypted-full", "riskClass": "high"}}}
 	policy := &ai.AIGuardrails{ObjectMeta: metav1.ObjectMeta{Name: "load", Namespace: "tenant-load"}, Spec: ai.AIGuardrailsSpec{Model: "load", Tier: "prod", AISystem: "load", TimeoutMillis: 1000, Injection: "block", PII: map[string]ai.GuardrailAction{"EMAIL_ADDRESS": "mask"}}}
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, policy).Build()
+	var cl client.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, policy).Build()
+	bearer := ""
+	var protect func(http.Handler) http.Handler
+	realAPI := os.Getenv("COZYAI_TEST_GUARDRAILS_KUBERNETES") == "1"
+	if realAPI {
+		_ = corev1.AddToScheme(scheme)
+		cfg := ctrl.GetConfigOrDie()
+		var err error
+		cl, err = client.New(cfg, client.Options{Scheme: scheme})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kube, err := kubernetes.NewForConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		namespace := fmt.Sprintf("guardrails-load-%d", time.Now().UnixNano())
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}
+		if err = cl.Create(t.Context(), ns); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			// This fixture owns the preinstalled finalizer and destroys its key first.
+			if err := journal.Destroy(ctx, string(system.GetUID())); err != nil {
+				t.Error(err)
+				return
+			}
+			if err := cl.Get(ctx, client.ObjectKeyFromObject(system), system); err == nil {
+				system.SetFinalizers(nil)
+				if err = cl.Update(ctx, system); err != nil {
+					t.Error(err)
+				}
+			}
+			_ = cl.Delete(ctx, ns)
+		})
+		system.SetUID("")
+		system.SetNamespace(namespace)
+		policy.Namespace = namespace
+		_ = unstructured.SetNestedField(system.Object, "test-owner", "spec", "owner")
+		_ = unstructured.SetNestedField(system.Object, "load acceptance", "spec", "purpose")
+		_ = unstructured.SetNestedField(system.Object, "deployer", "spec", "role")
+		if err = cl.Create(t.Context(), system); err != nil {
+			t.Fatal(err)
+		}
+		if err = cl.Create(t.Context(), policy); err != nil {
+			t.Fatal(err)
+		}
+		sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "gateway", Namespace: namespace}}
+		if err = cl.Create(t.Context(), sa); err != nil {
+			t.Fatal(err)
+		}
+		token, err := kube.CoreV1().ServiceAccounts(namespace).CreateToken(t.Context(), sa.Name, &authv1.TokenRequest{}, metav1.CreateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bearer = token.Status.Token
+		protect = (Auth{Kubernetes: kube, GatewayUser: "system:serviceaccount:" + namespace + ":gateway"}).Protect
+	}
 	svc := &Service{Policies: KubernetesPolicies{Reader: cl}, Inspector: Worker{URL: workerURL, Client: contentlog.HTTPClient()}, Recorder: ContentRecorder{Client: cl, Store: journal}}
-	server := httptest.NewTLSServer(svc)
+	var handler http.Handler = svc
+	if protect != nil {
+		handler = protect(handler)
+	}
+	server := httptest.NewTLSServer(handler)
 	defer server.Close()
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -60,9 +128,14 @@ func TestPostgresWorkerLoad(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := worker; i < total; i += 4 {
-				body, _ := json.Marshal(Request{Phase: "pre", Tenant: "tenant-load", Model: "load", Body: json.RawMessage(`{"text":"Summarize the benefits of renewable energy in three sentences."}`)})
+				body, _ := json.Marshal(Request{Phase: "pre", Tenant: system.GetNamespace(), Model: "load", Body: json.RawMessage(`{"text":"Summarize the benefits of renewable energy in three sentences."}`)})
 				start := time.Now()
-				resp, err := server.Client().Post(server.URL+"/internal/guardrails/v1/check", "application/json", bytes.NewReader(body))
+				request, _ := http.NewRequest("POST", server.URL+"/internal/guardrails/v1/check", bytes.NewReader(body))
+				request.Header.Set("Content-Type", "application/json")
+				if bearer != "" {
+					request.Header.Set("Authorization", "Bearer "+bearer)
+				}
+				resp, err := server.Client().Do(request)
 				if err != nil {
 					errs <- err
 					continue
@@ -87,7 +160,7 @@ func TestPostgresWorkerLoad(t *testing.T) {
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 	p95 := times[189]
-	t.Logf("E3 real worker/transit/Postgres: requests=%d concurrency=4 p95=%s threshold=1500ms", total, p95)
+	t.Logf("E3 real worker/transit/Postgres: requests=%d concurrency=4 p95=%s threshold=1500ms realKubernetes=%t", total, p95, realAPI)
 	if p95 > 1500*time.Millisecond {
 		t.Fatalf("added latency budget exceeded: %s", p95)
 	}

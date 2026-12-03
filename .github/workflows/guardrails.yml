@@ -51,9 +51,19 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: guardrails-load
+      - name: Install load-test policy and AISystem schemas
+        run: |
+          kubectl apply -f config/crd/ai.aenix.io_aiguardrails.yaml
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/tym83/cozyai/d93159153ee8c34dc6f064ae5c5c2870637bc2b7/config/crd/ai.aenix.io_aisystems.yaml -o /tmp/aisystems.yaml
+          kubectl apply -f /tmp/aisystems.yaml
+          kubectl wait --for=condition=Established crd/aisystems.ai.aenix.io crd/aiguardrails.ai.aenix.io --timeout=60s
       - name: End-to-end worker, encryption and journal load budget
         env:
           CLASSIFIER_DIR: /tmp/guardrails-model
+          COZYAI_TEST_GUARDRAILS_KUBERNETES: '1'
           COZYAI_TEST_GUARDRAILS_WORKER_URL: http://127.0.0.1:8091/inspect
           COZYAI_TEST_OPENBAO_URL: http://localhost:8200
           COZYAI_TEST_OPENBAO_TOKEN: guardrails-test-only
@@ -63,6 +73,7 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
           curl --fail -H 'X-Vault-Token: guardrails-test-only' -d '{"type":"transit"}' http://localhost:8200/v1/sys/mounts/transit
           python -m uvicorn worker:app --app-dir images/guardrails --host 127.0.0.1 --port 8091 --no-access-log &
+          export KUBECONFIG="$HOME/.kube/config"
           worker_pid=$!
           trap 'kill "$worker_pid"' EXIT
           for i in $(seq 1 60); do curl -fsS http://localhost:8091/readyz && break; sleep 1; done
