@@ -138,3 +138,22 @@ namespaces, hostPath, capability grants, seccomp and rootfs. It fails on zero
 Pod coverage. It is deliberately a namespace-object assessment, not kube-bench
 node/control-plane certification. Use the bank's kube-bench distribution for
 node, kubelet, etcd and API-server controls.
+
+## Identity components
+
+The [Keycloak config CLI](https://github.com/adorsys/keycloak-config-cli) CronJob is non-root with read-only rootfs and a bounded
+`/tmp`. Its Temurin entrypoint imports every PEM certificate from the corporate
+bundle into a temporary JVM truststore (`USE_SYSTEM_CA_CERTS`); it also receives
+`KEYCLOAK_HTTPPROXY`. Generic workload JVMs still need their own adapter.
+Identity mTLS listeners use the common TLS policy, with separate client CA roots.
+
+OpenBao HelmRelease values set explicit pod/container security contexts, a writable
+bounded `/tmp`, corporate roots/proxies and approved TLS 1.2 suites. Its image is
+third-party, outside the Go FIPS build boundary. `openbao.imageRepository` and
+`global.imageRegistry` select a bank-approved mirror/build. In private-only mode,
+set `openbao.chartRepositoryURL` to the bank's chart mirror; the public default
+is rejected. The K9 driver renders the nested OpenBao chart and audits its actual
+Pod templates. For disconnected testing set `OPENBAO_CHART` to a local 0.30.8 chart
+or `OPENBAO_CHART_REPOSITORY` to the approved mirror.
+
+The application TLS policy also rejects negotiated non-AES-GCM TLS 1.3 suites in standard builds, before application data (including resumed sessions). Existing identity verification callbacks are preserved. FIPS builds additionally constrain algorithm execution inside the validated Go module.

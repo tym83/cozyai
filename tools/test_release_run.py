@@ -49,10 +49,10 @@ class CompleteRunTests(unittest.TestCase):
                 self.write(folder + "attestations.jsonl", {})
                 self.write(folder + "provenance-verification.json", {"predicate": {"invocation": {"configSource": {"digest": {"sha1": self.commit}, "entryPoint": ".github/workflows/images.yml"}}}})
         self.write("e2e/network-probe.json", {"status": "passed", "directPublicBlocked": 3, "proxyHTTPS": 1, "directTargetBlocked": True, "elapsedSeconds": 12})
-        for name in ("probe-cis.json", "cozyai-platform-audit.json", "cozyai-meter-agent-audit.json"):
+        for name in ("probe-cis.json", "cozyai-platform-audit.json", "cozyai-meter-agent-audit.json", "openbao-audit.json"):
             self.write("e2e/" + name, {"findings": [], "podTemplates": 3})
         events = [{"Action": "pass", "Package": "github.com/tym83/cozyai/internal/" + name} for name in
-                  ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact", "podaccess", "sandboxapi")]
+                  ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact", "podaccess", "sandboxapi", "identity", "pam")]
         events += [{"Action": "pass", "Test": name} for name in ("TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation")]
         self.write("fips/fips-tests.jsonl", "\n".join(json.dumps(e) for e in events))
         self.write("fips/startup-checks.log", "\n".join("bin/" + name + ": downgrade refused" for name in

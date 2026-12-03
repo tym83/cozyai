@@ -137,7 +137,7 @@ jobs:
           GOFIPS140: v1.0.0
           GODEBUG: fips140=only
           COZYAI_TEST_VALKEY_ADDR: localhost:6379
-        run: go test -count=1 ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi
+        run: go test -count=1 ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam
       - run: make hardening-test
       - name: CIS profile for every chart
         run: |

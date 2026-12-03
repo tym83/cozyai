@@ -91,12 +91,7 @@ func run() error {
 	}
 	options := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: *probe, Metrics: metrics.Options{BindAddress: *metricsAddr}}
 	if *webhookCert != "" {
-		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert, TLSOpts: []func(*tls.Config){func(c *tls.Config) {
-			policy := security.TLSConfig()
-			c.MinVersion = policy.MinVersion
-			c.CipherSuites = policy.CipherSuites
-			c.CurvePreferences = policy.CurvePreferences
-		}}})
+		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert, TLSOpts: []func(*tls.Config){security.ApplyTLSConfig}})
 	}
 	mgr, err := ctrl.NewManager(cfg, options)
 	if err != nil {

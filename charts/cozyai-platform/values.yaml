@@ -201,6 +201,8 @@ identity:
 openbao:
   enabled: false
   chartVersion: 0.30.8
+  chartRepositoryURL: https://openbao.github.io/openbao-helm
+  imageRepository: openbao/openbao
   imageTag: 2.6.6
   seal: kmip
   sealKeyID: ""

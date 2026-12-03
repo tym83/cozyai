@@ -399,3 +399,8 @@ The approved SSH profile is exercised under strict Go FIPS, including negative
 Curve25519, ChaCha20 and HMAC-SHA1 negotiation. FIPS browser WebSocket requests
 must return HTTP 503 (RFC 6455 mandates SHA-1); SSH and TLS TCP remain available.
 The CLI, pod-access and sandbox API are included in startup and release coverage.
+
+Identity integration extends K8/K9 with corporate JVM trust/proxy checks in
+`identity.yml` (read-only, non-root config CLI; invalid proxy must fail) and a
+CIS audit of the rendered nested OpenBao 0.30.8 chart: 0 findings and at least
+1 Pod template. The producer requires that OpenBao audit in the release pack.

@@ -50,7 +50,7 @@ def generate(root, commit, run_id):
     probe = json.loads((root / "e2e/network-probe.json").read_text())
     if probe.get("status") != "passed" or probe.get("directPublicBlocked") != 3 or probe.get("proxyHTTPS") != 1 or not probe.get("directTargetBlocked") or probe.get("elapsedSeconds", 999) > 30:
         raise ValueError("network probe thresholds not met")
-    for name in ("probe-cis.json", "cozyai-platform-audit.json", "cozyai-meter-agent-audit.json"):
+    for name in ("probe-cis.json", "cozyai-platform-audit.json", "cozyai-meter-agent-audit.json", "openbao-audit.json"):
         audit = json.loads((root / "e2e" / name).read_text())
         if audit["findings"] or audit["podTemplates"] < 1:
             raise ValueError("CIS/coverage threshold not met")
@@ -59,7 +59,7 @@ def generate(root, commit, run_id):
         raise ValueError("FIPS tests did not pass")
     passed_packages = {e.get("Package") for e in events if e.get("Action") == "pass" and not e.get("Test")}
     required_packages = {"github.com/tym83/cozyai/internal/" + name for name in
-                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact", "podaccess", "sandboxapi")}
+                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact", "podaccess", "sandboxapi", "identity", "pam")}
     if not required_packages.issubset(passed_packages):
         raise ValueError("FIPS key-path package coverage is incomplete")
     passed_tests = {e.get("Test") for e in events if e.get("Action") == "pass"}
@@ -73,7 +73,7 @@ def generate(root, commit, run_id):
     groups = {
         "K5": [str(p.relative_to(root)) for p in sorted((root / "materials").rglob("*")) if p.is_file()] + [str(p.relative_to(root)) for p in sorted((root / "subjects").glob("*.json"))],
         "K8": ["e2e/network-probe.json", "e2e/policy-tests.jsonl", "e2e/cozyai-platform-audit.json", "e2e/cozyai-meter-agent-audit.json"],
-        "K9": ["fips/fips-tests.jsonl", "fips/startup-checks.log", "e2e/probe-cis.json"],
+        "K9": ["fips/fips-tests.jsonl", "fips/startup-checks.log", "e2e/probe-cis.json", "e2e/openbao-audit.json"],
         "K20": ["e2e/evidence-tests.log"],
     }
     return {"schema": "cozyai.evidence/v1", "commit": commit, "runID": run_id,

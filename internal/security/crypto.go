@@ -17,13 +17,32 @@ import (
 // cannot disable the startup check in a FIPS binary.
 var RequiredModule string
 
-// TLSConfig restricts TLS 1.2 to forward-secret AES-GCM suites. In FIPS builds,
-// the Go module also restricts TLS 1.3 algorithms and key exchange groups.
+// TLSConfig restricts accepted connections to TLS 1.2+ with AES-GCM.
+// Go does not expose a TLS 1.3 cipher preference; VerifyConnection rejects
+// non-approved negotiation in standard builds. FIPS builds additionally prevent
+// non-approved algorithm use inside the cryptographic module.
 func TLSConfig() *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: []uint16{
 		tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
 		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-	}, CurvePreferences: []tls.CurveID{tls.CurveP256, tls.CurveP384}}
+	}, CurvePreferences: []tls.CurveID{tls.CurveP256, tls.CurveP384}, VerifyConnection: verifyTLSConnection}
+}
+
+// verifyTLSConnection runs for fresh and resumed connections before application data.
+func verifyTLSConnection(state tls.ConnectionState) error {
+	switch state.Version {
+	case tls.VersionTLS12:
+		switch state.CipherSuite {
+		case tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:
+			return nil
+		}
+	case tls.VersionTLS13:
+		if state.CipherSuite == tls.TLS_AES_128_GCM_SHA256 || state.CipherSuite == tls.TLS_AES_256_GCM_SHA384 {
+			return nil
+		}
+	}
+	return fmt.Errorf("TLS policy rejected version %#x cipher %s", state.Version, tls.CipherSuiteName(state.CipherSuite))
 }
 
 // Check runs before opening listeners. The module itself performs integrity and
@@ -69,4 +88,14 @@ func Startup() {
 func ApplyTLSConfig(c *tls.Config) {
 	policy := TLSConfig()
 	c.MinVersion, c.CipherSuites, c.CurvePreferences = policy.MinVersion, policy.CipherSuites, policy.CurvePreferences
+	previous := c.VerifyConnection
+	c.VerifyConnection = func(state tls.ConnectionState) error {
+		if err := verifyTLSConnection(state); err != nil {
+			return err
+		}
+		if previous != nil {
+			return previous(state)
+		}
+		return nil
+	}
 }

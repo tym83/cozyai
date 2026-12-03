@@ -75,3 +75,22 @@ Bootstrap проецирует CA перед установкой удалённ
 корпоративные/private настройки в его chart. Для сторонних Kueue, agent-sandbox
 и Spegel используются адаптеры trust/proxy конкретных charts в enrollment values;
 их бинарники не входят в инвентарь FIPS-образов платформы.
+
+## Identity-компоненты
+
+Keycloak config CronJob запускается non-root с read-only rootfs и ограниченным
+`/tmp`. Temurin entrypoint импортирует все PEM-сертификаты bundle во временный
+JVM truststore (`USE_SYSTEM_CA_CERTS`); proxy передаётся через `KEYCLOAK_HTTPPROXY`.
+Для произвольных JVM-workload по-прежнему нужен собственный адаптер.
+Identity mTLS listeners используют общую TLS-политику и отдельный client CA.
+
+OpenBao HelmRelease задаёт явные securityContext, ограниченный writable `/tmp`,
+корпоративные CA/proxy и разрешённые TLS 1.2 suites. Это сторонний образ вне
+границы Go FIPS сборки. Для банковского образа/зеркала задайте
+`openbao.imageRepository` и `global.imageRegistry`. В private-only обязательно
+укажите банковский `openbao.chartRepositoryURL`: публичное значение отклоняется.
+K9 рендерит вложенный OpenBao chart и проверяет реальные Pod templates.
+Для отключённого от интернета теста задайте `OPENBAO_CHART` (локальный chart 0.30.8)
+или `OPENBAO_CHART_REPOSITORY` (банковское зеркало).
+
+Политика TLS приложения также отклоняет согласованные TLS 1.3 suites вне AES-GCM в standard-сборках до передачи данных приложения, включая возобновлённые сессии. Проверки идентичности в существующих callbacks сохраняются. FIPS-сборки дополнительно ограничивают исполнение алгоритмов внутри валидированного модуля Go.

@@ -3,6 +3,7 @@ package security
 import (
 	"crypto/fips140"
 	"crypto/tls"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -133,5 +134,35 @@ func TestEveryEntrypointChecksPolicy(t *testing.T) {
 		if !found {
 			t.Errorf("%s must check policy before other work", path)
 		}
+	}
+}
+
+func TestNegotiatedTLSPolicy(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		version, suite uint16
+		allowed        bool
+	}{
+		{"tls12", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, true},
+		{"tls13", tls.VersionTLS13, tls.TLS_AES_256_GCM_SHA384, true},
+		{"chacha13", tls.VersionTLS13, tls.TLS_CHACHA20_POLY1305_SHA256, false},
+		{"chacha12", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, false},
+		{"cbc", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, false},
+		{"old", tls.VersionTLS11, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, resumed := range []bool{false, true} {
+				state := tls.ConnectionState{Version: test.version, CipherSuite: test.suite, DidResume: resumed}
+				if err := TLSConfig().VerifyConnection(state); (err == nil) != test.allowed {
+					t.Fatalf("resumed=%v allowed=%v: %v", resumed, test.allowed, err)
+				}
+			}
+		})
+	}
+	sentinel := errors.New("workload identity refused")
+	c := &tls.Config{VerifyConnection: func(tls.ConnectionState) error { return sentinel }}
+	ApplyTLSConfig(c)
+	if err := c.VerifyConnection(tls.ConnectionState{Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_128_GCM_SHA256}); !errors.Is(err, sentinel) {
+		t.Fatalf("identity callback lost: %v", err)
 	}
 }

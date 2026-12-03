@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/store"
 )
 
@@ -107,7 +108,8 @@ func (c Config) Build(ctx context.Context) (*Requests, *tls.Config, error) {
 		if !roots.AppendCertsFromPEM(ca) {
 			return nil, nil, errors.New("empty client trust bundle")
 		}
-		tc = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}
+		tc = security.TLSConfig()
+		tc.Certificates, tc.ClientCAs, tc.ClientAuth = []tls.Certificate{cert}, roots, tls.VerifyClientCertIfGiven
 	}
 	return &Requests{Tokens: chain, SPIFFE: c.SPIFFE}, tc, nil
 }
