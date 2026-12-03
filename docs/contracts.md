@@ -677,3 +677,16 @@ below threshold or invalid. A transport/upstream failure returns
 `502 {"error":{"code":"grounding_unavailable"}}`. Neither returns partial
 answer content. Judge completions must finish with `stop`, without refusal or
 tool calls, and contain unique, authorized citation IDs.
+
+### Untrusted parser handoff
+
+`internal/workbench/parser` owns per-attempt AppCluster sandbox resources;
+`images/workbench-parser` reads `/input/source.<pdf|docx|html|md>` and atomically
+creates `/output/result.json`. Result schema 1 contains only `attempt`,
+`input_sha256` and `text`, in addition to `schema`. Unknown fields are rejected.
+No source permissions, service keys or user tokens cross into the parser.
+`Runner.Result` requires successful Job completion and fresh trusted source ACLs;
+`ReadResult` binds attempt/digest and preserves the ACL check time. Parsing does
+not authorize embedding/index writes. The source connector must revalidate current
+source version/permissions before passing the document to `rag.Ingest`. The queue
+and source-adapter orchestration of this boundary remain unfinished.

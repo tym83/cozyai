@@ -10,3 +10,17 @@
 Unit-тесты не заменяют уничтожение ключей S3 или проверку истории E5.
 Нельзя объявлять чат или трассировку готовыми для банка до прохождения этих
 проверок на поставляемых UI, API, резервных копиях и маршрутах экспорта.
+
+## Изоляция parser (S2/S4)
+
+- Go-тесты `./internal/workbench/parser`: 0 запусков при неверном кластере/runtime,
+  чужом PVC, изменённой/дополнительной NetworkPolicy или credentials ServiceAccount;
+  0 принятых ACL из parser, неверных digest/attempt и устаревших прав.
+- Python-тесты `images/workbench-parser`: 0 принятых опасных ссылок/архивов,
+  несовпадающих digest, пустых или слишком больших результатов.
+- CI `workbench-parser`: реальный Docling, Unicode, network=none, rootfs RO,
+  без capabilities; worker <=120 с, Job <=180 с; 100 исходящих соединений,
+  0 успехов. Вход <=16 MiB, текст результата <=4 MiB.
+- На стенде нужны те же проверки через Runner с установленными AppCluster
+  gVisor/Kata и CNI: 100 обращений к DNS, metadata, gateway и источникам — 0 успехов.
+  Docker network=none не доказывает работу Kubernetes NetworkPolicy.

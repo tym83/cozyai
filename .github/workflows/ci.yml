@@ -132,3 +132,23 @@ jobs:
         env:
           COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz
         run: go test -race ./internal/workbench/... ./internal/controller/workbench
+
+  workbench-parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parser boundary unit tests without model downloads
+        run: python3 -m unittest discover -s images/workbench-parser -v
+      - uses: docker/setup-buildx-action@v3
+      - name: Build hash-locked native Docling worker (no model weights)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.workbench-parser
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: cozyai-parser:ci
+      - name: Real Docling in a credential-free networkless container
+        run: python3 images/workbench-parser/smoke.py

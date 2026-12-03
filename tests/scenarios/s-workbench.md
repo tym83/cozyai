@@ -10,3 +10,17 @@
 No unit assertion substitutes for the S3 crypto-destruction or E5 history tests.
 No chat or tracing component may be represented as bank-ready until those gates
 pass against the actual shipped UI, APIs, backups and export routes.
+
+## Parser isolation stage (S2/S4)
+
+- `go test ./internal/workbench/parser`: 0 launches for wrong cluster/runtime,
+  foreign claims, changed deny policy, extra policy or ServiceAccount credentials;
+  0 accepted parser-supplied ACLs, wrong digests/attempts or stale ACLs.
+- `python3 -m unittest discover -s images/workbench-parser -v`: 0 accepted unsafe
+  file links/archives, digest mismatches or oversized/empty text outputs.
+- CI `workbench-parser`: real Docling Unicode parsing under network=none,
+  read-only root/no capabilities, <=120 s worker/180 s Job budget, 100 attempted
+  outbound connections and 0 successes. Input <=16 MiB; output <=4 MiB.
+- Stand still required: run the same fixture through Runner with the deployed
+  AppCluster gVisor/Kata and CNI; 100 network probes to DNS, metadata, gateway and
+  source services must all fail. Docker network=none is not CNI evidence.

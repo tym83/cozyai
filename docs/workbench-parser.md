@@ -1,0 +1,116 @@
+# Isolated document parsing
+
+The workbench parser is the untrusted file-processing stage of ingestion. It is
+implemented independently of source credentials, source ACLs, embeddings and
+Qdrant writes. Source connectors and durable ingestion scheduling are still
+unfinished; AIKnowledgeBase must continue reporting `IngestionPending`.
+
+The worker uses hash-locked Docling Slim 2.156.0 with PDF, DOCX, HTML and Markdown
+backends. PDF uses Docling's native text pipeline: **no OCR, layout model or table
+structure inference**. Image-only/empty documents fail closed rather than
+pretending successful ingestion. No model weights or remote inference are used.
+See [Docling offline configuration](https://docling-project.github.io/docling/faq/)
+and the [pinned converter API](https://github.com/docling-project/docling/blob/v2.156.0/docling/document_converter.py).
+
+## Trust boundary and limits
+
+A trusted connector snapshots the source document and its effective permissions,
+computes SHA-256, and stages exactly one file on an encrypted per-attempt input
+PVC. `Runner.Prepare` creates a separate namespace, deny-all NetworkPolicy,
+credential-free ServiceAccount and input/output PVCs in the organization's
+AppCluster. It refuses ComputePlane/management fallback and requires a RuntimeClass
+with a `runsc`, `kata` or `kata-*` handler. The provider must qualify the installed
+sandbox runtime, encrypted StorageClass and NetworkPolicy-enforcing CNI.
+
+After the staging pod has finished and released the input PVC, `Runner.Start`
+verifies isolation and creates one immutable Job. A second NetworkPolicy is
+rejected because Kubernetes policies are additive. There are no DNS allowances,
+service links, tokens, Secret mounts, init containers or remote model fetches.
+The job has a read-only root filesystem, dropped capabilities, nonroot UID/GID
+65532, seccomp RuntimeDefault, 2 CPU/1 GiB memory limits and a 180-second deadline.
+The worker enforces a 120-second process-group timeout. Operators must restrict
+write access to these namespaces and prevent admission from injecting sidecars,
+credentials or network policy. Kubernetes object checks do not prove CNI/runtime
+isolation; the stand must test those actual controls.
+
+Input is `/input/source.<format>`: one regular, non-symlink, non-hardlinked file,
+1 byte–16 MiB, matching the trusted digest. DOCX preflight caps archives at 1024
+members/64 MiB total expansion/16 MiB per member/100:1 expansion ratio and rejects
+path traversal, duplicate names, encrypted members, symlinks and VBA payloads.
+PDF conversion allows at most 200 pages. These conservative limits can reject
+legitimate large/compressed documents; rejection does not broaden permissions.
+
+Output `/output/result.json` contains only `schema: 1`, `attempt`, `input_sha256`
+and `text` (up to 4 MiB UTF-8). Publication is atomic and cannot replace an existing
+result. The worker emits only `{"parsed":true|false}`; child/native-library output
+is suppressed, including exception details. Document paths/content/credentials
+are never diagnostic output. Both PVCs need encryption and access controls;
+parsed text is not inherently encrypted just because logs exclude it.
+
+The trusted orchestrator must use `Runner.Result` after JobComplete, providing
+fresh source ACLs independently of the result. Failed/incomplete jobs are rejected
+before reading output. Unknown fields (including ACL fields), wrong attempt,
+wrong digest, unsupported schema, oversized text, stale/future ACLs and trailing
+JSON are rejected. The source timestamp is never renewed by parsing. The returned
+`rag.Document` can be passed to `rag.Ingest`; no parser process gets an index key
+or user token. Before indexing, the connector must revalidate current source
+content/version and permissions; a digest correlation is not proof that an
+untrusted parser's text is semantically correct.
+
+Call `Runner.Cleanup` after consumption, failure or cancellation. It deletes only
+the owned per-attempt namespace and its staging resources, using UID/resourceVersion
+preconditions. Cleanup still works if the RuntimeClass has been removed. It does
+not delete the organization namespace. Orchestration retry must use a new attempt
+ID; it must not reuse a previous output claim. Automatic durable retries/cleanup
+scheduling and tenant crypto-erasure are not supplied by this parser stage.
+
+## Reviewable Kubernetes plans
+
+`workbench-parser-plan` emits the same Kubernetes objects without contacting a
+cluster. Supply a trusted JSON configuration:
+
+```json
+{
+  "tenant": "tenant-bank-nonprod",
+  "knowledgeUID": "actual-knowledge-base-uid",
+  "attempt": "ingest-001",
+  "image": "registry.example/parser@sha256:REPLACE_WITH_REVIEWED_DIGEST",
+  "runtimeClass": "gvisor",
+  "encryptedStorageClass": "organization-encrypted",
+  "format": "md",
+  "inputSHA256": "REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS"
+}
+```
+
+Replace placeholders; invalid digests are rejected. Render preparation and Job
+separately, inspect their `wbparse-*` namespace and apply **only to the approved
+organization AppCluster**, never management:
+
+```sh
+workbench-parser-plan --config attempt.json --phase prepare > prepare.json
+# Apply preparation, stage source.md, close/unmount the staging writer.
+workbench-parser-plan --config attempt.json --phase run > run.json
+```
+
+The CLI only renders; it does not execute Runner's live drift checks. Automated
+connectors must use Runner rather than applying an unverified saved run plan.
+Keep preparation/cleanup privileges in the trusted orchestrator; never grant them
+to the parser or ordinary chat user. Do not put source ACLs or credentials into
+attempt JSON. An external caller cannot treat this utility as an upload API.
+
+## Verification and distribution status
+
+Local tests use only Python's standard library and fake Kubernetes clients.
+CI builds `Dockerfile.workbench-parser` and runs real Docling with Docker
+`--network=none`, read-only root, no capabilities and bounded memory/CPU/PIDs.
+It checks Unicode extraction, digest mismatch, output immutability, log exclusion
+and 100 connection attempts with zero successes. This demonstrates container
+isolation, **not** the stand's Kubernetes CNI or gVisor/Kata runtime.
+
+The Python lock contains exact versions/hashes and no OCR/model dependencies.
+Update it with the command in its header. The parser image is not automatically
+published by the release matrix: full image SBOM/file-level license qualification
+and both architecture/runtime tests are still required. In particular, newer
+NumPy metadata declares bundled CC0 material alongside software licenses; that
+must be reconciled with the distribution's OSI-only rule before release. Do not
+infer an approved dependency inventory from a successful image build.

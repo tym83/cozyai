@@ -319,3 +319,8 @@ snapshot; AEP must re-read the live Model, revalidate the digest and enforce
 separate requester/approver identities. The command neither creates a
 ModelApproval nor deploys or promotes a model. This offline CLI test is not the
 J4 stand approval/migration/restore acceptance test.
+
+The isolated parsing stage is described in [Document parsing](workbench-parser.md).
+It has a real Docling worker, AppCluster sandbox runner, strict result/ACL boundary
+and separate preparation/run manifests. Source adapters and durable queue wiring
+remain unfinished; this stage does not make AIKnowledgeBase ingestion Ready.
