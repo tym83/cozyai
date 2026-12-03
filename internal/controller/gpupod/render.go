@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"golang.org/x/crypto/ssh"
 	"strings"
 
@@ -113,10 +114,14 @@ func Render(p *api.GPUPod, s api.GPUPodSpec, compute core.Compute, claim, namesp
 			return nil, nil, fmt.Errorf("shared SSH address is required")
 		}
 		for _, entry := range s.SSHPublicKeys {
-			_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(entry))
+			key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(entry))
 			if err != nil || len(options) > 0 || len(strings.TrimSpace(string(rest))) > 0 {
 				return nil, nil, fmt.Errorf("invalid SSH public key")
 			}
+			if err := security.ValidateSSHPublicKey(key); err != nil {
+				return nil, nil, err
+			}
+
 		}
 	}
 

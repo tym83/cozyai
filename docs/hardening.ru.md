@@ -55,3 +55,23 @@ serverless, meter и workload ingress настраиваются независ�
 Это CIS-подобная проверка объектов namespace; проверки узлов, kubelet, etcd
 и API-сервера выполняются отдельным kube-bench. Примеры команд и values:
 [English reference](hardening.md).
+
+## SSH и browser terminal
+
+Pod-access использует ECDH P-256/P-384, AES-128/256-CTR с HMAC-SHA256
+(включая encrypt-then-MAC), подписи ECDSA P-256/P-384 и RSA-SHA2.
+RSA-ключи — минимум 2048 бит. Неподдерживаемый host key останавливает запуск,
+а неподдерживаемый authorized key отклоняется при reconcile GPUPod.
+SSH GCM с внешним IV исключён из строгого профиля. TCP gateway использует
+общую TLS-политику.
+
+FIPS-образ явно отклоняет browser WebSocket terminal с HTTP 503: RFC 6455
+требует SHA-1 handshake, запрещённый строгим профилем. В этом режиме доступны
+SSH и TLS TCP. Обычные образы сохраняют browser terminal. Тесты проверяют
+обычный сценарий и отказ в FIPS, без пропуска проверки.
+
+CLI cozyai и pod-access также имеют standard/FIPS distroless образы.
+Bootstrap проецирует CA перед установкой удалённого meter-agent и передаёт
+корпоративные/private настройки в его chart. Для сторонних Kueue, agent-sandbox
+и Spegel используются адаптеры trust/proxy конкретных charts в enrollment values;
+их бинарники не входят в инвентарь FIPS-образов платформы.

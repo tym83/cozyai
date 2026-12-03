@@ -341,3 +341,22 @@ func TestCohortFlavorIdentity(t *testing.T) {
 		t.Fatal("independent hard budgets for aliases accepted")
 	}
 }
+
+func TestMeterAgentCorporatePolicy(t *testing.T) {
+	t.Setenv("COZYAI_WORKLOAD_HTTPS_PROXY", "http://proxy.bank.internal:3128")
+	t.Setenv("COZYAI_WORKLOAD_CA_FILE", "/configured/bank.pem")
+	t.Setenv("COZYAI_PRIVATE_ONLY", "true")
+	t.Setenv("COZYAI_INTERNAL_INGRESS_CLASS", "bank-internal")
+	t.Setenv("COZYAI_PRIVATE_EGRESS_CIDRS", "10.0.0.0/8")
+	for _, o := range Releases(config(), workload.DefaultSources()[1], "tenant-one/apps") {
+		if o.GetKind() != "HelmRelease" || o.GetName() != "cozyai-meter-agent" {
+			continue
+		}
+		values, _, err := unstructured.NestedMap(o.Object, "spec", "values", "hardening")
+		if err != nil || values["caBundleConfigMap"] != "cozyai-corporate-ca" || values["httpsProxy"] != "http://proxy.bank.internal:3128" || values["privateOnly"] != true {
+			t.Fatal(values, err)
+		}
+		return
+	}
+	t.Fatal("meter-agent HelmRelease missing")
+}

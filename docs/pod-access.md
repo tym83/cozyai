@@ -26,7 +26,7 @@ podAccess:
     tlsSecret: cozyai-pod-access-web
 ```
 
-Provision the SSH Secret with key `key` (an OpenSSH private host key), and the TLS
+Provision the SSH Secret with key `key` (RSA 2048+ or ECDSA P-256/P-384 OpenSSH private host key), and the TLS
 Secret with `tls.crt`/`tls.key` for `*.tcp.example.org`, through the provider's secret
 management. All replicas must share the same SSH host key. TLS certificate changes
 are read on every handshake; restart the Deployment after rotating the SSH host
@@ -173,3 +173,5 @@ customer images are run on the developer Mac or workshop cluster.
 Bundled terminal asset: `@xterm/xterm` 5.5.0 from the npm package tarball; MIT license
 is included at `internal/podaccess/web/XTERM-LICENSE`. Updating it requires replacing
 both the pinned JS/CSS and license from the same release.
+
+The approved algorithm profile and FIPS browser-terminal limitation are documented in [hardening](hardening.md#ssh-and-browser-terminals).

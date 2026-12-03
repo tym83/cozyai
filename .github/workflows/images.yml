@@ -6,7 +6,7 @@ on:
         description: "Component to publish, or all for complete release evidence"
         default: all
         type: choice
-        options: [all, controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
+        options: [all, controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader, pod-access, cozyai, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
   push:
     branches: [main, feat/hardening]
     tags: ["v*"]
@@ -25,7 +25,7 @@ jobs:
     strategy:
       max-parallel: 2
       matrix:
-        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","cozyai","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
         variant: [standard, fips]
         exclude:
           - {name: evaluation, variant: fips}
@@ -275,7 +275,7 @@ jobs:
           COZYAI_TEST_VALKEY_ADDR: localhost:6379
         run: |
           mkdir -p artifacts
-          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
       - name: Every shipped Go binary rejects FIPS downgrade
         env:
           GOFIPS140: v1.0.0

@@ -85,6 +85,8 @@ spec:
             - {{ printf "--max-sessions=%v" $p.maxSessions | quote }}
             - {{ printf "--max-duration=%s" $p.maxDuration | quote }}
             - {{ printf "--token-audience=%s" $p.tokenAudience | quote }}
+          env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
           ports:
             - {name: web, containerPort: 8080}
             - {name: health, containerPort: 8081}
@@ -100,9 +102,11 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: ssh, mountPath: /etc/pod-access/ssh, readOnly: true}
             - {name: tls, mountPath: /etc/pod-access/tls, readOnly: true}
       volumes:
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: ssh
           secret: {secretName: {{ $sshKey }}, defaultMode: 288}
         - name: tls
@@ -114,7 +118,7 @@ kind: Service
 metadata:
   name: cozyai-pod-access-public
 spec:
-  type: {{ $p.service.type }}
+  type: {{ if .Values.hardening.privateOnly }}ClusterIP{{ else }}{{ $p.service.type }}{{ end }}
   selector: {app.kubernetes.io/name: cozyai-pod-access}
   ports:
     - {name: ssh, port: {{ $p.service.sshPort }}, targetPort: ssh}
@@ -138,9 +142,7 @@ metadata:
     cert-manager.io/cluster-issuer: {{ . | quote }}
   {{- end }}
 spec:
-  {{- with $p.ingress.className }}
-  ingressClassName: {{ . | quote }}
-  {{- end }}
+  ingressClassName: {{ include "cozyai.ingressClass" (dict "root" . "class" $p.ingress.className) | quote }}
   tls:
     - hosts: [{{ $host | quote }}]
       secretName: {{ $p.ingress.tlsSecret }}

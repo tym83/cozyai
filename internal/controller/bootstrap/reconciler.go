@@ -152,6 +152,9 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 			return err
 		}
 	}
+	if err := core.PrepareWorkloadNamespace(ctx, cl.Client, SystemNamespace); err != nil {
+		return err
+	}
 	var classes api.GPUClassList
 	if err := r.List(ctx, &classes); err != nil {
 		return err

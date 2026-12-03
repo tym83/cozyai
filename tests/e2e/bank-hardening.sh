@@ -16,7 +16,12 @@ for chart in charts/*; do
   if helm template bank "$chart" --set hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal --set 'hardening.privateEgressCIDRs[0]=0.0.0.0/0' >/dev/null 2>&1; then
     echo "public CIDR accepted in private mode: $chart" >&2; exit 1
   fi
-  helm template bank "$chart" --namespace cozy-ai --set hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal --set hardening.caBundleConfigMap=bank-roots --set hardening.httpsProxy=http://proxy.internal:3128 > "$out/$name.yaml"
+  extra=()
+  if [[ "$name" = cozyai-platform ]]; then
+    extra+=(--set podAccess.enabled=true --set podAccess.host=pods.bank.internal --set podAccess.sshHost=ssh.bank.internal --set podAccess.tcpDomain=tcp.bank.internal --set podAccess.sshHostKeySecret=ssh-host --set podAccess.tcpTLSSecret=tcp-tls)
+    extra+=(--set sandboxApi.ingress.enabled=true --set sandboxApi.ingress.host=sandbox.bank.internal --set sandboxApi.ingress.tlsSecret=sandbox-tls --set serverless.ingress.enabled=true --set meter.ingress.enabled=true)
+  fi
+  helm template bank "$chart" "${extra[@]}" --namespace cozy-ai --set hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal --set hardening.caBundleConfigMap=bank-roots --set hardening.httpsProxy=http://proxy.internal:3128 > "$out/$name.yaml"
   go run ./tests/e2e/hardening --private-only --internal-ingress-class=bank-internal --corporate-ca --proxy < "$out/$name.yaml" > "$out/$name-audit.json"
 done
 # Never collect Secrets, ConfigMaps with credentials, logs or Pod env from live

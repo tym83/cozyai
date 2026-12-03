@@ -64,3 +64,9 @@ func Startup() {
 	}
 	http.DefaultTransport = transport
 }
+
+// ApplyTLSConfig preserves certificates and callbacks while enforcing the TLS policy.
+func ApplyTLSConfig(c *tls.Config) {
+	policy := TLSConfig()
+	c.MinVersion, c.CipherSuites, c.CurvePreferences = policy.MinVersion, policy.CipherSuites, policy.CurvePreferences
+}

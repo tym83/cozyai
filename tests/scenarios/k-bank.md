@@ -395,3 +395,7 @@ K20 here covers only evidence; disconnected installation duration and hardware
 specifications belong to the installation task. No GPU is required for these
 scenarios. RDMA/NCCL hardware qualification is not claimed by these drivers.
 
+The approved SSH profile is exercised under strict Go FIPS, including negative
+Curve25519, ChaCha20 and HMAC-SHA1 negotiation. FIPS browser WebSocket requests
+must return HTTP 503 (RFC 6455 mandates SHA-1); SSH and TLS TCP remain available.
+The CLI, pod-access and sandbox API are included in startup and release coverage.

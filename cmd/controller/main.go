@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -149,7 +150,7 @@ func run() error {
 	}
 	managerOptions := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}}
 	if *certs != "" {
-		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs})
+		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs, TLSOpts: []func(*tls.Config){security.ApplyTLSConfig}})
 	}
 	mgr, err := ctrl.NewManager(cfg, managerOptions)
 	if err != nil {

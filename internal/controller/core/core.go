@@ -161,21 +161,8 @@ func Apply(ctx context.Context, c client.Client, obj client.Object) error {
 	if err != nil {
 		return err
 	}
-	if hasPods && policy.PrivateOnly {
-		if err := Apply(ctx, c, policy.EgressPolicy(u.GetNamespace())); err != nil {
-			return err
-		}
-	}
-	if hasPods && policy.BundleFile != "" {
-		bundle, err := os.ReadFile(policy.BundleFile)
-		if err != nil {
-			return fmt.Errorf("read corporate CA bundle: %w", err)
-		}
-		if !x509.NewCertPool().AppendCertsFromPEM(bundle) {
-			return fmt.Errorf("corporate CA bundle contains no certificates")
-		}
-		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-corporate-ca", Namespace: u.GetNamespace(), Labels: map[string]string{api.LabelManaged: "true"}}, Data: map[string]string{"ca-bundle.crt": string(bundle)}}
-		if err := Apply(ctx, c, cm); err != nil {
+	if hasPods {
+		if err := PrepareWorkloadNamespace(ctx, c, u.GetNamespace()); err != nil {
 			return err
 		}
 	}
@@ -337,3 +324,31 @@ func EnsureNamespace(ctx context.Context, cl *workload.Cluster) (string, error) 
 
 // Ptr returns a pointer to v.
 func Ptr[T any](v T) *T { return &v }
+
+// PrepareWorkloadNamespace projects corporate trust for directly applied Pods and
+// platform charts installed remotely by Flux.
+func PrepareWorkloadNamespace(ctx context.Context, c client.Client, namespace string) error {
+	policy := security.WorkloadPolicyFromEnv()
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+	if policy.PrivateOnly {
+		if err := Apply(ctx, c, policy.EgressPolicy(namespace)); err != nil {
+			return err
+		}
+	}
+	if policy.BundleFile != "" {
+		bundle, err := os.ReadFile(policy.BundleFile)
+		if err != nil {
+			return fmt.Errorf("read corporate CA bundle: %w", err)
+		}
+		if !x509.NewCertPool().AppendCertsFromPEM(bundle) {
+			return fmt.Errorf("corporate CA bundle contains no certificates")
+		}
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-corporate-ca", Namespace: namespace, Labels: map[string]string{api.LabelManaged: "true"}}, Data: map[string]string{"ca-bundle.crt": string(bundle)}}
+		if err := Apply(ctx, c, cm); err != nil {
+			return err
+		}
+	}
+	return nil
+}

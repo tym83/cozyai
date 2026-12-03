@@ -8,6 +8,7 @@ import (
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -71,6 +72,16 @@ func Releases(c Config, source workload.Source, cluster string) []*unstructured.
 			cfg["leaderElect"] = true
 		}
 		if name == "meter-agent" {
+			policy := security.WorkloadPolicyFromEnv()
+			cidrs := make([]any, len(policy.PrivateEgressCIDRs))
+			for i, cidr := range policy.PrivateEgressCIDRs {
+				cidrs[i] = cidr
+			}
+			ca := ""
+			if policy.BundleFile != "" {
+				ca = "cozyai-corporate-ca"
+			}
+			values["hardening"] = map[string]any{"caBundleConfigMap": ca, "httpProxy": policy.HTTPProxy, "httpsProxy": policy.HTTPSProxy, "noProxy": policy.NoProxy, "privateOnly": policy.PrivateOnly, "internalIngressClass": policy.IngressClass, "privateEgressCIDRs": cidrs}
 			values["cluster"] = cluster
 			values["tenant"] = c.Tenant
 			values["meterURL"] = c.MeterURL

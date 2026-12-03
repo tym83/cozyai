@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"os"
 	"sort"
@@ -22,6 +23,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("cli")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

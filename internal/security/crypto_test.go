@@ -77,7 +77,7 @@ func TestApprovedAlgorithms(t *testing.T) {
 			})
 			for _, i := range f.Imports {
 				v, _ := strconv.Unquote(i.Path.Value)
-				if (strings.HasPrefix(v, "crypto/") && !approved[v]) || strings.HasPrefix(v, "golang.org/x/crypto/") {
+				if (strings.HasPrefix(v, "crypto/") && !approved[v]) || (strings.HasPrefix(v, "golang.org/x/crypto/") && v != "golang.org/x/crypto/ssh") {
 					t.Errorf("unreviewed crypto import %s in %s", v, path)
 				}
 			}
@@ -99,5 +99,39 @@ func TestStartupRejectsInvalidCA(t *testing.T) {
 	output, err := command.CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "configured corporate CA bundle is unreadable or invalid") {
 		t.Fatalf("invalid CA did not fail startup: %s (%v)", output, err)
+	}
+}
+
+func TestEveryEntrypointChecksPolicy(t *testing.T) {
+	paths, err := filepath.Glob("../../cmd/*/main.go")
+	if err != nil || len(paths) == 0 {
+		t.Fatal("entry points missing", err)
+	}
+	for _, path := range paths {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name != "main" {
+				continue
+			}
+			if len(fn.Body.List) > 0 {
+				if expression, ok := fn.Body.List[0].(*ast.ExprStmt); ok {
+					if call, ok := expression.X.(*ast.CallExpr); ok {
+						if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+							if pkg, ok := selector.X.(*ast.Ident); ok {
+								found = pkg.Name == "security" && selector.Sel.Name == "Startup"
+							}
+						}
+					}
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s must check policy before other work", path)
+		}
 	}
 }

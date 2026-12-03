@@ -2,11 +2,14 @@ package podaccess
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"math/big"
 	"net"
@@ -189,6 +192,18 @@ func TestWebTerminalAndRevocation(t *testing.T) {
 	})
 	server := httptest.NewServer(s.Handler())
 	defer server.Close()
+	if fips140.Enabled() {
+		response, err := http.Get(server.URL + "/v1/gpupods/tenant-a/demo/terminal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusServiceUnavailable {
+			t.Fatal("FIPS accepted WebSocket path", response.StatusCode)
+		}
+		return
+	}
+
 	for _, tc := range []struct{ tenant, token, origin string }{{"tenant-b", "identity-token", s.PublicOrigin}, {"tenant-a", "wrong", s.PublicOrigin}, {"tenant-a", "identity-token", "https://attacker.example"}} {
 		conn, err := websocket.DialConfig(webConfig(t, server.URL, tc.tenant, tc.token, tc.origin))
 		if err == nil {
@@ -257,12 +272,12 @@ func TestAuditFailureDeniesExec(t *testing.T) {
 }
 func tlsPair(t *testing.T) (*tls.Config, *tls.Config) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.tcp.example"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IsCA: true, BasicConstraintsValid: true}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +287,10 @@ func tlsPair(t *testing.T) (*tls.Config, *tls.Config) {
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
-	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}}, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	server, client := security.TLSConfig(), security.TLSConfig()
+	server.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}
+	client.RootCAs = roots
+	return server, client
 }
 func TestSharedTCPSNI(t *testing.T) {
 	s, _, _, _ := testServer(t)
@@ -367,5 +385,25 @@ func TestTTYInputKeepsOutputOpenUntilSessionEnds(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("stdin did not unblock on disconnect")
+	}
+}
+
+func TestSSHRejectsUnapprovedNegotiation(t *testing.T) {
+	s, key, _, _ := testServer(t)
+	host := signer(t)
+	l := listener(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = s.ServeSSH(ctx, l, host) }()
+	for _, config := range []ssh.Config{
+		{KeyExchanges: []string{"curve25519-sha256"}},
+		{Ciphers: []string{"chacha20-poly1305@openssh.com"}},
+		{MACs: []string{"hmac-sha1"}},
+	} {
+		client := &ssh.ClientConfig{Config: config, User: "tenant-a/demo", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: time.Second}
+		if conn, err := ssh.Dial("tcp", l.Addr().String(), client); err == nil {
+			conn.Close()
+			t.Fatal("unapproved algorithm negotiated", config)
+		}
 	}
 }
