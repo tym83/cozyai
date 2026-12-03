@@ -17,8 +17,19 @@ def api(cluster, method, path, body=None):
         data=None if body is None else json.dumps(body).encode(), method=method,
         headers={'Authorization': 'Bearer ' + settings['token'],
                  'Content-Type': 'application/merge-patch+json' if method == 'PATCH' else 'application/json'})
-    with urllib.request.urlopen(request, context=context, timeout=20) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, context=context, timeout=20) as response:
+            return json.load(response)
+    except Exception as error:
+        # Do not retain URLs, tokens, request bodies or exception text.
+        diagnostic = {'cluster': cluster, 'method': method,
+                      'exception': type(error).__name__}
+        if isinstance(error, urllib.error.HTTPError):
+            diagnostic['status'] = error.code
+        with open('/dev/termination-log', 'w') as output:
+            json.dump(diagnostic, output)
+        raise
+
 
 
 namespace = cfg['namespace']
