@@ -3,6 +3,8 @@ package run
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +25,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/audit"
+	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/gateway"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
@@ -67,6 +70,7 @@ type Config struct {
 	UsernamePrefix        string             `json:"usernamePrefix"`
 	GroupsPrefix          string             `json:"groupsPrefix"`
 	GuardrailsURL         string             `json:"guardrailsURL"`
+	GuardrailsTLSDir      string             `json:"guardrailsTLSDir"`
 	GuardrailsFailOpen    bool               `json:"guardrailsFailOpen"`
 	S3Endpoint            string             `json:"s3Endpoint"`
 	S3Bucket              string             `json:"s3Bucket"`
@@ -257,7 +261,59 @@ func Run(ctx context.Context, o Options) error {
 	}
 	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
-		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, FailOpen: cfg.GuardrailsFailOpen}
+		if cfg.GuardrailsFailOpen {
+			return errors.New("global guardrailsFailOpen is unsafe; use AIGuardrails tier policy")
+		}
+		if !strings.HasPrefix(cfg.GuardrailsURL, "https://") {
+			return errors.New("guardrails requires HTTPS")
+		}
+		if cfg.GuardrailsTLSDir == "" {
+			return errors.New("guardrailsTLSDir required for mTLS")
+		}
+		cert, err := tls.LoadX509KeyPair(filepath.Join(cfg.GuardrailsTLSDir, "tls.crt"), filepath.Join(cfg.GuardrailsTLSDir, "tls.key"))
+		if err != nil {
+			return err
+		}
+		ca, err := os.ReadFile(filepath.Join(cfg.GuardrailsTLSDir, "ca.crt"))
+		if err != nil {
+			return err
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(ca) {
+			return errors.New("invalid guardrails CA")
+		}
+		guardClient := contentlog.HTTPClient()
+		guardClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, Certificates: []tls.Certificate{cert}}}
+		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
+		if err != nil {
+			return err
+		}
+		auditStore := &contentlog.Store{Pool: pool}
+		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, Client: guardClient, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token", Failure: func(ctx context.Context, r guardrails.Request, cause error) (guardrails.Decision, error) {
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			var list ai.AIGuardrailsList
+			if err := direct.List(ctx, &list, client.InNamespace(r.Tenant)); err != nil {
+				return guardrails.Decision{}, cause
+			}
+			var policy *ai.AIGuardrails
+			for i := range list.Items {
+				p := &list.Items[i]
+				if p.Spec.Model == r.Model {
+					if policy != nil {
+						return guardrails.Decision{}, cause
+					}
+					policy = p
+				}
+			}
+			if policy == nil || policy.DeletionTimestamp != nil || policy.Spec.Tier != "nonprod" {
+				return guardrails.Decision{}, cause
+			}
+			if err := auditStore.Audit(ctx, "filter.failure.open", "gateway", r.Tenant, r.Model); err != nil {
+				return guardrails.Decision{}, err
+			}
+			return guardrails.Decision{Action: "allow", StreamMillis: policy.Spec.StreamMillis}, nil
+		}}
 	}
 
 	if cfg.AgentsEnabled {

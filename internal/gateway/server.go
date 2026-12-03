@@ -479,10 +479,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}(mirror)
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		var streamReader io.Reader = resp.Body
+		if s.Guard != nil {
+			budget := 5 * time.Second
+			if h, ok := s.Guard.(interface {
+				StreamBudget(context.Context, string, string) (time.Duration, error)
+			}); ok {
+				budget, err = h.StreamBudget(ctx, k.Tenant, model)
+				if err != nil {
+					writeError(w, apierr.New(503, apierr.CodeGuardrailsFailed, "guardrails unavailable"))
+					return
+				}
+			}
+			timer := time.AfterFunc(budget, func() { _ = resp.Body.Close() })
+			buffered, e := inspectSSE(resp.Body, func(b []byte) ([]byte, error) { return s.filter(ctx, "stream", k.Tenant, model, b) })
+			stopped := timer.Stop()
+			if e != nil || !stopped {
+				c.Exact = false
+				writeError(w, apierr.New(503, apierr.CodeGuardrailsFailed, "stream inspection failed"))
+				return
+			}
+			streamReader = bytes.NewReader(buffered)
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Accel-Buffering", "no")
-		err = streamSSE(w, resp.Body, &c, include, func(b []byte) ([]byte, error) { return s.filter(ctx, "post", k.Tenant, model, b) }, func() {
+		err = streamSSE(w, streamReader, &c, include, nil, func() {
 			if s.Metrics != nil {
 				s.Metrics.TTFT.Observe(time.Since(started).Seconds())
 			}

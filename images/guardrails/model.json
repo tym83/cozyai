@@ -1,0 +1,11 @@
+{
+  "repository": "protectai/deberta-v3-base-prompt-injection-v2",
+  "revision": "90c9989b1a342275dd0d1a95aad283c04e075671",
+  "license": "Apache-2.0",
+  "file": "onnx/model.onnx",
+  "sha256": "f0ea7f239f765aedbde7c9e163a7cb38a79c5b8853d3f76db5152172047b228c",
+  "language": "en",
+  "threshold": 0.5,
+  "windowTokens": 512,
+  "overlapTokens": 128
+}

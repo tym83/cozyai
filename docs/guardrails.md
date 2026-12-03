@@ -1,0 +1,129 @@
+# Guardrails and content logging
+
+`cmd/guardrails` implements the gateway's existing JSON decision contract.
+The Go service authenticates the gateway by TokenReview and mTLS, resolves one
+tenant-local `AIGuardrails` by the authenticated tenant and published model,
+calls a loopback CPU worker and persists audit/content before returning.
+Missing or ambiguous policies fail closed. No client-supplied tier or key name
+is trusted. Policies are Kubernetes objects; there is no policy database.
+
+The worker uses NeMo Guardrails (Apache-2.0) with a custom input rail and an
+ONNX DeBERTa classifier, plus Presidio (MIT) custom recognizers. No remote model
+code, GPU, model download or external LLM is used at runtime. The model card is
+[ProtectAI DeBERTa v2](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2).
+It is English-only, archived upstream and does not establish general jailbreak
+resistance. The current rail blocks classifier-detected instruction attacks;
+the bank must independently validate its dialogue/jailbreak corpus. Russian
+and Kazakh PII wrappers are tested; multilingual semantic protection is not
+claimed. See [K17](../tests/scenarios/k-bank.md) for the acceptance gap.
+
+```yaml
+apiVersion: ai.aenix.io/v1alpha1
+kind: AIGuardrails
+metadata:
+  name: bank
+  namespace: tenant-bank-prod
+  annotations:
+    ai.aenix.io/managed-by: gitops
+spec:
+  model: assistant
+  tier: prod
+  aiSystem: customer-support
+  injection: block
+  timeoutMillis: 1000
+  streamMillis: 5000
+  pii:
+    KZ_IIN: mask
+    KZ_BIN: mask
+    AE_ID: mask
+    US_SSN: mask
+    IBAN: mask
+    CREDIT_CARD: mask
+    PHONE_NUMBER: mask
+    EMAIL_ADDRESS: mask
+    KZ_PASSPORT: mask
+```
+
+Recognizers validate IIN/BIN checksums, Emirates ID/card Luhn, IBAN mod-97 and
+country lengths, and SSN structural exclusions. Passport detection is the KZ
+`N` + 8 digits format. Phone detection expects an international `+` prefix.
+Unknown/omitted entity actions default to block. Overlapping masked spans are
+merged; any block dominates a mask. An explicit `allow` preserves that entity.
+False positives/negatives are possible; these filters are one control layer.
+
+Prod inspection failures deny the request; nonprod failures allow only after
+durable audit persistence. If the whole service is unavailable, the gateway
+reads the policy directly and commits the failure event to the shared outbox.
+The old global `guardrailsFailOpen` switch is rejected at startup. Inspection
+timeouts are 50..2000 ms, default 1000. Audit failure always fails closed.
+
+Streaming with guardrails buffers the entire sensitive response (DESIGN 4.11),
+joins deltas by field/choice, scans them, and then replays SSE. The bound is
+8 MiB / policy `streamMillis` (default 5 s, max 30 s); overflow/deadline returns
+503 before any output bytes. Masked fields move to their first event and later
+fragments become empty. This deliberately changes time-to-first-token and
+rejects generations longer than the bound. Non-sensitive unfiltered traffic
+keeps the existing backpressure stream. Usage is collected from replayed events.
+
+## Content and access
+
+`AISystem.spec.contentLogging` is `off`, `hashed` or `encrypted-full` (default
+hashed). `ai.aenix.io/content-retention-days` on AISystem sets retention, default
+183, allowed 1..3660; high-risk systems require >=183 days when logging. `off`
+persists metadata audit only, `hashed` stores per-system transit HMAC-SHA256 to
+resist dictionary attacks, `encrypted-full` stores transit ciphertext only.
+The system UID determines its key, so name reuse cannot recover old content.
+
+The leader-elected controller installs `ai.aenix.io/content-key` before logging
+is allowed and destroys the key before removing the finalizer. A DB tombstone
+commits before remote destruction, fencing concurrent writers and retries.
+Organization deletion must cascade through its tier namespaces/AISystems;
+never force-remove finalizers. Separate transit tokens grant the service
+create/encrypt/HMAC/decrypt and the controller key-config/delete. Rotation is a
+KMS operation; retained ciphertext includes its transit key version.
+
+Content reads: `GET /internal/guardrails/v1/content/{tenant}/{recordUUID}` with
+`?request=tenant-ORG/CHANGE`. mTLS + TokenReview authenticate the requester.
+The AEP `ChangeRequest` must be Approved/Applied, normal, `content-log-access`,
+target kind AI, requester equal to caller, desired `{namespace, systemUID}`,
+window <=24 h, and distinct human auditor/security approvals from the proper
+groups. Self/service-account approvals and any rejection deny. Each read
+commits an audit event before disclosing text. The service reads approvals, it
+cannot create them. The AEP handler must preserve an approved request for its
+window; the current `feat/ai` NotImplemented handler is an integration blocker.
+
+Content ciphertext copies become unreadable after key deletion. Old OpenBao
+snapshots containing those keys can resurrect them: key-backup retention and
+restore must apply the destruction ledger before reopening access. Do not
+claim shredding of key backups from deletion of the live transit key alone.
+
+Audit uses a Postgres outbox with stable IDs and retry/`SKIP LOCKED` batching to
+AEP `/cozyai`, whose collector owns hash chains, WORM and SIEM. Only metadata is
+sent. Store grants should forbid updating/deleting audit rows except the
+forwarder's delivery timestamp; require durable Postgres and monitor pending
+outbox age. Collector/WORM delivery is a separate stand acceptance check.
+
+## Deployment and validation
+
+Enable `guardrails` in the platform chart only after installing AISystem CRDs.
+Supply digest-pinned service/worker images, a read-only model PVC, mTLS Secrets
+(tls.crt/tls.key/ca.crt), credentials Secret (database-url/transit-token/audit-token),
+and the controller's separate transit-token Secret. Mount corporate roots in
+the normal system trust store. Explicit egress must allow only Kubernetes API,
+Postgres, OpenBao, audit and DNS. The chart wires the gateway and controller.
+Direct content access needs a separately authorized internal network path;
+there is no public ingress for content. Gateway certificates must be renewed
+with a rollout (projected bearer tokens refresh on each call).
+
+Prepare the model in CI or a controlled mirror with
+`python images/guardrails/fetch_model.py /models`; its revision/SHA-256 are
+pinned in `model.json`. Copy this directory into the model PVC. Two workers
+require two CPU cores and 2 GiB requested RAM each (4 GiB limit). Dependencies
+are version-pinned in requirements; supply-chain release scanning must include
+transitive Python dependencies. No excluded DESIGN 2.4 component is introduced.
+
+Run `go test ./...`, `go vet ./...`, Helm lint/template and the dedicated
+guardrails workflow. Python/ONNX and OpenBao integration tests run on CI, never
+download models on the Mac. [E3/E4](../tests/scenarios/e-guardrails.md),
+[S3](../tests/scenarios/s-guardrails.md) and K17 define numeric gates. The stand
+driver writes measured p95 evidence; CI unit tests are not a stand load result.

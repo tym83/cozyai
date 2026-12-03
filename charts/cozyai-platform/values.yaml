@@ -342,3 +342,18 @@ sandboxApi:
     className: tenant-root
     host: ""
     tlsSecret: ""
+# Requires AISystem CRD, OpenBao, AEP audit receiver and preloaded CPU model.
+guardrails:
+  enabled: false
+  image: ""
+  workerImage: ""
+  replicas: 2
+  tlsSecret: cozyai-guardrails-tls
+  gatewayTLSSecret: cozyai-gateway-guardrails-tls
+  credentialsSecret: cozyai-guardrails
+  controllerCredentialsSecret: cozyai-content-keys
+  modelPVC: cozyai-guardrails-model
+  transitURL: ""
+  auditURL: ""
+  # Explicit Kubernetes API, database, OpenBao and audit collector destinations.
+  egress: []

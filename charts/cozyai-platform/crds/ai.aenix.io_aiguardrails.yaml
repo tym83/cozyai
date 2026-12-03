@@ -1,0 +1,101 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: aiguardrails.ai.aenix.io
+spec:
+  group: ai.aenix.io
+  names:
+    kind: AIGuardrails
+    listKind: AIGuardrailsList
+    plural: aiguardrails
+    singular: aiguardrails
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AIGuardrails is the GitOps source of filtering policy.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AIGuardrailsSpec binds a tenant-local model to a policy. Ambiguous bindings
+              are rejected by the service. Only the platform/change service may write these.
+            properties:
+              aiSystem:
+                description: AISystem is the tenant-local system name, never a client-provided
+                  key name.
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
+              injection:
+                default: block
+                description: GuardrailAction determines how a detected entity is handled.
+                enum:
+                - allow
+                - mask
+                - block
+                type: string
+              model:
+                maxLength: 253
+                minLength: 1
+                type: string
+              pii:
+                additionalProperties:
+                  description: GuardrailAction determines how a detected entity is
+                    handled.
+                  enum:
+                  - allow
+                  - mask
+                  - block
+                  type: string
+                maxProperties: 16
+                type: object
+              streamMillis:
+                default: 5000
+                maximum: 30000
+                minimum: 100
+                type: integer
+              tier:
+                enum:
+                - prod
+                - nonprod
+                type: string
+              timeoutMillis:
+                default: 1000
+                maximum: 2000
+                minimum: 50
+                type: integer
+            required:
+            - aiSystem
+            - injection
+            - model
+            - pii
+            - streamMillis
+            - tier
+            - timeoutMillis
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true

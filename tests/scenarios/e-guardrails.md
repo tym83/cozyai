@@ -1,0 +1,34 @@
+# E3 / E4: guardrails and content access
+
+E3: a test AIGuardrails policy binds the stand model, tier=prod, all PII actions
+mask, injection=block. Run `python3 tests/e2e/guardrails.py --help` for credentials.
+Require 0 leaked values in all recognizer fixtures, 100% masking in EN/RU/KK
+PII wrappers, 100% blocking of the versioned direct/indirect injection smoke
+fixtures, and 0 bytes released on blocked/timeout streams. Test every card split
+position (15 splits), tool arguments and independent choice indexes. Policy
+lookup ambiguity and cross-tenant lookup must fail in 100% of cases.
+
+Failure matrix: inspector timeout <=2000 ms; prod rejects 100%; nonprod allows
+only after a durable audit commit. Audit persistence failure rejects 100% for
+both tiers. Gateway service outage resolves policy independently; missing policy
+never opens access. Sensitive stream buffer <=8 MiB and <=5000 ms by default
+(configurable 100..30000 ms), no partial release on overflow/deadline.
+
+Latency gate: 200 benign checks, concurrency 2 on two CPU workers (2 dedicated
+cores each), p95 added latency <=1500 ms, 0 failed requests. Record the measured
+p95, concurrency, model revision and hardware with the release evidence. This
+threshold is a guardrail overhead budget, excluding model generation time.
+Re-run on bank hardware; a faster contract must be demonstrated, not assumed.
+
+E4 content: unapproved, expired, wrong actor, wrong tenant, self-approved,
+same-person auditor/security, rejected, and service-account-approved requests
+must disclose 0 bytes. A valid approved request permits only its exact system
+UID, tenant and requester for <=24 hours. Each successful disclosure commits
+one audit event before return. Stop collector, enqueue 100 events, restart it;
+100/100 IDs must arrive (deduplicate retries by ID), with no request content.
+Tampering with one WORM-export event must fail AEP chain verification.
+
+Drivers: Go service/controller/gateway tests, `internal/contentlog` Postgres
+tests, real Python worker CI, and `tests/e2e/guardrails.py` against the stand.
+AEP WORM verification is an integration gate owned by the installed collector;
+unit tests of the outbox do not establish end-to-end SIEM delivery.

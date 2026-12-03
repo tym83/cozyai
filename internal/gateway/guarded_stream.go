@@ -1,0 +1,167 @@
+package gateway
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+)
+
+// inspectSSE buffers a complete sensitive response before releasing any bytes.
+// Fields are joined across deltas (including tool arguments), so splitting an
+// identifier across arbitrarily small events does not bypass inspection.
+// The caller bounds wall time by closing the upstream body on its deadline.
+func inspectSSE(r io.Reader, filter func([]byte) ([]byte, error)) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, 8<<20+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 8<<20 {
+		return nil, io.ErrShortBuffer
+	}
+	var events []map[string]any
+	var names []string
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	scanner.Buffer(make([]byte, 4096), 4<<20)
+	var data []string
+	name := ""
+	done := false
+	flush := func() error {
+		if len(data) == 0 {
+			name = ""
+			return nil
+		}
+		payload := strings.Join(data, "\n")
+		data = nil
+		if payload == "[DONE]" {
+			done = true
+			name = ""
+			return nil
+		}
+		if done {
+			return errors.New("event after stream terminator")
+		}
+		var event map[string]any
+		if json.Unmarshal([]byte(payload), &event) != nil || event == nil {
+			return errors.New("invalid stream event")
+		}
+		events = append(events, event)
+		names = append(names, name)
+		name = ""
+		return nil
+	}
+	for scanner.Scan() {
+		line := scanner.Text()
+		switch {
+		case line == "":
+			if err := flush(); err != nil {
+				return nil, err
+			}
+		case strings.HasPrefix(line, "data:"):
+			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		case strings.HasPrefix(line, "event:"):
+			name = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if err := flush(); err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, errors.New("empty stream")
+	}
+	joined := map[string]string{}
+	type field struct {
+		parent     map[string]any
+		key, group string
+	}
+	var fields []field
+	var walk func(any, string)
+	walk = func(v any, path string) {
+		switch v := v.(type) {
+		case map[string]any:
+			keys := make([]string, 0, len(v))
+			for k := range v {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				child := v[k]
+				if k == "id" || k == "model" || k == "role" || k == "object" || k == "type" || k == "finish_reason" {
+					continue
+				}
+				p := path + "/" + k
+				if text, ok := child.(string); ok {
+					joined[p] += text
+					fields = append(fields, field{v, k, p})
+				} else {
+					walk(child, p)
+				}
+			}
+		case []any:
+			for i, child := range v {
+				index := i
+				if m, ok := child.(map[string]any); ok {
+					if n, ok := m["index"].(float64); ok && n >= 0 && n <= 1024 && n == float64(int(n)) {
+						index = int(n)
+					}
+				}
+				walk(child, fmt.Sprintf("%s/%d", path, index))
+			}
+		}
+	}
+	for _, event := range events {
+		path := ""
+		if index, ok := event["output_index"].(float64); ok {
+			path = fmt.Sprintf("/output/%g", index)
+		}
+		if index, ok := event["content_index"].(float64); ok {
+			path += fmt.Sprintf("/content/%g", index)
+		}
+		walk(event, path)
+	}
+	b, _ := json.Marshal(joined)
+	checked, err := filter(b)
+	if err != nil {
+		return nil, err
+	}
+	var masked map[string]string
+	if json.Unmarshal(checked, &masked) != nil || len(masked) != len(joined) {
+		return nil, errors.New("invalid stream inspection")
+	}
+	for key := range joined {
+		if _, ok := masked[key]; !ok {
+			return nil, errors.New("missing stream field")
+		}
+	}
+	seen := map[string]bool{}
+	for _, f := range fields {
+		if joined[f.group] == masked[f.group] {
+			continue
+		}
+		if !seen[f.group] {
+			f.parent[f.key] = masked[f.group]
+			seen[f.group] = true
+		} else {
+			f.parent[f.key] = ""
+		}
+	}
+	var out bytes.Buffer
+	for i, event := range events {
+		if names[i] != "" {
+			fmt.Fprintf(&out, "event: %s\n", names[i])
+		}
+		b, _ := json.Marshal(event)
+		fmt.Fprintf(&out, "data: %s\n\n", b)
+	}
+	if done {
+		out.WriteString("data: [DONE]\n\n")
+	}
+	return out.Bytes(), nil
+}

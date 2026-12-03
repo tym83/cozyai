@@ -40,6 +40,10 @@ const (
 type Options struct {
 	// InventoryPool is the shared controller database pool for attribution reads.
 	InventoryPool *pgxpool.Pool
+	// ContentKeys is enabled only when the AISystem CRD and transit are installed.
+	ContentKeys interface {
+		Destroy(context.Context, string) error
+	}
 	// Management bypasses the manager cache for provider workloads whose RBAC
 	// is namespaced; a cluster-wide informer would require broader permissions.
 	Management               client.Client

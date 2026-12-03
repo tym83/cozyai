@@ -1,5 +1,17 @@
 # Component contracts
 
+Guardrails extension: `cmd/guardrails` serves authenticated mTLS
+`POST :8090/internal/guardrails/v1/check` with the existing gateway
+`{phase,tenant,model,body}` / `{action,body?}` contract. Phases additionally
+include `retrieval`, `stream` (joined SSE fields) and `policy` (streamMillis).
+Tenant/model are gateway-authenticated routing identities. `AIGuardrails` is
+the tenant-local GitOps binding; missing/duplicate bindings deny. The service
+owns `content_logs`, `content_log_keys`, `guardrail_audit_outbox`; gateway may
+append failure audit rows only. The content-key reconciler owns the AISystem
+`ai.aenix.io/content-key` finalizer and destruction tombstones. AISystem's
+contentLogging remains its source of truth. See [guardrails](guardrails.md)
+for the approval envelope, streaming limits, lifecycle and deployment contract.
+
 This document fixes the boundaries between the components of cozyai: which binary does what, who owns which Kubernetes fields and database tables, how components talk to each other, and how everything is declared from Git. Implementations follow it; a change to a contract changes this document in the same pull request. The design rationale is in DESIGN.md (sections in parentheses).
 
 ## 1. Placement and principles

@@ -14,14 +14,14 @@ func TestDecisions(t *testing.T) {
 		name, body    string
 		status        int
 		open, wantErr bool
-	}{{"allow", `{"action":"allow"}`, 200, false, false}, {"mask", `{"action":"mask","body":{"text":"redacted"}}`, 200, false, false}, {"block", `{"action":"block"}`, 200, false, true}, {"closed", `{}`, 503, false, true}, {"open", `{}`, 503, true, false}, {"invalid", `{"action":"mask"}`, 200, false, true}} {
+	}{{"allow", `{"action":"allow"}`, 200, false, false}, {"mask", `{"action":"mask","body":{"text":"redacted"}}`, 200, false, false}, {"block", `{"action":"block"}`, 200, false, true}, {"closed", `{}`, 503, false, true}, {"open-without-audit", `{}`, 503, true, true}, {"invalid", `{"action":"mask"}`, 200, false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tc.status)
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer srv.Close()
-			h := &HTTP{URL: srv.URL, FailOpen: tc.open}
+			h := &HTTP{URL: srv.URL}
 			d, e := h.Check(context.Background(), Request{Phase: "pre", Body: []byte(`{}`)})
 			if (e != nil) != tc.wantErr {
 				t.Fatalf("decision %+v %v", d, e)
