@@ -31,6 +31,7 @@ func TestP_PublicSurface(t *testing.T) {
 		{"/healthz/gateway", "GET", 200},
 		{"/healthz/controller", "GET", 200},
 		{"/healthz/pod-access", "GET", 200},
+		{"/healthz/sandbox-api", "GET", 200},
 		{"/v2/e2e-invalid/run", "POST", 401},
 		{"/internal/meter/v1/intervals", "POST", 401},
 	} {

@@ -39,7 +39,7 @@ spec:
       controller: {enabled: true}
       gateway: {enabled: true}
       meter: {enabled: true}
-      sandboxApi: {enabled: false}
+      sandboxApi: {enabled: true}
       serverless: {enabled: true}
     images:
       podAccess: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
@@ -56,6 +56,9 @@ spec:
       modelBucketEndpoint: https://s3.workshop.aenix.io
       modelBucketCIDRs: [95.217.172.133/32]
       autoApproveModels: false
+      hfEndpoint: https://huggingface.co
+      extraArgs:
+        - --sandbox-dns-image=registry.k8s.io/coredns/coredns:v1.12.4@sha256:986f04c2e15e147d00bdd51e8c51bcef3644b13ff806be7d2ff1b261d6dfbae1
       runtimeImages:
         vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     bootstrap:
@@ -85,6 +88,12 @@ spec:
         className: tenant-root
         clusterIssuer: letsencrypt-prod
         tlsSecret: cozyai-pod-access-web-tls
+    sandboxApi:
+      ingress:
+        enabled: true
+        className: tenant-root
+        host: ai.workshop.aenix.io
+        tlsSecret: ai-workshop-tls
     gpupod:
       sshAddress: "157.180.61.253:32402"
       proxyDomain: workshop.aenix.io
