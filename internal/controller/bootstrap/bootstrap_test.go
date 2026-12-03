@@ -95,6 +95,10 @@ func TestReleases(t *testing.T) {
 			}
 		}
 		if o.GetName() == "cozyai-agent-sandbox" {
+			chartLabel, _, _ := unstructured.NestedString(o.Object, "spec", "commonMetadata", "labels", "helm.sh/chart")
+			if chartLabel != "cozyai-agent-sandbox" {
+				t.Fatal("agent-sandbox must normalize the Flux build-metadata chart label")
+			}
 			extensions, _, _ := unstructured.NestedBool(o.Object, "spec", "values", "controller", "extensions")
 			if !extensions {
 				t.Fatal("extensions disabled")
