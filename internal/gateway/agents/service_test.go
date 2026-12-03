@@ -469,7 +469,7 @@ func TestDelegationIssuerIsolation(t *testing.T) {
 // Service governance tests isolate billing through its mandatory interface.
 type accountingFake struct{}
 
-func (accountingFake) Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message) (Reservation, error) {
+func (accountingFake) Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message, string) (Reservation, error) {
 	return reservationFake{}, nil
 }
 

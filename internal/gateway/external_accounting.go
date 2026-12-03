@@ -29,7 +29,7 @@ type externalReservation struct {
 	reserved, input int64
 }
 
-func (a *externalAccounting) Reserve(ctx context.Context, k store.APIKey, route ai.AgentModelRoute, messages []agents.Message) (agents.Reservation, error) {
+func (a *externalAccounting) Reserve(ctx context.Context, k store.APIKey, route ai.AgentModelRoute, messages []agents.Message, auditID string) (agents.Reservation, error) {
 	s := a.server
 	if !s.Ready() || s.Policy == nil || s.Limits == nil || s.Journal == nil {
 		return nil, apierr.New(503, apierr.CodeUnavailable, "external accounting unavailable")
@@ -59,7 +59,7 @@ func (a *externalAccounting) Reserve(ctx context.Context, k store.APIKey, route 
 	if err != nil {
 		return nil, err
 	}
-	e := usage.TokenUsage{RequestID: uuid.NewString(), Attribution: usage.Attribution{Tenant: k.Tenant, Org: org, Tier: k.Tier, Project: k.Project, Component: k.Component, AISystem: k.AISystem, KeyID: k.ID, Model: route.Model, Provider: route.Provider}, Endpoint: "external/" + route.Provider, Route: "chat.completions", StartedAt: price.at, RateCardSeries: price.series, Gateway: s.Replica}
+	e := usage.TokenUsage{RequestID: auditID + "/" + uuid.NewString(), Attribution: usage.Attribution{Tenant: k.Tenant, Org: org, Tier: k.Tier, Project: k.Project, Component: k.Component, AISystem: k.AISystem, KeyID: k.ID, Model: route.Model, Provider: route.Provider}, Endpoint: "external/" + route.Provider, Route: "chat.completions", StartedAt: price.at, RateCardSeries: price.series, Gateway: s.Replica}
 	if k.OwnerKind == "user" {
 		e.User = k.Owner
 	}

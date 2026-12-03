@@ -11,7 +11,7 @@ import (
 
 // Accounting reserves shared capacity before any external dispatch.
 type Accounting interface {
-	Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message) (Reservation, error)
+	Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message, string) (Reservation, error)
 }
 type Reservation interface {
 	Complete(context.Context, json.RawMessage, error) error

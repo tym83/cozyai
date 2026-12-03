@@ -147,7 +147,7 @@ func (s *Service) Chat(ctx context.Context, k store.APIKey, agent string, r Chat
 			if s.Accounting == nil {
 				return nil, ErrUnavailable
 			}
-			reservation, err = s.Accounting.Reserve(ctx, k, route, safe)
+			reservation, err = s.Accounting.Reserve(ctx, k, route, safe, e.ID)
 			if err != nil {
 				return nil, err
 			}
