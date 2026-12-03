@@ -171,3 +171,9 @@ wrong actor, revoked approval, destroyed key and injected audit-commit failure
 all disclose zero content; one approved read returns plaintext only after its
 audit is durable. The human TokenReview response is a fixture; this does not
 certify the bank's identity provider or AEP approval issuance workflow.
+
+The E4 contract test also sends all 100 sealed outbox events through AEP's actual
+RFC5424/RFC6587 syslog exporter over verified TLS to a local durable receipt
+fixture. It fsyncs receipts, compares event IDs/hashes/content and verifies the
+received chain. This establishes transport preservation and receipt completeness;
+it does not certify a bank SIEM parser, its retention policy or physical WORM.

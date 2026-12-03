@@ -58,3 +58,9 @@ event before HTTP completion. All HTTP responses use Cache-Control: no-store.
 The human TokenReview response is a fixture; live IdP/approval issuance remains
 a deployed acceptance check. Run with the lifecycle opt-in environment variables
 against an explicitly disposable cluster containing the pinned ChangeRequest CRD.
+
+The same AEP contract gate exercises the actual TLS syslog exporter: require
+100/100 fsynced receipt records, exact preservation of event IDs/hashes/content,
+and successful verification of the received chain. Frames use RFC6587 octet
+counting and RFC5424 headers. This isolated receiver proves transport delivery,
+not bank-specific SIEM parsing or WORM retention enforcement.

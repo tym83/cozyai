@@ -1,12 +1,21 @@
 package audit
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGuardrailsOutboxContract(t *testing.T) {
@@ -61,9 +70,106 @@ func TestGuardrailsOutboxContract(t *testing.T) {
 	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err != nil {
 		t.Fatal("valid chain rejected", err)
 	}
+	verifyGuardrailsSyslog(t, first)
 	first[50].Action = "content.access.tampered"
 	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err == nil {
 		t.Fatal("modified event accepted")
 	}
 	t.Log("E4: 100 outbox events accepted, retry logical IDs stable, unauthorized batch rejected, sealed chain verified, tampered event rejected")
+}
+
+// Exercise the actual exporter over verified TLS to a durable receipt fixture.
+// Bank-specific SIEM parsing and retention are separate deployment checks.
+func verifyGuardrailsSyslog(t *testing.T, events []Event) {
+	t.Helper()
+	certSource := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	serverConfig := certSource.TLS.Clone()
+	roots := x509.NewCertPool()
+	roots.AddCert(certSource.Certificate())
+	certSource.Close()
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", serverConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	receipts, err := os.CreateTemp(t.TempDir(), "siem-*.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receipts.Close()
+	result := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			result <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		input := bufio.NewReader(conn)
+		for range events {
+			prefix, err := input.ReadString(' ')
+			if err != nil {
+				result <- err
+				return
+			}
+			length, err := strconv.Atoi(strings.TrimSpace(prefix))
+			if err != nil || length < 1 || length > 1<<20 {
+				result <- fmt.Errorf("invalid syslog frame length")
+				return
+			}
+			frame := make([]byte, length)
+			if _, err = io.ReadFull(input, frame); err != nil {
+				result <- err
+				return
+			}
+			fields := strings.SplitN(string(frame), " ", 8)
+			if len(fields) != 8 || fields[0] != "<134>1" || fields[3] != "aep-audit" {
+				result <- fmt.Errorf("invalid RFC5424 frame")
+				return
+			}
+			if _, err = receipts.WriteString(fields[7] + "\n"); err != nil {
+				result <- err
+				return
+			}
+		}
+		result <- receipts.Sync()
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	sink := Syslog{Address: listener.Addr().String(), TLS: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}
+	if err = sink.Send(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("SIEM receipt timeout")
+	}
+	if _, err = receipts.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(receipts)
+	for _, expected := range events {
+		var received Event
+		if err = decoder.Decode(&received); err != nil {
+			t.Fatal(err)
+		}
+		if received.ID != expected.ID || received.Hash != expected.Hash || Digest(received) != Digest(expected) {
+			t.Fatal("SIEM receipt changed sealed event")
+		}
+	}
+	if decoder.Decode(new(Event)) != io.EOF {
+		t.Fatal("unexpected SIEM receipt")
+	}
+	if _, err = receipts.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Verify(receipts, "", events[len(events)-1].Hash); err != nil {
+		t.Fatal("SIEM receipt chain invalid", err)
+	}
+	t.Logf("E4 TLS syslog: %d/%d durable receipts; original IDs/hashes retained; receipt chain verified", len(events), len(events))
 }
