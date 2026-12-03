@@ -48,3 +48,10 @@ Tests create temporary CRs and credentials and register cleanup. Billing scenari
 snapshot and restore customer policy and balance; chaos additionally restores
 meter replicas and removes its dedicated node pool. Run serially on the dedicated
 acceptance tenants. Inspect each run's evidence and cleanup errors before reruns.
+
+C2 uses a digest-pinned CPU JupyterLab image built in GitHub Actions. It requests
+one simulated GPU and exercises the real HTTPS notebook, SSH and browser terminal
+paths without the stock CUDA image's disk footprint. J1 still selects the product
+catalog's Jupyter template. D2 alone opts its coordinator Pod into the stand's
+existing `policy.cozystack.io/allow-to-apiserver` egress policy; its API permissions
+remain restricted by dedicated temporary ServiceAccounts and object-scoped roles.

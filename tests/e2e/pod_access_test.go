@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,21 @@ func notebookFixture(t *testing.T, r *result, volume string) *crFixture {
 		t.Fatal(err)
 	}
 	spec := map[string]any{"template": map[string]any{"id": "pytorch-jupyter", "version": "2.8.0"}, "gpu": map[string]any{"class": "h100-sim", "count": int64(1)}, "containerDisk": "5Gi", "sshPublicKeys": []any{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))}}
+	if r.ID == "C2" {
+		// C2 tests real notebook/SSH/terminal access on simulated GPUs, not CUDA.
+		raw, err := os.ReadFile("fixtures/workers.lock.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var images map[string]string
+		if json.Unmarshal(raw, &images) != nil || !strings.Contains(images["notebook"], "@sha256:") {
+			t.Fatal("notebook fixture image is not digest-pinned")
+		}
+		delete(spec, "template")
+		spec["image"] = images["notebook"]
+		spec["ports"] = []any{map[string]any{"port": int64(8888), "protocol": "http"}}
+		r.Measured["notebookImage"] = images["notebook"]
+	}
 	if volume != "" {
 		spec["networkVolume"] = map[string]any{"name": volume, "mountPath": "/workspace"}
 	}

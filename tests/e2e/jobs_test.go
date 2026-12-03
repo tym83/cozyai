@@ -73,6 +73,11 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 	no := false
 	ttl := int32(3600)
 	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{"ai.aenix.io/e2e": r.ID}}, Spec: batchv1.JobSpec{BackoffLimit: &zero, ActiveDeadlineSeconds: &seconds, TTLSecondsAfterFinished: &ttl, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{AutomountServiceAccountToken: &no, RestartPolicy: corev1.RestartPolicyNever, Containers: []corev1.Container{{Name: "probe", Image: "python:3.12-slim", Command: []string{"python", "/probe/run.py"}, EnvFrom: []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: name}}}}, VolumeMounts: []corev1.VolumeMount{{Name: "script", MountPath: "/probe", ReadOnly: true}}, Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("64Mi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("512Mi")}}}}, Volumes: []corev1.Volume{{Name: "script", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: name}}}}}}}}}
+	if r.ID == "D2" {
+		// Opt this scoped-token coordinator into the stand's existing API egress
+		// policy; ordinary load Jobs retain their default tenant networking.
+		job.Spec.Template.Labels = map[string]string{"policy.cozystack.io/allow-to-apiserver": "true"}
+	}
 	if _, err = k.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
