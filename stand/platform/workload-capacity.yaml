@@ -1,0 +1,24 @@
+# Leave CPU, disk, roles and replica settings under the existing stand owner.
+# GPU workloads request 4Gi; the original 6Gi workers cannot fit one alongside
+# the ComputePlane system services and workload controllers.
+apiVersion: apps.cozystack.io/v1alpha1
+kind: ComputePlane
+metadata:
+  name: computeplane
+  namespace: tenant-aicust1
+spec:
+  nodeGroups:
+    gpu:
+      resources:
+        memory: 12Gi
+---
+apiVersion: apps.cozystack.io/v1alpha1
+kind: ComputePlane
+metadata:
+  name: computeplane
+  namespace: tenant-aicust2
+spec:
+  nodeGroups:
+    gpu:
+      resources:
+        memory: 12Gi
