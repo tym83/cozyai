@@ -290,3 +290,26 @@ func TestWorkbenchAdmission(t *testing.T) {
 		t.Fatal("mutable hub image accepted")
 	}
 }
+
+func TestKnowledgeEmbeddingConfigurationImmutable(t *testing.T) {
+	a := loadAdmission(t, "aiknowledgebases")
+	base := M{"aiSystem": "risk", "embeddingModel": "embed-v1", "dimensions": 1024, "groundingModel": "judge", "sources": []any{M{"name": "files", "kind": "s3", "uri": "s3://bank/docs", "credentialsSecretName": "bucket"}}}
+	old := object("AIKnowledgeBase", base)
+	for _, field := range []string{"embeddingModel", "dimensions"} {
+		updated := jsonObject(t, old)
+		spec := updated["spec"].(map[string]any)
+		if field == "dimensions" {
+			spec[field] = 2048
+		} else {
+			spec[field] = "embed-v2"
+		}
+		if errs := a.admit(t, updated, old); len(errs) == 0 {
+			t.Errorf("accepted changed %s", field)
+		}
+	}
+	updated := jsonObject(t, old)
+	updated["spec"].(map[string]any)["answerModel"] = "answer-v2"
+	if errs := a.admit(t, updated, old); len(errs) != 0 {
+		t.Fatal("answer model update blocked", errs)
+	}
+}

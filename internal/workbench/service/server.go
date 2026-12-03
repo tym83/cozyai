@@ -43,6 +43,7 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("POST /v1/search", s.search)
 	mux.HandleFunc("POST /v1/answer", s.answer)
 	return mux
@@ -189,4 +190,19 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"chunks": chunks})
+}
+
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	k, err := s.Knowledge()
+	if err != nil || k.Name == "" || k.Suspended || k.Dimensions < 1 || k.Dimensions > 65536 || k.EmbeddingModel == "" {
+		http.Error(w, "not ready", 503)
+		return
+	}
+	if err = s.Index.CheckCollection(ctx, rag.CollectionConfig{Dimensions: k.Dimensions, Replicas: 3, WriteConsistency: 2}); err != nil {
+		http.Error(w, "not ready", 503)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }

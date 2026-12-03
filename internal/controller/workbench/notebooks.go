@@ -34,7 +34,10 @@ type NotebookReconciler struct {
 
 func Setup(mgr ctrl.Manager, opts core.Options) error {
 	r := &NotebookReconciler{Client: mgr.GetClient(), Resolver: opts.Resolver, Apply: core.Apply}
-	return ctrl.NewControllerManagedBy(mgr).Named("workbench-notebooks").For(&api.AINotebooks{}).Complete(r)
+	if err := ctrl.NewControllerManagedBy(mgr).Named("workbench-notebooks").For(&api.AINotebooks{}).Complete(r); err != nil {
+		return err
+	}
+	return setupKnowledge(mgr, opts)
 }
 func (r *NotebookReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var n api.AINotebooks

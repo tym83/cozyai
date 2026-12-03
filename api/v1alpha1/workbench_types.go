@@ -139,6 +139,7 @@ type KnowledgeSource struct {
 }
 
 // AIKnowledgeBaseSpec declares ingestion, embedding and source permissions.
+// +kubebuilder:validation:XValidation:rule="self.embeddingModel == oldSelf.embeddingModel && self.dimensions == oldSelf.dimensions",message="embedding model and dimensions are immutable; create a new knowledge base"
 type AIKnowledgeBaseSpec struct {
 	// AnswerModel enables grounded answer generation through the gateway.
 	// +optional

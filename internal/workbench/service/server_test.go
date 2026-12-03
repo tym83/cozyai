@@ -74,3 +74,29 @@ func TestSearchBoundary(t *testing.T) {
 		t.Fatal("missing audit identity")
 	}
 }
+
+func TestReadinessChecksCollectionWithReaderKey(t *testing.T) {
+	schema := map[string]any{}
+	for _, key := range []string{"tenant", "knowledge_base", "document", "groups"} {
+		schema[key] = map[string]string{"data_type": "keyword"}
+	}
+	schema["acl_checked_at"] = map[string]string{"data_type": "integer"}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.Header.Get("api-key") != "reader" {
+			t.Error("readiness attempted mutation or lost reader identity")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"status": "green", "config": map[string]any{"params": map[string]any{"vectors": map[string]any{"size": 2, "distance": "Cosine"}, "replication_factor": 3, "write_consistency_factor": 2}}, "payload_schema": schema}})
+	}))
+	defer server.Close()
+	s := Server{Knowledge: func() (Knowledge, error) { return Knowledge{Name: "kb", EmbeddingModel: "embed", Dimensions: 2}, nil }, Index: rag.Qdrant{Collection: "kb", Client: rag.JSONClient{BaseURL: server.URL, APIKey: "reader", Transport: server.Client().Transport}}}
+	for _, code := range []int{200, 503} {
+		if code == 503 {
+			delete(schema, "groups")
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/readyz", nil))
+		if w.Code != code {
+			t.Fatalf("got %d want %d", w.Code, code)
+		}
+	}
+}

@@ -125,6 +125,11 @@ spec:
             - groundingModel
             - sources
             type: object
+            x-kubernetes-validations:
+            - message: embedding model and dimensions are immutable; create a new
+                knowledge base
+              rule: self.embeddingModel == oldSelf.embeddingModel && self.dimensions
+                == oldSelf.dimensions
           status:
             description: WorkbenchStatus acknowledges readiness only after dependent
               workloads do.

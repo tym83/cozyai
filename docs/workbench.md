@@ -2,8 +2,7 @@
 
 Status: **partial implementation, not a bank-ready release**. The repository now
 contains notebook reconciliation, a retrieval service and the MLflow draft export
-boundary. It does not yet contain the complete ingestion/connectors, knowledge-base
-reconciliation, LibreChat history protection or Langfuse integration. Do not enable
+boundary. It does not yet contain the complete ingestion/connectors, complete source synchronization, LibreChat history protection or Langfuse integration. Do not enable
 chat/history/traces on the assumption that these protections exist.
 
 ## Notebooks
@@ -106,7 +105,7 @@ admits REST only from same-namespace pods labelled `ai.aenix.io/qdrant-access:
 for retrieval and the write key only in trusted ingestion jobs. Telemetry and
 unlisted egress are disabled. TCP readiness proves only a listening socket;
 stand acceptance must query `/readyz` and `/cluster` with mTLS and demonstrate
-quorum recovery. Automatic controller-driven collection provisioning, snapshot export to the organization
+quorum recovery. Snapshot export to the organization
 bucket, restore testing and certificate rotation of peer connections remain
 release work; the snapshot staging directory is ephemeral, not a backup.
 
@@ -126,9 +125,10 @@ Project a `knowledge.json` file from the desired Kubernetes configuration:
 {"name":"policies","embeddingModel":"approved-embed","dimensions":1024,"groundingModel":"approved-judge","suspended":false}
 ```
 
-The service reloads this file on every call. Automatic AIKnowledgeBase → runtime
-projection and resource reconciliation are not yet implemented; the CRD alone
-does not install a working knowledge base.
+The service reloads this file on every call. The AIKnowledgeBase reconciler
+projects it automatically using the provider runtime configuration described below.
+Source ingestion is still pending, so the controller reports `RetrievalReady`
+separately and never treats this as a fully synchronized `Ready` knowledge base.
 
 `POST /v1/search` accepts only `{"query":"...","limit":10}` (limit 1–100), with
 an OIDC bearer token. Tenant/groups cannot be supplied in JSON. Issuer, audience,
@@ -212,6 +212,53 @@ keyword indexes `tenant`, `knowledge_base`, `document`, `groups`, plus integer
 no destructive repair. Repeated successful runs make no writes. A concurrent
 creation conflict is accepted only after reading back the requested shape.
 Completion requires observed indexes and green collection state; it is not proof
-of cluster topology or backup health. The controller-driven Job/projection is
-still pending. API contract references: [collection creation](https://api.qdrant.tech/v-1-14-x/api-reference/collections/create-collection),
+of cluster topology or backup health. The controller runs this command in a separate Job before starting serving pods. API contract references: [collection creation](https://api.qdrant.tech/v-1-14-x/api-reference/collections/create-collection),
 [payload indexing](https://qdrant.tech/documentation/manage-data/payload/).
+
+## Knowledge runtime controller
+
+Configure the provider-owned ConfigMap `cozy-ai/cozyai-workbench-runtime`
+(or the configured controller namespace) with one `<tenant-namespace>.json` entry.
+[Example](../examples/workbench/runtime.yaml) includes every required field; its
+synthetic image/CIDRs are placeholders and must not be deployed unchanged.
+Tenant CRs cannot select runtime images, IdP/group, upstream endpoints or Secret
+references. Unknown JSON fields, unpinned images, HTTP/credential-bearing URLs,
+shared reader/writer Secrets and unbounded egress are rejected before workload
+creation. Workbench secrets are never copied from the management cluster.
+
+Secret requirements in the resolved AppCluster namespace:
+
+| Runtime field | Secret keys / purpose |
+|---|---|
+| readKeySecret | `read-only-api-key`; retrieval only |
+| writeKeySecret | `api-key`; initialization Job only, separate Secret required |
+| servingTLSSecret | `tls.crt`, `tls.key`; SAN covers generated Service DNS, e.g. organization namespace wildcard |
+| clientTLSSecret | `tls.crt`, `tls.key`, `ca.crt`; outgoing mTLS identity and incoming client CA |
+| trustBundleSecret | `ca.crt`; upstream root bundle via SSL_CERT_FILE |
+
+The reconciler creates a UID-derived collection and resource names, projected
+knowledge/source ConfigMap, default-deny NetworkPolicy, initialization Job,
+two-replica Deployment, Service and PDB. The Job has no Kubernetes token and uses
+the writer key only. It must complete index validation before serving starts.
+Pods also have no API token, run non-root with read-only roots, and probe their
+own `/readyz` using mTLS and Service-name certificate verification. `/readyz`
+checks the live collection parameters/indexes with the reader key. Incoming
+requests require the same-namespace `ai.aenix.io/workbench-client: "true"` label
+plus mTLS/OIDC; outbound access is provider-defined CIDRs/ports and kube-system
+DNS only. Certificates and roots must be provisioned before deployment.
+
+Ownership is preflighted before derived-object writes. A provider-config removal
+or invalidation stops the prior runtime; image/connection changes require a new
+initialization Job before a new deployment. Failed Jobs require operator repair
+and retry (delete that owned failed Job, or update reviewed runtime settings).
+Embedding model/dimensions are immutable: create a new KB to re-embed. Answer and
+judge configuration can change independently. ConfigMaps are mounted without
+subPath and reloaded per request.
+
+Suspension and deletion remove derived routes, pods, Jobs/configuration/policy;
+the finalizer waits for removal. Organization namespaces, Secrets, PVCs and
+Qdrant data are retained. Recreating a CR gets a different UID/collection, so it
+cannot expose retained data. Retention/erasure and snapshot policy still require
+the organization's data lifecycle integration. `RetrievalReady=True` acknowledges
+the initialized index and current deployment; `Ready=False/IngestionPending`
+explicitly records that source connectors/synchronization are not yet wired.

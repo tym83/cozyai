@@ -43,7 +43,12 @@ func run() error {
 	clientCert := flag.String("client-cert", "/etc/workbench/mtls/tls.crt", "Workload mTLS client certificate for gateway and Qdrant")
 	clientKey := flag.String("client-key", "/etc/workbench/mtls/tls.key", "Workload mTLS client key")
 	clientCA := flag.String("client-ca", "/etc/workbench/mtls/ca.crt", "CA authenticating incoming ingress/service certificates")
+	probe := flag.Bool("probe-ready", false, "Probe this pod's mTLS readiness endpoint")
+	probeName := flag.String("probe-server-name", "", "TLS service identity for the local readiness probe")
 	flag.Parse()
+	if *probe {
+		return probeReady(*probeName, *clientCert, *clientKey)
+	}
 	if *tenant == "" || *group == "" || *audience == "" || *collection == "" {
 		return errors.New("tenant, group, audience and collection are required")
 	}
@@ -105,4 +110,29 @@ func run() error {
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}
+}
+
+func probeReady(serverName, certPath, keyPath string) error {
+	if serverName == "" {
+		return errors.New("probe TLS server name required")
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return errors.New("probe credentials unavailable")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	defer transport.CloseIdleConnections()
+	// Local probes must never send mTLS credentials through an external proxy.
+	transport.Proxy = nil
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName, Certificates: []tls.Certificate{cert}}
+	client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Get("https://127.0.0.1:8443/readyz")
+	if err != nil {
+		return errors.New("readiness probe failed")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		return errors.New("knowledge runtime is not ready")
+	}
+	return nil
 }

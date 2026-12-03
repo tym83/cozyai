@@ -628,8 +628,9 @@ and backend-specific overlays live in `config/observability`; see `docs/observab
   setup slice. It writes only status/finalizer and its UID-owned JupyterHub
   HelmRelease in the resolved **AppCluster**. Other cluster kinds fail closed.
 - `AIKnowledgeBase` declares source identities, embedding dimensions/model,
-  grounding model/threshold and bounded synchronization cadence. Its runtime
-  projection/reconciler is not implemented yet; creating a CR is not readiness.
+  grounding model/threshold and bounded synchronization cadence. Its reconciler projects provider-approved runtime configuration and creates an
+  index initialization Job plus retrieval runtime. `RetrievalReady` is separate
+  from `Ready`; source ingestion is not yet connected.
 - `internal/workbench` owns reusable retrieval, ingestion and draft-registry
   functions. It does not import another component's private implementation.
   Gateway calls use its documented HTTPS OpenAI API and the user's bearer token
@@ -661,3 +662,11 @@ configuration changes invalidate the result. No history is persisted by this
 endpoint. The writer-only `workbench-index` command creates missing collections
 and mandatory ACL indexes; it never alters mismatched existing schemas or drops
 data. This command is separate from the read-only retrieval runtime.
+
+Knowledge runtime provider configuration lives only in the controller-namespace
+ConfigMap `cozyai-workbench-runtime`, keyed by `<tenant>.json`. Tenant CRs cannot
+choose runtime trust/credential parameters. Reader and writer keys must be in
+separate workload Secrets. Resource/collection identity includes the CR UID;
+foreign objects are not adopted. The finalizer removes owned runtime objects,
+retaining namespace, Secrets, volumes and index data. Root Ready remains false
+until source ingestion is implemented. Embedding model/dimensions are immutable.
