@@ -59,6 +59,15 @@ func TestPostgresOutboxRetriesStableIDs(t *testing.T) {
 			t.Fatal("retry changed event ID")
 		}
 	}
+	if fixture := os.Getenv("COZYAI_AUDIT_CONTRACT_FIXTURE"); fixture != "" {
+		payload, err := json.Marshal(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(fixture, payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var pending int
 	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM guardrail_audit_outbox WHERE delivered_at IS NULL").Scan(&pending); err != nil || pending != 0 {
 		t.Fatal(pending, err)

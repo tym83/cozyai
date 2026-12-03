@@ -38,3 +38,12 @@ tests, real Python worker CI, and `tests/e2e/guardrails.py` against the stand.
 repeat it with `--expect-destroyed` after system deletion. AEP WORM verification
 is an integration gate owned by the installed collector;
 unit tests of the outbox do not establish end-to-end SIEM delivery.
+
+CI also exports the actual 100-event Postgres batch with
+`COZYAI_AUDIT_CONTRACT_FIXTURE` and executes
+`tests/contracts/guardrails-aep-audit.sh /path/to/pinned/aep`.
+Require 100 unique logical IDs after replay, valid sealed-chain verification,
+0 accepted unauthorized batches and rejection of one modified event. AEP may
+retain duplicate deliveries in its append-only chain; deduplication uses logical
+IDs. This cross-repository contract gate is distinct from deployed WORM/SIEM
+retention and receipt verification.

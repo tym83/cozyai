@@ -1,0 +1,69 @@
+package audit
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestGuardrailsOutboxContract(t *testing.T) {
+	raw, err := os.ReadFile(os.Getenv("COZYAI_AUDIT_CONTRACT_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original []Event
+	if err = json.Unmarshal(raw, &original); err != nil || len(original) != 100 {
+		t.Fatalf("invalid fixture count=%d err=%v", len(original), err)
+	}
+	spool := openTest(t)
+	token := strings.Repeat("contract-only-", 3)
+	receiver := Receiver{Spool: spool, Credentials: []Credential{{Token: token, Source: "cozyai.guardrails", Path: "/cozyai"}}}
+	send := func(token string) int {
+		req := httptest.NewRequest("POST", "/cozyai", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		receiver.ServeHTTP(response, req)
+		return response.Code
+	}
+	if send("wrong") != 401 || len(spool.Pending()) != 0 {
+		t.Fatal("unauthenticated audit accepted")
+	}
+	if send(token) != 204 {
+		t.Fatal("guardrails wire batch rejected")
+	}
+	first := spool.Pending()
+	if len(first) != 100 {
+		t.Fatalf("lost events: %d", len(first))
+	}
+	if send(token) != 204 {
+		t.Fatal("retry rejected")
+	}
+	// The collector is append-only/at-least-once. Stable logical IDs allow
+	// downstream consumers to deduplicate without discarding audit evidence.
+	all := spool.Pending()
+	unique := map[string]bool{}
+	for _, event := range all {
+		unique[event.ID] = true
+	}
+	if len(unique) != 100 {
+		t.Fatal("retry changed logical event identities")
+	}
+
+	for i, event := range first {
+		if event.ID != Digest([]string{"cozyai.guardrails", original[i].ID}) || event.Action != original[i].Action || event.Organization != original[i].Organization || len(event.Details) != 0 {
+			t.Fatal("metadata identity changed")
+		}
+	}
+	tail := first[len(first)-1].Hash
+	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err != nil {
+		t.Fatal("valid chain rejected", err)
+	}
+	first[50].Action = "content.access.tampered"
+	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err == nil {
+		t.Fatal("modified event accepted")
+	}
+	t.Log("E4: 100 outbox events accepted, retry logical IDs stable, unauthorized batch rejected, sealed chain verified, tampered event rejected")
+}

@@ -138,6 +138,23 @@ jobs:
           export KUBECONFIG="$HOME/.kube/config"
           set -o pipefail
           go test -count=1 -timeout=6m -run TestKubernetesContentLifecycle -v ./internal/controller/contentkeys | tee guardrails-lifecycle.txt
+      - name: Export actual Postgres outbox wire batch
+        env:
+          COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: |
+          export COZYAI_AUDIT_CONTRACT_FIXTURE="$RUNNER_TEMP/guardrails-audit.json"
+          go test -count=1 -run TestPostgresOutboxRetriesStableIDs -v ./internal/contentlog
+      - uses: actions/checkout@v4
+        with:
+          repository: tym83/aep
+          ref: cf6e485f99cba6f36314261d3e4ae22d512762e9
+          path: .aep-contract
+          persist-credentials: false
+      - name: Actual AEP receiver, retry identity and tamper verification
+        run: |
+          export COZYAI_AUDIT_CONTRACT_FIXTURE="$RUNNER_TEMP/guardrails-audit.json"
+          set -o pipefail
+          tests/contracts/guardrails-aep-audit.sh "$PWD/.aep-contract" | tee -a guardrails-lifecycle.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

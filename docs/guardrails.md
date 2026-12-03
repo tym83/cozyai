@@ -152,3 +152,12 @@ outages, recovery, same-name recreation and tier namespace cascading deletion.
 The owning AISystem task's CRD is pinned for this isolated test; no shared workshop
 CRDs or applications are modified. It does not replace verification of AEP's
 organization-to-tier deletion trigger. See S3 for the opt-in standalone driver.
+
+The E4 contract gate exports 100 real Postgres outbox records after an outage
+and submits that exact batch to the pinned AEP receiver through a Go test overlay.
+It checks authentication, stable logical IDs on replay, intact metadata, valid
+hash-chain verification and rejection of a modified event. AEP is append-only
+and may retain repeated delivery; consumers deduplicate by logical event ID,
+not chain hash. This gate does not assert physical WORM retention or external
+SIEM delivery. The runner requires an explicit test-pass record, so an empty
+Go test selection cannot silently satisfy it.
