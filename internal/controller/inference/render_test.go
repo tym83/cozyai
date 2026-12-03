@@ -3,6 +3,8 @@ package inference
 import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"strings"
@@ -39,6 +41,13 @@ func TestRevisionRendering(t *testing.T) {
 			}
 			if tc.backend != api.BackendTriton && (strings.Join(d.Spec.Template.Spec.Containers[0].Command, " ") != "vllm serve" || d.Spec.Template.Spec.Containers[0].Args[0] != "/models/base") {
 				t.Fatal("runtime command does not match pinned vLLM CLI")
+			}
+			if tc.gpu || tc.backend == api.BackendTriton {
+				for _, env := range d.Spec.Template.Spec.Containers[0].Env {
+					if env.Name == "OMP_NUM_THREADS" || env.Name == "VLLM_CPU_OMP_THREADS_BIND" {
+						t.Fatal("CPU vLLM thread policy applied to another runtime")
+					}
+				}
 			}
 			if *d.Spec.Template.Spec.AutomountServiceAccountToken {
 				t.Fatal("API token mounted")
@@ -114,6 +123,27 @@ func TestAdapterBaseBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ValidateAdapter(tc.artifact, revisions) == nil; got != tc.valid {
 				t.Fatalf("accepted=%v", got)
+			}
+		})
+	}
+}
+
+func TestCPUThreadsRespectContainerQuota(t *testing.T) {
+	pin := "image@sha256:" + strings.Repeat("a", 64)
+	for _, tc := range []struct{ cpu, want string }{{"250m", "1"}, {"1", "1"}, {"1500m", "1"}, {"4", "4"}} {
+		t.Run(tc.cpu, func(t *testing.T) {
+			e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "cpu", Namespace: "tenant-a", UID: "cpu"}}
+			compute := core.Compute{Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(tc.cpu)}}}
+			d, _, err := RenderRevision(e, "base", "tenant-a", Artifact{Digest: "sha256:" + strings.Repeat("b", 64), Format: "safetensors"}, nil, compute, 1, core.Options{Images: core.Images{Downloader: pin, VLLMCPU: pin}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := map[string]string{}
+			for _, v := range d.Spec.Template.Spec.Containers[0].Env {
+				env[v.Name] = v.Value
+			}
+			if env["OMP_NUM_THREADS"] != tc.want || env["VLLM_CPU_OMP_THREADS_BIND"] != "nobind" {
+				t.Fatalf("CPU thread policy: %v", env)
 			}
 		})
 	}

@@ -151,6 +151,14 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		args = append(args, adapter.Name+"="+root)
 	}
 	engine := corev1.Container{Name: "engine", Image: image, Command: []string{"vllm", "serve"}, Args: args, Resources: compute.Resources, Ports: []corev1.ContainerPort{{Name: "http", ContainerPort: 8000}}, VolumeMounts: []corev1.VolumeMount{{Name: "weights", MountPath: "/models", ReadOnly: true}, {Name: "work", MountPath: "/tmp"}}, Env: []corev1.EnvVar{{Name: "HF_HUB_OFFLINE", Value: "1"}, {Name: "HF_HUB_DISABLE_TELEMETRY", Value: "1"}, {Name: "VLLM_NO_USAGE_STATS", Value: "1"}}, ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: probe, Port: intstr.FromInt32(8000)}}}}
+	if e.Spec.GPU == nil && e.Spec.Backend != api.BackendTriton {
+		// The CPU runtime's auto affinity sees host cores, not the cgroup CPU
+		// quota. Honor the container budget instead of spawning host-sized pools.
+		threads := max(int64(1), compute.Resources.Limits.Cpu().MilliValue()/1000)
+		engine.Env = append(engine.Env,
+			corev1.EnvVar{Name: "VLLM_CPU_OMP_THREADS_BIND", Value: "nobind"},
+			corev1.EnvVar{Name: "OMP_NUM_THREADS", Value: strconv.FormatInt(threads, 10)})
+	}
 	if e.Spec.Backend == api.BackendTriton {
 		engine.Command = []string{"tritonserver"}
 		engine.Args = args[1:]
