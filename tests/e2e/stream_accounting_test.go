@@ -47,7 +47,9 @@ func streamDrain(t *testing.T, r *result) {
 		}
 	}
 	r.Measured["streamChunks"] = chunks
-	r.Measured["streamSeconds"] = time.Since(started).Seconds()
+	if !started.IsZero() {
+		r.Measured["streamSeconds"] = time.Since(started).Seconds()
+	}
 	r.Measured["finished"] = finished
 	if stream.Err() != nil || !finished || chunks < 2 || !patched {
 		t.Fatal("stream did not survive drain/scale-to-zero settings")
