@@ -149,6 +149,21 @@ jobs:
           export KUBECONFIG="$HOME/.kube/config"
           set -o pipefail
           go test -count=1 -timeout=6m -run TestKubernetesContentLifecycle -v ./internal/controller/contentkeys | tee guardrails-lifecycle.txt
+      - name: Install pinned AEP ChangeRequest schema
+        run: |
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/tym83/aep/cf6e485f99cba6f36314261d3e4ae22d512762e9/config/crd/aep.aenix.io_changerequests.yaml -o /tmp/changerequests.yaml
+          kubectl apply -f /tmp/changerequests.yaml
+          kubectl wait --for=condition=Established crd/changerequests.aep.aenix.io --timeout=60s
+      - name: Approved content HTTP access with real transit and journal
+        env:
+          COZYAI_CONTENT_LIFECYCLE_E2E: '1'
+          COZYAI_TEST_OPENBAO_URL: http://localhost:8200
+          COZYAI_TEST_OPENBAO_TOKEN: guardrails-test-only
+          COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: |
+          export KUBECONFIG="$HOME/.kube/config"
+          set -o pipefail
+          go test -count=1 -timeout=3m -run TestKubernetesContentHTTP -v ./internal/guardrails | tee -a guardrails-lifecycle.txt
       - name: Export actual Postgres outbox wire batch
         env:
           COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable

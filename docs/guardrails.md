@@ -163,3 +163,11 @@ and may retain repeated delivery; consumers deduplicate by logical event ID,
 not chain hash. This gate does not assert physical WORM retention or external
 SIEM delivery. The runner requires an explicit test-pass record, so an empty
 Go test selection cannot silently satisfy it.
+
+`TestKubernetesContentHTTP` exercises the same content HTTP handler used by
+cmd/guardrails with mandatory client TLS, real Kubernetes ChangeRequest storage,
+Postgres and OpenBao. It verifies anonymous/invalid identity, missing approval,
+wrong actor, revoked approval, destroyed key and injected audit-commit failure
+all disclose zero content; one approved read returns plaintext only after its
+audit is durable. The human TokenReview response is a fixture; this does not
+certify the bank's identity provider or AEP approval issuance workflow.

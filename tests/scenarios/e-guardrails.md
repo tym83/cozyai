@@ -48,3 +48,13 @@ Require 100 unique logical IDs after replay, valid sealed-chain verification,
 retain duplicate deliveries in its append-only chain; deduplication uses logical
 IDs. This cross-repository contract gate is distinct from deployed WORM/SIEM
 retention and receipt verification.
+
+`TestKubernetesContentHTTP` in the lifecycle CI job verifies the production HTTP
+handler with real ChangeRequest storage, Postgres and transit, plus client TLS.
+Require 0 plaintext bytes on missing mTLS, anonymous/invalid identity, missing or
+revoked approval, wrong actor, destroyed key and injected disclosure-audit failure.
+An approved read must return the exact fixture and have 1 committed disclosure
+event before HTTP completion. All HTTP responses use Cache-Control: no-store.
+The human TokenReview response is a fixture; live IdP/approval issuance remains
+a deployed acceptance check. Run with the lifecycle opt-in environment variables
+against an explicitly disposable cluster containing the pinned ChangeRequest CRD.

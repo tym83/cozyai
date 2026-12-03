@@ -70,22 +70,7 @@ func run() error {
 	auth := guardrails.Auth{Kubernetes: kube, GatewayUser: *caller}
 	mux := http.NewServeMux()
 	mux.Handle("/internal/guardrails/v1/check", auth.Protect(svc))
-	mux.HandleFunc("GET /internal/guardrails/v1/content/{tenant}/{id}", func(w http.ResponseWriter, r *http.Request) {
-		actor, err := auth.Identity(r)
-		if err != nil {
-			http.Error(w, "forbidden", 403)
-			return
-		}
-		plain, err := store.Read(r.Context(), guardrails.ChangeRequests{Reader: cl}, actor, r.PathValue("tenant"), r.PathValue("id"), r.URL.Query().Get("request"))
-		if err != nil {
-			_ = store.Audit(r.Context(), "content.access.denied", actor, r.PathValue("tenant"), r.PathValue("id"))
-			http.Error(w, "content access denied", 403)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(plain)
-	})
+	mux.Handle("GET /internal/guardrails/v1/content/{tenant}/{id}", guardrails.ContentHandler{Auth: auth, Store: store, Grants: guardrails.ChangeRequests{Reader: cl}})
 	latency := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "cozyai_guardrails_check_seconds", Help: "Inspection latency including audit and encryption.", Buckets: []float64{.01, .025, .05, .1, .25, .5, 1, 2, 5}})
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(latency)
