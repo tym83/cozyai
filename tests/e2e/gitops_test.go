@@ -203,14 +203,17 @@ func gitopsOwnership(t *testing.T, r *result) {
 	if json.Unmarshal(raw, &exported) != nil {
 		t.Fatal("invalid exported manifest")
 	}
+	exportSanitized := true
 	for _, field := range []string{"status", "uid", "resourceVersion", "managedFields"} {
 		if exported[field] != nil {
+			exportSanitized = false
 			t.Error("export contains runtime field", field)
 		}
 	}
 	metadata, _ := exported["metadata"].(map[string]any)
 	for _, field := range []string{"uid", "resourceVersion", "managedFields"} {
 		if metadata[field] != nil {
+			exportSanitized = false
 			t.Error("export metadata contains runtime field", field)
 		}
 	}
@@ -234,15 +237,17 @@ func gitopsOwnership(t *testing.T, r *result) {
 	if id == "" {
 		t.Fatal("GitOps projection missing")
 	}
-	for _, keyID := range []string{created.ID, id} {
+	writeStatuses := map[string]int{}
+	for source, keyID := range map[string]string{"apiIssued": created.ID, "gitopsProjected": id} {
 		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
 		code, raw, err := tenantRequest(ctx, "tenant-aicust1", token, "DELETE", "/admin/v1/keys/"+keyID, nil)
 		c()
+		writeStatuses[source] = code
 		if err != nil || code != 409 || !bytes.Contains(raw, []byte("managed_by_gitops")) {
 			t.Errorf("GitOps handoff write HTTP %d; expected 409 managed_by_gitops", code)
 		}
 	}
-	r.Measured["exportSanitized"] = true
-	r.Measured["managedWriteHTTP"] = 409
+	r.Measured["exportSanitized"] = exportSanitized
+	r.Measured["managedWriteHTTP"] = writeStatuses
 }
 func init() { drivers["G6"] = gitopsRebuild; drivers["G7"] = gitopsOwnership }
