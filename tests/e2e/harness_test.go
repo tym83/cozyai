@@ -134,6 +134,10 @@ func runScenario(t *testing.T, id string) {
 			t.Error("persist scenario result", err)
 		}
 	})
+	// A stand run can overlap the next merged component deployment. Resolve
+	// readiness and immutable source again for each sequential scenario.
+	suite.components = map[string]string{}
+	suite.images = map[string]string{}
 	var missing []string
 	for _, component := range s.Components {
 		state := componentState(component)

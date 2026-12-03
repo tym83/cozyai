@@ -21,7 +21,7 @@ fi
 # rebase or edit happens while this deployment is waiting for Flux.
 SNAPSHOT="$(mktemp -d "${TMPDIR:-/tmp}/cozyai-deploy.XXXXXX")"
 trap 'rm -rf "$SNAPSHOT"' EXIT
-git -C "$SOURCE_DIR" archive "$REV" stand | tar -x -C "$SNAPSHOT"
+git -C "$SOURCE_DIR/.." archive "$REV" stand | tar -x -C "$SNAPSHOT"
 DIR="$SNAPSHOT/stand"
 K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
 # Namespace and the narrowly scoped root-ingress policy are bootstrap objects.
