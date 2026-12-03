@@ -16,6 +16,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/podaccess"
 	"github.com/tym83/cozyai/internal/workload"
 	"golang.org/x/crypto/ssh"
@@ -109,8 +110,8 @@ func run() error {
 	group.Go(func() error { return s.ServeTCP(ctx, tcpListener, tlsCfg) })
 	health := http.NewServeMux()
 	health.Handle("/metrics", promhttp.Handler())
-	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
-	health.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	health.HandleFunc("/healthz", platformhealth.Identity("pod-access"))
+	health.HandleFunc("/readyz", platformhealth.Identity("pod-access"))
 	for addr, handler := range map[string]http.Handler{":8080": s.Handler(), ":8081": health} {
 		srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
 		group.Go(func() error {
