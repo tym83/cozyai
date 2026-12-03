@@ -111,8 +111,9 @@ namespace-local OTEL Secret in each workload namespace, set
 The generated inference NetworkPolicy permits only these destinations on TCP
 443; use a public HTTPS ingress on that port. No telemetry credential is given
 to the model engine. Downloader uses the shared Python three-signal wrapper;
-model-artifact and both proxy modes use the Go SDK. The chart pins signed controller and downloader images implementing these
-settings. When overriding images, publish and pin compatible builds; older
+model-artifact and both proxy modes use the Go SDK. The charts pin signed multi-architecture images for controller/proxies,
+downloader/model-artifact, evaluation, gateway, serverless, meter, meter-agent,
+sandbox-api and pod-access implementing these settings. When overriding images, publish and pin compatible builds; older
 images do not implement the added flags or SDK.
 
 The merged GPUPod `pod-access` service consumes the same opt-in platform Secret
@@ -126,3 +127,9 @@ Bootstrap integration preserves its controller setup and GitOps admission server
 The GitOps webhook uses metadata-only HTTP telemetry; the `cozyai export` CLI
 emits the standard lifecycle signals as `cozyai-cli` and flushes before exit.
 Exported manifests and admission request bodies are not telemetry attributes.
+
+Gateway and serverless retain their dedicated mTLS listeners and SPIFFE identity
+checks when telemetry is enabled. The same HTTP instrumentation covers both
+public and mTLS handlers; it does not replace authentication or expose certificate
+contents. The TLS handshake integration test covers valid, missing and expired
+client certificates through the telemetry wrapper.

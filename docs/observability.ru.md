@@ -83,3 +83,10 @@ HTTP spans без WebSocket-токенов, URL и содержимого тер
 GitOps webhook использует HTTP-телеметрию только с метаданными; CLI `cozyai export`
 передаёт стандартные lifecycle-сигналы как `cozyai-cli` и завершает экспорт перед
 выходом. Манифесты и тела admission-запросов не добавляются в атрибуты телеметрии.
+
+Чарты закрепляют подписанные multi-arch образы controller/proxy, downloader/model-artifact,
+evaluation, gateway, serverless, meter, meter-agent, sandbox-api и pod-access
+с поддержкой телеметрии. Gateway и serverless сохраняют отдельные mTLS listeners
+и проверку SPIFFE; HTTP instrumentation применяется и к ним. Проверка TLS handshake
+через обёртку покрывает действительный, отсутствующий и просроченный клиентский
+сертификат. Содержимое сертификатов не добавляется в телеметрию.

@@ -32,12 +32,12 @@ images:
     digest: sha256:f2d2d28932120e0f31bfb715a1c5f67ed07c9ea2b1d4c4acd8961de8f3a35644
   gateway:
     repository: ghcr.io/tym83/cozyai-gateway
-    tag: sha-913ca6f3dde470fd9ed56d9ad38bf802e0b05fc3
-    digest: sha256:607c768a323d027c711c2ba524851cd3e201c13123002510e267edc81b84f950
+    tag: sha-25ad727a59f01bcd7b417cfa6962619ef987b014
+    digest: sha256:000466a2c100f41fe061a64319736f6353b6c60aee441fb154fc37c3bf6adecd
   serverless:
     repository: ghcr.io/tym83/cozyai-serverless
-    tag: sha-913ca6f3dde470fd9ed56d9ad38bf802e0b05fc3
-    digest: sha256:13fe553d01db315145f3e493e4f29203b1e9bd1b9e983e41c815cd9efcf263e3
+    tag: sha-25ad727a59f01bcd7b417cfa6962619ef987b014
+    digest: sha256:5ccbd46079707e4b1d40b163ad065c25d3e3bf04b69150ce94935c45c7458500
   meter:
     repository: ghcr.io/tym83/cozyai-meter
     tag: sha-913ca6f3dde470fd9ed56d9ad38bf802e0b05fc3
