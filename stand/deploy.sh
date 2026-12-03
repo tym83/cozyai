@@ -23,6 +23,7 @@ printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai
 "${K[@]}" apply --validate=false -f "$DIR/platform/ingress-egress.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/gateway-egress.yaml"
 "$DIR/platform/secrets.sh"
+python3 "$DIR/platform/audit.py"
 apply_release_document() {
   python3 - "$DIR/platform/release.yaml" "$REV" "$1" "$IMAGE_REV" <<'PYDOC' | "${K[@]}" apply --validate=false -f -
 import pathlib, sys
