@@ -269,7 +269,7 @@ func Run(ctx context.Context, o Options) error {
 		if err != nil {
 			return err
 		}
-		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: agentAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
+		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: agentAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Accounting: s.ExternalAccounting(), Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()

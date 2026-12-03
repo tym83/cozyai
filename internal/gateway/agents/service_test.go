@@ -105,7 +105,7 @@ func fixture(t *testing.T) (*Service, store.APIKey, *ai.AgentPolicy, *mcpFake) {
 	m := &mcpFake{}
 	s := &Service{Reader: c, Guard: guardFunc(func(context.Context, guardrails.Request) (guardrails.Decision, error) {
 		return guardrails.Decision{Action: "allow"}, nil
-	}), Audit: &auditFake{}, Limits: limiterFake{}, Exchange: &exchangeFake{}, MCP: m, Identity: authFake{identity.User{Subject: "alice", Memberships: []identity.Membership{{Tenant: "tenant-bank", Role: identity.RoleUse}}}}, Models: &modelFake{}}
+	}), Audit: &auditFake{}, Limits: limiterFake{}, Exchange: &exchangeFake{}, MCP: m, Identity: authFake{identity.User{Subject: "alice", Memberships: []identity.Membership{{Tenant: "tenant-bank", Role: identity.RoleUse}}}}, Models: &modelFake{}, Accounting: accountingFake{}}
 	return s, store.APIKey{AgentPolicy: "analyst", ID: "key", Tenant: "tenant-bank", Owner: "alice", OwnerKind: "user"}, p, m
 }
 func request(s *Service, k store.APIKey, body, path string) *httptest.ResponseRecorder {
@@ -465,3 +465,14 @@ func TestDelegationIssuerIsolation(t *testing.T) {
 		})
 	}
 }
+
+// Service governance tests isolate billing through its mandatory interface.
+type accountingFake struct{}
+
+func (accountingFake) Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message) (Reservation, error) {
+	return reservationFake{}, nil
+}
+
+type reservationFake struct{}
+
+func (reservationFake) Complete(context.Context, json.RawMessage, error) error { return nil }

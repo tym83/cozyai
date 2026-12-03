@@ -529,3 +529,16 @@ namespace RBAC also protects enrollment/defaults from tenant writes.
   time-slicing uses renamed `nvidia.com/gpu.shared` units and declares replicas.
   Meter-agent counts these allocated units separately by GPUClass; NIC/RDMA
   resources are excluded. DCGM utilization does not determine billing.
+### External-provider token accounting (agents)
+
+Agent Azure/Bedrock routes reserve through the same key/tenant Valkey admission
+as internal inference, with additional UsagePolicy organization/provider caps.
+`RateCard.spec.externalTokens.azure/bedrock` isolates external model namespaces;
+`ai.aenix.io/rate-card-series` still selects the tenant's tariff.
+Token events add provider, cacheWriteInputTokens, rateCardSeries, ratedCost and
+uncertain. RatedCost is a trusted immutable producer snapshot; export Pricing
+remains meter-owned. An uncertain event's snapshot is a budget hold and must
+never be invoiced as estimated cloud usage. AEP rows retain category AI and add
+provider/model tags; uncertain rows have zero cost and hold metadata.
+See [external-provider billing](external-provider-billing.md) for configuration,
+normalization, recovery and the executable K16-B acceptance checks.
