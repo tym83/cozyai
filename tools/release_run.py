@@ -59,7 +59,7 @@ def generate(root, commit, run_id):
         raise ValueError("FIPS tests did not pass")
     passed_packages = {e.get("Package") for e in events if e.get("Action") == "pass" and not e.get("Test")}
     required_packages = {"github.com/tym83/cozyai/internal/" + name for name in
-                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise", "guardrails", "contentlog")}
+                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise", "guardrails", "contentlog", "orgpolicy", "organizationapi")}
     if not required_packages.issubset(passed_packages):
         raise ValueError("FIPS key-path package coverage is incomplete")
     passed_tests = {e.get("Test") for e in events if e.get("Action") == "pass"}

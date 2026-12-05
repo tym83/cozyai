@@ -142,7 +142,7 @@ jobs:
           GODEBUG: fips140=only
           COZYAI_TEST_VALKEY_ADDR: localhost:6379
           COZYAI_TEST_REDIS: localhost:6379
-        run: go test -count=1 ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog
+        run: go test -count=1 ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog ./internal/orgpolicy ./internal/organizationapi
       - run: make hardening-test
       - name: CIS profile for every chart
         run: |
