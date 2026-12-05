@@ -4,6 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
     HOME=/tmp OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 COPY images/workbench-parser/requirements.lock /requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r /requirements.lock
+COPY images/workbench-parser/qualify_numpy.py /qualify_numpy.py
+RUN python /qualify_numpy.py && rm /qualify_numpy.py
 COPY images/workbench-parser/worker.py /worker.py
 COPY images/workbench-parser/transfer.py /transfer.py
 USER 65532:65532

@@ -252,3 +252,20 @@ immutability. Envtest has no kube-controller-manager: type-check **status** is
 supplied by the fixture, while CEL compilation, admission enforcement, dry-run
 activation and authorization are real. Worker deployment, base Lease RBAC and retained spool/health integration are
 provided by KnowledgeReconciler. Broker-mode workers have no workload-write permissions.
+
+### NumPy distribution exclusion
+
+The image build verifies NumPy 2.5.5 and removes only
+`numpy/_core/tests/data/umath-validation-set-exp.csv` (CC0 test data), requiring
+SHA-256 `ad401621bbf278a87dacf7e9da7d19abb00aabf9ef1e981b8332e3025961b1e9`.
+Version/hash drift or a non-regular file fails the build. Runtime files and all
+license notices are retained; `/usr/share/cozyai/numpy-distribution.json` records
+the exclusion. NumPy's own full test-data suite is not part of this runtime image.
+
+Upstream source review: NumPy v2.5.5 pins Highway
+`ee36c837129310be19c17c9108c6dc3f6ae06942`. Its CC0 `random-inl.h` is referenced by
+`hwy/contrib/random/random_test.cc`; NumPy's Meson runtime source list does not
+include that test. Splitmix64 references are benchmark/test-data generators.
+These findings and the dataset exclusion narrow the license review; they do not
+assert completed qualification of all wheels, compiled objects or the final
+image/SBOM. Automatic parser publication remains disabled pending that review.
