@@ -14,6 +14,16 @@ type inventoryFixture struct {
 	c                              DiscoveryCheckpoint
 	beginErr, sourceErr, commitErr error
 	commits, discoveries           int
+	restarts                       int
+	restartErr                     error
+}
+
+func (f *inventoryFixture) RestartDiscovery(_ context.Context, c DiscoveryCheckpoint) error {
+	if c != f.c {
+		return errors.New("wrong checkpoint")
+	}
+	f.restarts++
+	return f.restartErr
 }
 
 func (f *inventoryFixture) BeginDiscovery(context.Context, string, string, string) (DiscoveryCheckpoint, error) {
@@ -37,7 +47,7 @@ func (f *inventoryFixture) Discover(_ context.Context, after string, limit int) 
 }
 
 func TestInventory(t *testing.T) {
-	for _, name := range []string{"success", "not-due", "foreign", "source-error", "config-change", "commit-error", "cancelled"} {
+	for _, name := range []string{"success", "not-due", "foreign", "source-error", "config-change", "commit-error", "cancelled", "expired", "restart-error", "expired-config-change"} {
 		t.Run(name, func(t *testing.T) {
 			f := &inventoryFixture{c: DiscoveryCheckpoint{Tenant: "bank", KnowledgeUID: "kb", Source: "source", Revision: "config", Cursor: "cursor", Generation: 1}}
 			ctx, cancel := context.WithCancel(t.Context())
@@ -46,7 +56,7 @@ func TestInventory(t *testing.T) {
 			i := Inventory{Audit: &auditFixture{}, Tenant: "bank", KnowledgeUID: "kb", Source: "source", Store: f, Resolve: func(context.Context) (InventoryBinding, error) {
 				calls++
 				revision := "config"
-				if name == "config-change" && calls > 1 {
+				if (name == "config-change" && calls > 1) || (name == "expired-config-change" && calls > 2) {
 					revision = "new"
 				}
 				if name == "cancelled" && calls > 1 {
@@ -55,6 +65,11 @@ func TestInventory(t *testing.T) {
 				return InventoryBinding{Revision: revision, IntervalSeconds: 300, Source: f}, nil
 			}}
 			switch name {
+			case "expired", "restart-error", "expired-config-change":
+				f.sourceErr = connectors.ErrCursorExpired
+				if name == "restart-error" {
+					f.restartErr = errors.New("restart rejected")
+				}
 			case "not-due":
 				f.beginErr = pgx.ErrNoRows
 			case "foreign":
@@ -65,7 +80,7 @@ func TestInventory(t *testing.T) {
 				f.commitErr = errors.New("SECRET database error")
 			}
 			_, err := i.Once(ctx)
-			good := name == "success" || name == "not-due"
+			good := name == "success" || name == "not-due" || name == "expired"
 			if good && err != nil || !good && !errors.Is(err, ErrInventory) {
 				t.Fatal(err)
 			}
@@ -75,6 +90,13 @@ func TestInventory(t *testing.T) {
 			}
 			if f.commits != want {
 				t.Fatal("unexpected checkpoint commit", f.commits)
+			}
+			wantRestarts := 0
+			if name == "expired" || name == "restart-error" {
+				wantRestarts = 1
+			}
+			if f.restarts != wantRestarts {
+				t.Fatal("unexpected restart", f.restarts)
 			}
 			if (name == "not-due" || name == "foreign") && f.discoveries != 0 {
 				t.Fatal("unauthorized discovery")

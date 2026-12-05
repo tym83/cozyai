@@ -100,3 +100,20 @@ func (q Queue) CommitDiscovery(ctx context.Context, c DiscoveryCheckpoint, refs 
 func validCursor(s string) bool {
 	return len(s) <= 2048 && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
+
+// RestartDiscovery fences an expired remote cursor without deleting committed
+// source jobs or granting document access. A stale worker cannot reset a newer
+// configuration/generation or a checkpoint advanced by a concurrent worker.
+func (q Queue) RestartDiscovery(ctx context.Context, c DiscoveryCheckpoint) error {
+	if c.Tenant != q.Tenant || !q.valid(Key{c.KnowledgeUID, c.Source, inventoryIdentity}, c.Revision) || c.Generation < 1 || c.Cursor == "" || !validCursor(c.Cursor) {
+		return ErrDiscoveryChanged
+	}
+	result, err := q.Pool.Exec(ctx, `UPDATE workbench_discovery SET generation=generation+1,cursor='',complete=false,next_at=clock_timestamp() WHERE tenant=$1 AND knowledge_uid=$2 AND source=$3 AND revision=$4 AND generation=$5 AND cursor=$6 AND NOT complete`, q.Tenant, c.KnowledgeUID, c.Source, c.Revision, c.Generation, c.Cursor)
+	if err != nil {
+		return fmt.Errorf("discovery: restart: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return ErrDiscoveryChanged
+	}
+	return nil
+}

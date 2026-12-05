@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -26,6 +27,7 @@ type Source struct {
 	Region   string   `json:"region"`
 	Bucket   string   `json:"bucket"`
 	Prefix   string   `json:"prefix"`
+	SpaceID  string   `json:"spaceID,omitempty"`
 	Groups   []string `json:"groups"`
 }
 
@@ -75,7 +77,10 @@ func Decode(data []byte) (Config, error) {
 	}
 	seen := map[string]bool{}
 	for _, s := range c.Sources {
-		if len(validation.IsDNS1123Label(s.Name)) != 0 || seen[s.Name] || (s.Kind != "s3" && s.Kind != "upload") || !https(s.Endpoint) || s.Region == "" || s.Bucket == "" || len(s.Groups) == 0 || len(s.Groups) > 128 {
+		if len(validation.IsDNS1123Label(s.Name)) != 0 || seen[s.Name] || !https(s.Endpoint) || len(s.Groups) == 0 || len(s.Groups) > 128 {
+			return c, ErrConfig
+		}
+		if !validSourceLocation(s) {
 			return c, ErrConfig
 		}
 		seen[s.Name] = true
@@ -196,4 +201,17 @@ func LoadMigration(path, credentials string) (Snapshot, error) {
 		secrets[name] = b
 	}
 	return Snapshot{Config: c, Secrets: secrets}, nil
+}
+
+func validSourceLocation(s Source) bool {
+	switch s.Kind {
+	case "s3", "upload":
+		return s.Region != "" && s.Bucket != "" && s.SpaceID == ""
+	case "confluence":
+		id, err := strconv.ParseInt(s.SpaceID, 10, 64)
+		endpoint, e := url.Parse(s.Endpoint)
+		return err == nil && e == nil && id > 0 && strconv.FormatInt(id, 10) == s.SpaceID && endpoint.Path == "" && s.Region == "" && s.Bucket == "" && s.Prefix == ""
+	default:
+		return false
+	}
 }

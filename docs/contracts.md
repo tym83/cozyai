@@ -751,3 +751,13 @@ receipt identifies only a versioned SSE-KMS object, not completed indexing. Fail
 writes have unknown outcome and are not automatically replayed or deleted. Source
 bucket policy and audit must enforce the provider-approved landing prefix and key;
 client configuration is not an authorization boundary.
+
+Workbench Confluence Cloud v2 sources bind one exact HTTPS origin and positive
+numeric `spaceID` to `https://<origin>/wiki/api/v2/spaces/<spaceID>` in the declared
+source URI. Provider credentials map distinct effective source identities to the
+approved Keycloak groups. Actual view probes determine inherited access; no
+client-supplied ACL or cached grant bypasses the probes. Only current pages and
+raw storage HTML are supported. Pagination is bounded, durable and generation
+fenced; expired remote cursors restart scanning without deleting committed work
+or renewing ACLs. See `docs/workbench-confluence.md` for provisioning prerequisites
+and limits; attachments and Data Center are outside this connector's protocol.

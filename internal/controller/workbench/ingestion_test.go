@@ -95,6 +95,22 @@ func TestUploadRequiresMatchingProviderBinding(t *testing.T) {
 	}
 }
 
+func TestConfluenceRequiresExactSpaceBinding(t *testing.T) {
+	k, c := ingestionFixture()
+	source := &c.Ingestion[0].Sources[0].Source
+	source.Kind, source.Endpoint, source.SpaceID = "confluence", "https://wiki.example", "7"
+	source.Bucket, source.Region, source.Prefix = "", "", ""
+	k.Spec.Sources[0].Kind = "confluence"
+	k.Spec.Sources[0].URI = "https://wiki.example/wiki/api/v2/spaces/7"
+	if _, err := ingestionConfig(k, c); err != nil {
+		t.Fatal(err)
+	}
+	k.Spec.Sources[0].URI = "https://wiki.example/wiki/api/v2/spaces/8"
+	if _, err := ingestionConfig(k, c); err == nil {
+		t.Fatal("unapproved space accepted")
+	}
+}
+
 func TestMigrationPlanCredentialsAndRevision(t *testing.T) {
 	k, c := ingestionFixture()
 	cm, job, err := renderIngestionMigration(k, c)

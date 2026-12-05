@@ -80,7 +80,7 @@ func Upload(ctx context.Context, c UploadConfig, credential Credential, format s
 		}
 	}
 	switch format {
-	case "pdf", "docx", "html", "md":
+	case "pdf", "docx", htmlFormat, "md":
 	default:
 		return out, ErrUpload
 	}

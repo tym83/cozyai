@@ -27,6 +27,12 @@ type sourceCredentials struct {
 	Groups map[string]connectors.Credential `json:"groups"`
 }
 
+type sourceClient interface {
+	ingestion.Source
+	ingestion.Discoverer
+	Close()
+}
+
 // Runtime runs discovery, processing and cleanup for one knowledge base.
 type Runtime struct {
 	Health   *Progress
@@ -73,8 +79,8 @@ func (s Snapshot) transports() (*http.Transport, *http.Transport, error) {
 	return source, upstream, nil
 }
 
-func (s Snapshot) sources(transport *http.Transport) (map[string]*connectors.S3, error) {
-	out := map[string]*connectors.S3{}
+func (s Snapshot) sources(transport *http.Transport) (map[string]sourceClient, error) {
+	out := map[string]sourceClient{}
 	for _, source := range s.Config.Sources {
 		var credentials sourceCredentials
 		if decodeStrict(s.Secrets["source-"+source.Name+".json"], &credentials) != nil {
@@ -92,7 +98,16 @@ func (s Snapshot) sources(transport *http.Transport) (map[string]*connectors.S3,
 			}
 			groups[g] = cred
 		}
-		c, e := connectors.NewS3(connectors.S3Config{Endpoint: source.Endpoint, Region: source.Region, Bucket: source.Bucket, Prefix: source.Prefix, Tenant: s.Config.Tenant, KnowledgeBase: s.Config.KnowledgeName, Reader: credentials.Reader, Groups: groups}, transport)
+		var c sourceClient
+		var e error
+		switch source.Kind {
+		case "s3", "upload":
+			c, e = connectors.NewS3(connectors.S3Config{Endpoint: source.Endpoint, Region: source.Region, Bucket: source.Bucket, Prefix: source.Prefix, Tenant: s.Config.Tenant, KnowledgeBase: s.Config.KnowledgeName, Reader: credentials.Reader, Groups: groups}, transport)
+		case "confluence":
+			c, e = connectors.NewConfluence(connectors.ConfluenceConfig{Endpoint: source.Endpoint, SpaceID: source.SpaceID, Tenant: s.Config.Tenant, KnowledgeBase: s.Config.KnowledgeName, Reader: credentials.Reader, Groups: groups}, transport)
+		default:
+			return nil, ErrConfig
+		}
 		if e != nil {
 			return nil, ErrConfig
 		}
@@ -239,7 +254,7 @@ func (r Runtime) currentRevision() error {
 	return nil
 }
 
-func (r Runtime) resolveBinding(sources map[string]*connectors.S3, binding ingestion.Binding) func(context.Context, ingestion.Job) (ingestion.Binding, error) {
+func (r Runtime) resolveBinding(sources map[string]sourceClient, binding ingestion.Binding) func(context.Context, ingestion.Job) (ingestion.Binding, error) {
 	return func(_ context.Context, j ingestion.Job) (ingestion.Binding, error) {
 		if j.Tenant != r.Snapshot.Config.Tenant || j.KnowledgeUID != r.Snapshot.Config.KnowledgeUID || r.currentRevision() != nil {
 			return ingestion.Binding{}, ErrConfig
@@ -254,7 +269,7 @@ func (r Runtime) resolveBinding(sources map[string]*connectors.S3, binding inges
 	}
 }
 
-func closeSources(sources map[string]*connectors.S3) {
+func closeSources(sources map[string]sourceClient) {
 	for _, source := range sources {
 		source.Close()
 	}
@@ -274,7 +289,7 @@ func (r Runtime) parserRuntime(ctx context.Context) (ingestion.KubernetesParser,
 	return sandbox, nil
 }
 
-func (r Runtime) inventoryTasks(sources map[string]*connectors.S3, queue ingestion.Queue, current func() error) []task {
+func (r Runtime) inventoryTasks(sources map[string]sourceClient, queue ingestion.Queue, current func() error) []task {
 	c := r.Snapshot.Config
 	s := r.Snapshot
 	var tasks []task

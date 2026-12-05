@@ -22,6 +22,10 @@ type InventoryStore interface {
 	CommitDiscovery(context.Context, DiscoveryCheckpoint, []connectors.Reference, string, int) error
 }
 
+type inventoryRestarter interface {
+	RestartDiscovery(context.Context, DiscoveryCheckpoint) error
+}
+
 // InventoryBinding binds discovery to a current provider configuration revision.
 type InventoryBinding struct {
 	AISystem        string
@@ -68,12 +72,19 @@ func (i Inventory) Once(ctx context.Context) (bool, error) {
 	if e != nil || currentBefore.Revision != b.Revision {
 		return true, ErrInventory
 	}
-	refs, next, err := b.Source.Discover(ctx, c.Cursor, 1000)
-	if err != nil {
-		return true, ErrInventory
-	}
+	refs, next, sourceErr := b.Source.Discover(ctx, c.Cursor, 1000)
 	current, err := i.Resolve(ctx)
 	if err != nil || current.Revision != b.Revision || current.IntervalSeconds != b.IntervalSeconds || current.Source == nil || ctx.Err() != nil {
+		return true, ErrInventory
+	}
+	if errors.Is(sourceErr, connectors.ErrCursorExpired) && c.Cursor != "" {
+		restarter, ok := i.Store.(inventoryRestarter)
+		if !ok || record.append("cursor_expired") != nil || restarter.RestartDiscovery(ctx, c) != nil {
+			return true, ErrInventory
+		}
+		return true, nil
+	}
+	if sourceErr != nil {
 		return true, ErrInventory
 	}
 	if err = i.Store.CommitDiscovery(ctx, c, refs, next, b.IntervalSeconds); err != nil {

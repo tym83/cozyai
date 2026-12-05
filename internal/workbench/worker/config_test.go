@@ -49,6 +49,17 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
+func TestConfluenceConfig(t *testing.T) {
+	for _, value := range []string{"7", "", "07", "-1", "1/path", "9223372036854775808"} {
+		c := fixtureConfig()
+		c.Sources[0] = Source{Name: "policies", Kind: "confluence", Endpoint: "https://wiki.example", SpaceID: value, Groups: []string{"/bank/risk"}}
+		_, err := Decode(configJSON(t, c))
+		if (err == nil) != (value == "7") {
+			t.Fatal("invalid space validation", value, err)
+		}
+	}
+}
+
 func TestProjectedCredentialRotation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")

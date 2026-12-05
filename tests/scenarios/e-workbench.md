@@ -147,3 +147,14 @@ connect timeout 10 s, lock statement timeout 10 s. Child failure/timeout and SQL
 exceptions produce one fixed error with zero URI/password bytes. Tests prove the
 advisory session remains open during upgrade and no upgrade starts after lock
 exhaustion. Actual N-1 schema/rollback acceptance remains a separate live drill.
+
+### E5 Confluence source boundary
+
+Confluence Cloud v2 source fixtures must prove **0** cross-space references,
+**0** unauthorized body fetches, **0** grants renewed on 401/transport failure,
+and **0** stale-generation commits after cursor expiry. Discovery permits at most
+**250** references per response, **10,000** responses per scan, **16 MiB** per
+response and **60 seconds** per operation. Real Postgres restart tests preserve
+**100%** of already queued documents. Run the E5 retrieval driver above against a
+real source-group restriction change and require revocation within **900 seconds**;
+no direct index deletion. Fixture provisioning: [Confluence runbook](../../docs/workbench-confluence.md).

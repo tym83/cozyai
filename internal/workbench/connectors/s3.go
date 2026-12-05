@@ -190,7 +190,7 @@ func (s *S3) Fetch(ctx context.Context, key, revision string) (Snapshot, error) 
 	}
 	format := strings.TrimPrefix(strings.ToLower(path.Ext(key)), ".")
 	switch format {
-	case "pdf", "docx", "html", "md":
+	case "pdf", "docx", htmlFormat, "md":
 	default:
 		return out, errors.New("unsupported source format")
 	}

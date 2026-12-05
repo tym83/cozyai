@@ -90,7 +90,11 @@ func approvedSource(declared api.KnowledgeSource, approved []IngestionSource) (w
 		return worker.Source{}, errors.New("source identity is not authorized")
 	}
 	location := url.URL{Scheme: "s3", Host: found.Source.Bucket, Path: "/" + found.Source.Prefix}
-	if declared.URI != location.String() {
+	expected := location.String()
+	if found.Source.Kind == "confluence" {
+		expected = found.Source.Endpoint + "/wiki/api/v2/spaces/" + found.Source.SpaceID
+	}
+	if declared.URI != expected {
 		return worker.Source{}, errors.New("source location is not authorized")
 	}
 	return found.Source, nil

@@ -62,6 +62,19 @@ func testDiscoveryPostgres(t *testing.T, q Queue) {
 	if c.Cursor != "b" {
 		t.Fatal("cursor lost after restart")
 	}
+	// Expired remote cursors restart only the fenced scan, preserving queued work.
+	must(q.RestartDiscovery(ctx, c))
+	if err = q.RestartDiscovery(ctx, c); !errors.Is(err, ErrDiscoveryChanged) {
+		t.Fatal("stale cursor reset accepted", err)
+	}
+	reset, err := q.BeginDiscovery(ctx, "inventory-kb", "source", "config1")
+	must(err)
+	if reset.Cursor != "" || reset.Generation <= c.Generation {
+		t.Fatal("expired scan was not fenced")
+	}
+	if err = q.CommitDiscovery(ctx, c, nil, "", 300); !errors.Is(err, ErrDiscoveryChanged) {
+		t.Fatal("pre-reset page accepted", err)
+	}
 	changed, err := q.BeginDiscovery(ctx, "inventory-kb", "source", "config2")
 	must(err)
 	if changed.Cursor != "" || changed.Generation <= c.Generation {
