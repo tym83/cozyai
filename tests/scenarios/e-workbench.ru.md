@@ -62,3 +62,13 @@ UUID попытки меняется. Проверка очереди не за�
 повторяются через 30–600 секунд по часам БД. Завершение обхода не удаляет
 отсутствующие документы и не означает Ready. CI проверяет откат, перезапуск,
 устаревшие страницы и изоляцию баз знаний/арендаторов на настоящем Postgres.
+
+### Подготовка схемы ingestion (E5)
+
+`go test ./internal/controller/workbench ./cmd/workbench-ingest` проверяет
+provider binding и migration gate: 0 принятых подмен source/Secret/UID,
+0 source/gateway/index/audit credentials в Pod миграции, 0 Kubernetes tokens,
+нет создания serving до JobComplete индекса и миграции, отказ при одновременных
+JobFailed и JobComplete. Пределы: Job <=300 секунд, backoff limit 3, транзакция
+<=60 секунд. Это исполняемые локальные контрактные проверки; реальные Postgres
+и AppCluster policy проверяются отдельно на стенде.

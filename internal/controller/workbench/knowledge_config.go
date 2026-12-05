@@ -20,6 +20,7 @@ const RuntimeConfigName = "cozyai-workbench-runtime"
 // Each data key is <tenant>.json. Secret references are workload-local; no secret
 // material crosses the management API or enters generated configurations.
 type KnowledgeRuntime struct {
+	Ingestion         []IngestionRuntime    `json:"ingestion,omitempty"`
 	AuditURL          string                `json:"auditURL"`
 	AuditTokenSecret  string                `json:"auditTokenSecret"`
 	AuditStorageClass string                `json:"auditStorageClass"`

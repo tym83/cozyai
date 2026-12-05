@@ -236,7 +236,40 @@ joined before the lock is released. The AEP endpoint must have public HTTPS trus
 
 Run the separate `--migrate` Job before starting workers. Migration needs only the
 projected configuration plus `database-dsn` and `ca.crt`, not source/gateway/index
-or audit credentials. Reader pods receive none of these ingestion credentials.
-Controller-generated projection, RBAC, migration ordering, worker StatefulSet,
+or audit credentials. Set `automountServiceAccountToken: false`: migration does
+not initialize a Kubernetes client or require Kubernetes API access. Reader pods receive none of these ingestion credentials.
+Worker RBAC, StatefulSet,
 retained spool and health/status wiring are still required before deployment or
 `AIKnowledgeBase.Ready`. No worker was launched on the stand during this change.
+
+## Provider approval and schema preparation
+
+The provider runtime ConfigMap accepts an optional `ingestion` array. Once this
+array is nonempty, every reconciled knowledge base needs an entry matching both
+its name and current Kubernetes UID. Recreating a CR requires new provider
+approval. Each entry supplies `databaseSecret`, `gatewayTokenSecret`,
+`parserImage` (digest), `runtimeClass`, `encryptedStorageClass`, and `sources`.
+Each source has `credentialsSecretName` and a `source` object using the worker
+source schema (`name`, `kind`, `endpoint`, `region`, `bucket`, `prefix`, `groups`).
+The controller requires an exact match with the CR's source name, kind, Secret
+reference and canonical `s3://bucket/prefix` URI. The provider controls endpoint
+and fully qualified group mappings; the tenant CR cannot grant itself groups.
+Duplicate or missing bindings fail closed and remove owned runtime resources.
+
+After index initialization, the controller creates an immutable configuration
+and a content-addressed migration Job in the resolved organization AppCluster.
+The Job mounts only `database-dsn` from `databaseSecret` and `ca.crt` from the
+provider trust Secret, without a service-account token. Explicit provider egress
+must include the organization Postgres TLS destination. The Job has a 300-second
+overall deadline and three retries; the migration transaction itself has a
+60-second deadline. `JobComplete` is required; a succeeded Pod count is not enough.
+`JobFailed` takes precedence over conflicting success conditions. Failed Jobs are
+not silently replaced. Change the approved image/configuration or Secret reference
+to create a new migration after correcting the cause. Moving to a different database
+must use a new Secret reference, so an old successful Job cannot authorize it.
+
+This prepares schema and enforces source authorization; it does not yet deploy
+ingestion workers. `Ready` stays false. Worker RBAC/admission restrictions,
+StatefulSet, retained spool and progress/status integration remain pending.
+Tests cover source substitution, CR recreation, minimal credentials, migration
+ordering/completion and withdrawal through the actual reconciler with fake clients.

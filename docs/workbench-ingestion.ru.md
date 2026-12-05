@@ -221,6 +221,37 @@ cleanup раз в минуту. Конфигурация и все credentials �
 
 До workers нужен отдельный Job с `--migrate`. Ему достаточно конфигурации,
 `database-dsn` и `ca.crt`, без source/gateway/index/audit credentials. Retrieval
-pods не получают credentials ingestion. Проекция контроллера, RBAC, порядок
-миграции, StatefulSet, сохраняемый spool и health/status ещё необходимы до
+pods не получают credentials ingestion. Для migration Job задайте
+`automountServiceAccountToken: false`: миграция не создаёт Kubernetes client
+и не требует доступа к Kubernetes API. RBAC workers, StatefulSet, сохраняемый spool и health/status ещё необходимы до
 развёртывания или `AIKnowledgeBase.Ready`. На стенде worker не запускался.
+
+## Одобрение источников и подготовка схемы
+
+Provider runtime ConfigMap принимает необязательный массив `ingestion`. Если он
+непустой, каждой базе знаний нужна запись с её именем и текущим Kubernetes UID.
+Пересоздание CR требует нового одобрения провайдера. Поля записи:
+`knowledgeName`, `knowledgeUID`, `databaseSecret`, `gatewayTokenSecret`,
+`parserImage` с digest, `runtimeClass`, `encryptedStorageClass`, `sources`.
+Элемент sources содержит `credentialsSecretName` и объект `source` по схеме
+worker: `name`, `kind`, `endpoint`, `region`, `bucket`, `prefix`, `groups`.
+Имя, тип, Secret и канонический URI `s3://bucket/prefix` должны точно совпадать
+с CR. Endpoint и полные имена групп задаёт провайдер; tenant CR не может выдать
+себе группы. Отсутствие/дублирование approval отклоняется с удалением owned runtime.
+
+После инициализации индекса контроллер создаёт immutable ConfigMap и Job
+миграции с именем по хэшу конфигурации в AppCluster организации. Job получает
+только `database-dsn` из `databaseSecret` и `ca.crt` из provider trust Secret,
+без service-account token. Provider egress должен явно разрешать TLS-адрес
+Postgres организации. Job ограничен 300 секундами и тремя повторами; транзакция
+миграции — 60 секундами. Нужен `JobComplete`, одного succeeded Pod недостаточно.
+`JobFailed` имеет приоритет при противоречивых conditions. Failed Job автоматически
+не заменяется. После устранения причины измените одобренный образ/конфигурацию
+или ссылку на Secret. При переносе в другую базу используйте новое имя Secret,
+чтобы результат старой миграции не разрешал работу с новой базой.
+
+Это подготовка схемы и проверка approval, а не развёрнутые workers. `Ready`
+остаётся false. RBAC/admission workers, StatefulSet, сохраняемый spool и
+progress/status ещё не подключены. Тесты проверяют подмену источника, новый UID,
+минимальные credentials, порядок/завершение миграции и отзыв через reconciler
+с fake clients.

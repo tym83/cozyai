@@ -87,7 +87,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{RequeueAfter: time.Second}, r.Patch(ctx, &k, client.MergeFrom(before))
 	}
 	if suspended, _ := core.Suspension(&k, k.Spec.Suspended); suspended {
-		if _, err := r.prune(ctx, cl.Client, &k, nil); err != nil {
+		if _, err := r.prune(ctx, cl.Client, &k); err != nil {
 			return ctrl.Result{}, err
 		}
 		return finish(false, "Suspended", "knowledge runtime removed; index data retained")
@@ -100,7 +100,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	if err != nil {
 		// Losing provider authorization must not leave the previous service running.
-		if _, cleanupErr := r.prune(ctx, cl.Client, &k, nil); cleanupErr != nil {
+		if _, cleanupErr := r.prune(ctx, cl.Client, &k); cleanupErr != nil {
 			return ctrl.Result{}, cleanupErr
 		}
 		return finish(false, "RuntimeUnavailable", "valid provider runtime configuration is required")
@@ -111,7 +111,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 type knowledgeFinish func(bool, string, string) (ctrl.Result, error)
 
 func (r *KnowledgeReconciler) finalizeKnowledge(ctx context.Context, cl client.Client, k, before *api.AIKnowledgeBase) (ctrl.Result, error) {
-	remaining, err := r.prune(ctx, cl, k, nil)
+	remaining, err := r.prune(ctx, cl, k)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -135,6 +135,14 @@ func (r *KnowledgeReconciler) reconcileKnowledgeRuntime(ctx context.Context, cl 
 	}
 	desired, job := renderKnowledge(k, runtime)
 	desired = append(desired, job)
+
+	ingestionConfigMap, migration, err := r.planIngestion(ctx, cl.Client, k, runtime)
+	if err != nil {
+		return finishKnowledgeProblem(err, finish)
+	}
+	if migration != nil {
+		desired = append(desired, ingestionConfigMap, migration)
+	}
 	// Validate ownership of the entire plan before changing any derived object.
 	for _, object := range desired {
 		if err := checkKnowledgeOwner(ctx, cl.Client, object, k); err != nil {
@@ -158,10 +166,19 @@ func (r *KnowledgeReconciler) reconcileKnowledgeRuntime(ctx context.Context, cl 
 	if !ready {
 		return finish(false, reason, message)
 	}
-	return r.serveKnowledge(ctx, cl, k, desired[4], job, finish)
+
+	keep := map[string]bool{job.Name: true, knowledgeName(k): true}
+
+	if err := r.reconcileMigration(ctx, cl.Client, ingestionConfigMap, migration); err != nil {
+		return finishKnowledgeProblem(err, finish)
+	}
+	if migration != nil {
+		keep[migration.Name] = true
+	}
+	return r.serveKnowledge(ctx, cl, k, desired[4], keep, finish)
 }
 
-func (r *KnowledgeReconciler) serveKnowledge(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase, serving client.Object, job *batchv1.Job, finish knowledgeFinish) (ctrl.Result, error) {
+func (r *KnowledgeReconciler) serveKnowledge(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase, serving client.Object, keep map[string]bool, finish knowledgeFinish) (ctrl.Result, error) {
 	deployment, ok := serving.(*appsv1.StatefulSet)
 	if !ok {
 		return ctrl.Result{}, errors.New("invalid retrieval workload plan")
@@ -169,9 +186,11 @@ func (r *KnowledgeReconciler) serveKnowledge(ctx context.Context, cl *workload.C
 	if err := r.Apply(ctx, cl.Client, deployment); err != nil {
 		return ctrl.Result{}, err
 	}
-	keep := map[string]bool{job.Name: true}
 	if _, err := core.PruneList(ctx, cl.Client, &batchv1.JobList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, keep); err != nil {
 		return ctrl.Result{}, fmt.Errorf("knowledge: prune list: %w", err)
+	}
+	if _, err := core.PruneList(ctx, cl.Client, &corev1.ConfigMapList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, keep); err != nil {
+		return ctrl.Result{}, fmt.Errorf("knowledge: prune configuration: %w", err)
 	}
 	var live appsv1.StatefulSet
 	if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(deployment), &live); err != nil {
@@ -203,11 +222,11 @@ func checkKnowledgeOwner(ctx context.Context, c client.Client, obj client.Object
 	return nil
 }
 
-func (r *KnowledgeReconciler) prune(ctx context.Context, c client.Client, k *api.AIKnowledgeBase, keep map[string]bool) (int, error) {
+func (r *KnowledgeReconciler) prune(ctx context.Context, c client.Client, k *api.AIKnowledgeBase) (int, error) {
 	count := 0
 	// Drop the route and serving pods first. No Secret, PVC or namespace is deleted.
 	for _, list := range []client.ObjectList{&corev1.ServiceList{}, &appsv1.DeploymentList{}, &appsv1.StatefulSetList{}, &batchv1.JobList{}, &corev1.ConfigMapList{}, &policyv1.PodDisruptionBudgetList{}, &netv1.NetworkPolicyList{}} {
-		n, err := core.PruneList(ctx, c, list, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, keep)
+		n, err := core.PruneList(ctx, c, list, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, nil)
 		if err != nil {
 			return count, fmt.Errorf("knowledge: prune list: %w", err)
 		}
@@ -280,4 +299,60 @@ func finishKnowledgeProblem(err error, finish knowledgeFinish) (ctrl.Result, err
 		return finish(false, problem.reason, problem.message)
 	}
 	return ctrl.Result{}, err
+}
+
+func ensureIngestionMigration(ctx context.Context, cl client.Client, desired *batchv1.Job) (bool, error) {
+	var live batchv1.Job
+	err := cl.Get(ctx, client.ObjectKeyFromObject(desired), &live)
+	if apierrors.IsNotFound(err) {
+		if err := cl.Create(ctx, desired, client.FieldOwner(api.FieldManagerController)); err != nil && !apierrors.IsAlreadyExists(err) {
+			return false, fmt.Errorf("ingestion: create migration: %w", err)
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("ingestion: get migration: %w", err)
+	}
+	for _, condition := range live.Status.Conditions {
+		if condition.Type == batchv1.JobFailed && condition.Status == corev1.ConditionTrue {
+			return false, &knowledgeStatusError{reason: "IngestionMigrationFailed", message: "organization ingestion schema migration failed"}
+		}
+	}
+	for _, condition := range live.Status.Conditions {
+		if condition.Type == batchv1.JobComplete && condition.Status == corev1.ConditionTrue {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *KnowledgeReconciler) planIngestion(ctx context.Context, cl client.Client, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) (*corev1.ConfigMap, *batchv1.Job, error) {
+	if len(runtime.Ingestion) == 0 {
+		return nil, nil, nil
+	}
+	cm, job, err := renderIngestionMigration(k, runtime)
+	if err == nil {
+		return cm, job, nil
+	}
+	if _, cleanupErr := r.prune(ctx, cl, k); cleanupErr != nil {
+		return nil, nil, cleanupErr
+	}
+	return nil, nil, &knowledgeStatusError{reason: "IngestionUnauthorized", message: "provider approval must match every declared source and knowledge UID"}
+}
+
+func (r *KnowledgeReconciler) reconcileMigration(ctx context.Context, cl client.Client, cm *corev1.ConfigMap, job *batchv1.Job) error {
+	if job == nil {
+		return nil
+	}
+	if err := r.Apply(ctx, cl, cm); err != nil {
+		return err
+	}
+	ready, err := ensureIngestionMigration(ctx, cl, job)
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return &knowledgeStatusError{reason: "IngestionMigrating", message: "waiting for organization ingestion schema migration"}
+	}
+	return nil
 }

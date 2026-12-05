@@ -62,3 +62,14 @@ commit. A configuration change rejects all old-generation pages. Completed scans
 wait 30–600 seconds using database time. Inventory completion alone never deletes
 unseen documents or marks ingestion Ready. CI exercises transaction rollback,
 restart, stale pages and knowledge/tenant confinement against real Postgres.
+
+### Ingestion schema preparation (E5)
+
+`go test ./internal/controller/workbench ./cmd/workbench-ingest` covers the
+provider binding and migration gate. Require zero accepted source/Secret/UID
+substitutions, zero source/gateway/index/audit credentials in the migration Pod,
+zero Kubernetes service-account tokens, no serving creation before index and
+migration JobComplete, and rejection when JobFailed and JobComplete coexist.
+Migration bounds: Job deadline <=300 seconds, backoff limit 3, transaction <=60
+seconds. These are executable local contract checks; live Postgres/schema and
+AppCluster policy validation remain separate acceptance runs.

@@ -27,18 +27,21 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "ingestion worker stopped")
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	path := flag.String("config", "/etc/workbench/ingestion.json", "Projected provider-approved ingestion configuration")
-	credentials := flag.String("credentials", "/etc/workbench/ingestion-credentials", "Projected workload-local credentials directory")
-	spool := flag.String("audit-dir", "/var/lib/workbench/audit", "Retained per-worker audit spool")
-	migrate := flag.Bool("migrate", false, "Install organization runtime schema and exit")
-	flag.Parse()
+func run(args []string) error {
+	flags := flag.NewFlagSet("workbench-ingest", flag.ContinueOnError)
+	path := flags.String("config", "/etc/workbench/ingestion.json", "Projected provider-approved ingestion configuration")
+	credentials := flags.String("credentials", "/etc/workbench/ingestion-credentials", "Projected workload-local credentials directory")
+	spool := flags.String("audit-dir", "/var/lib/workbench/audit", "Retained per-worker audit spool")
+	migrate := flags.Bool("migrate", false, "Install organization runtime schema and exit")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("workbench-ingest: arguments: %w", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	load := worker.Load
@@ -48,11 +51,6 @@ func run() error {
 	snapshot, err := load(*path, *credentials)
 	if err != nil {
 		return err
-	}
-	// No kubeconfig search or management-cluster fallback is available.
-	cfg, err := rest.InClusterConfig()
-	if err != nil || cfg.Insecure || !strings.HasPrefix(cfg.Host, "https://") {
-		return worker.ErrConfig
 	}
 	pool, err := worker.OpenDatabase(ctx, snapshot)
 	if err != nil {
@@ -66,6 +64,11 @@ func run() error {
 			return fmt.Errorf("workbench-ingest: migrate: %w", operationErr)
 		}
 		return nil
+	}
+	// No kubeconfig search or management-cluster fallback is available.
+	cfg, err := rest.InClusterConfig()
+	if err != nil || cfg.Insecure || !strings.HasPrefix(cfg.Host, "https://") {
+		return worker.ErrConfig
 	}
 	cl, err := client.New(cfg, client.Options{Scheme: scheme.Scheme})
 	if err != nil {

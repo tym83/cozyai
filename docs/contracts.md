@@ -694,3 +694,12 @@ No source permissions, service keys or user tokens cross into the parser.
 not authorize embedding/index writes. The source connector must revalidate current
 source version/permissions before passing the document to `rag.Ingest`. The queue
 and source-adapter orchestration of this boundary remain unfinished.
+
+Provider `KnowledgeRuntime.ingestion` entries bind source credentials/group
+mappings to a knowledge name and UID. A nonempty array requires an exact binding
+for every reconciled knowledge CR. Source name/kind/URI/Secret must match the
+provider entry; unknown or substituted identities fail closed. The controller
+prepares a content-addressed immutable migration configuration and AppCluster Job
+with only database DSN/trust credentials, no Kubernetes token. Only JobComplete
+permits subsequent serving; JobFailed wins over conflicting completion. This
+schema-preparation gate does not assert ingestion readiness or deploy workers.
