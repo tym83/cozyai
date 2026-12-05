@@ -55,3 +55,11 @@ status or active dry-run rejection; zero foreign policy/binding adoption; zero
 admission removal while a request remains. CEL enforcement is real; envtest
 supplies only controller-manager type-check status. These checks do not assert
 that a worker StatefulSet or workload admission has been deployed.
+
+Broker-session gate: one controller-created Pod per attempt, at most two request
+slots, Pod deadline 300 seconds and 2 CPU/1 GiB limits. Real RBAC must deny worker
+Pod create/update/patch/delete/list, Job create and exec into `stage`; only GET/exec
+of `session` is allowed, and exec is denied after revocation. Replacing the Pod UID
+or adding allow-egress after staging must produce zero parser/result exec calls.
+Injected credentials, mounts, runtime/image changes, removed deadline and terminal
+Pod state must be rejected. Direct provider-admin Job checks remain separate.

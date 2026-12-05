@@ -130,7 +130,10 @@ func (b Broker) provision(ctx context.Context, cl client.Client, request *coordi
 	if _, err := runner.Prepare(ctx, c); err != nil {
 		return err
 	}
-	grant := AccessGrant{Client: cl, Config: c, NamespaceUID: namespace.UID, WorkerServiceAccount: b.WorkerServiceAccount}
+	if err := ensureSession(ctx, cl, c, namespace.UID); err != nil {
+		return err
+	}
+	grant := AccessGrant{Session: true, Client: cl, Config: c, NamespaceUID: namespace.UID, WorkerServiceAccount: b.WorkerServiceAccount}
 	if err := grant.Grant(ctx); err != nil {
 		return err
 	}
@@ -202,7 +205,7 @@ func (b Broker) cleanupRequest(ctx context.Context, cl client.Client, request *c
 	if !namespace.DeletionTimestamp.IsZero() {
 		return nil
 	}
-	grant := AccessGrant{Client: cl, Config: c, NamespaceUID: namespace.UID, WorkerServiceAccount: b.WorkerServiceAccount}
+	grant := AccessGrant{Session: true, Client: cl, Config: c, NamespaceUID: namespace.UID, WorkerServiceAccount: b.WorkerServiceAccount}
 	if err := grant.Revoke(ctx); err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	nodev1 "k8s.io/api/node/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -105,6 +106,30 @@ func TestParserAccessEnvtest(t *testing.T) {
 	}
 	awaitAccessDecision(t, worker, exec, false)
 	awaitAccessDecision(t, worker, authorizationv1.ResourceAttributes{Verb: getVerb, Resource: "namespaces", Name: name}, false)
+	// Retire the earlier direct-mode Role before exercising the narrower broker
+	// mode. Production retires the entire old attempt on template-version change.
+	if err := admin.Delete(t.Context(), &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: accessName, Namespace: name}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureSession(t.Context(), admin, c, namespace.UID); err != nil {
+		t.Fatal(err)
+	}
+	grant.Session = true
+	if err := grant.Grant(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"create", "update", "patch", "delete", "list"} {
+		awaitAccessDecision(t, worker, authorizationv1.ResourceAttributes{Namespace: name, Verb: verb, Resource: "pods", Name: SessionName}, false)
+	}
+	awaitAccessDecision(t, worker, authorizationv1.ResourceAttributes{Namespace: name, Verb: createVerb, Group: "batch", Resource: "jobs", Name: "parse"}, false)
+	awaitAccessDecision(t, worker, authorizationv1.ResourceAttributes{Namespace: name, Verb: getVerb, Resource: "pods", Name: SessionName}, true)
+	sessionExec := authorizationv1.ResourceAttributes{Namespace: name, Verb: createVerb, Resource: "pods", Subresource: "exec", Name: SessionName}
+	awaitAccessDecision(t, worker, sessionExec, true)
+	awaitAccessDecision(t, worker, exec, false)
+	if err := grant.Revoke(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitAccessDecision(t, worker, sessionExec, false)
 }
 
 func awaitAccessDecision(t *testing.T, cl *kubernetes.Clientset, attributes authorizationv1.ResourceAttributes, allowed bool) {

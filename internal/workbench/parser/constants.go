@@ -2,6 +2,7 @@ package parser
 
 const (
 	getVerb          = "get"
+	podsResource     = "pods"
 	restrictedPolicy = "restricted"
 	createVerb       = "create"
 	inputVolumeName  = "input"

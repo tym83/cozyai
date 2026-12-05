@@ -2,8 +2,9 @@
 
 The workbench parser is the untrusted file-processing stage of ingestion. It is
 implemented independently of source credentials, source ACLs, embeddings and
-Qdrant writes. Source connectors and durable ingestion scheduling are still
-unfinished; AIKnowledgeBase must continue reporting `IngestionPending`.
+Qdrant writes. S3 source ingestion and durable scheduling are implemented; controller deployment
+and the remaining connectors are unfinished. AIKnowledgeBase therefore continues
+reporting `IngestionPending`.
 
 The worker uses hash-locked Docling Slim 2.156.0 with PDF, DOCX, HTML and Markdown
 backends. PDF uses Docling's native text pipeline: **no OCR, layout model or table
@@ -11,6 +12,29 @@ structure inference**. Image-only/empty documents fail closed rather than
 pretending successful ingestion. No model weights or remote inference are used.
 See [Docling offline configuration](https://docling-project.github.io/docling/faq/)
 and the [pinned converter API](https://github.com/docling-project/docling/blob/v2.156.0/docling/document_converter.py).
+
+## Controller-provisioned sessions
+
+In broker mode, the controller creates one `session` Pod per attempt before
+publishing the reservation. The worker receives only GET and exec for that Pod,
+plus read-only isolation inspection. It cannot create, update, patch, delete or
+list Pods, or create Jobs. Pod configuration comes entirely from the approved
+provider template: digest-pinned image, gVisor/Kata, no credentials/network,
+2 CPU/1 GiB memory and a 300-second Pod lifetime. Two reservation slots bound
+concurrent attempts. The template digest is versioned to retire earlier grants.
+
+The session's main process sleeps without producing document logs. The worker
+stages input, invokes `/worker.py`, and reads output through private exec streams.
+The parser retains its 120-second subprocess limit; the exec call is bounded by
+180 seconds and the complete operation by 240 seconds. Each exec rechecks live
+namespace/Pod identity, Pod specification and isolation. Pod UID replacement or
+an additional egress policy between phases fails closed. Input is writable for
+staging within this one sandbox, then verified against the expected digest by
+the parser. Cleanup remains controller-owned through the reservation finalizer.
+
+The direct Job path below is retained for trusted provider-admin tooling; it is
+not the worker's broker-mode permission model. Worker deployment and retained
+spool/health integration remain unfinished.
 
 ## Trust boundary and limits
 
@@ -228,5 +252,5 @@ The real API-server test also exercises valid create/update/delete, nine rejecte
 request variations, worker update/finalizer rejection and controller identity
 immutability. Envtest has no kube-controller-manager: type-check **status** is
 supplied by the fixture, while CEL compilation, admission enforcement, dry-run
-activation and authorization are real. Worker deployment, scoped base Lease RBAC,
-workload admission and retained spool/health integration remain unfinished.
+activation and authorization are real. Worker deployment, scoped base Lease RBAC and retained spool/health integration
+remain unfinished. Broker-mode workers have no workload-write permissions.

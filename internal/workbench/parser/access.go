@@ -25,6 +25,8 @@ const accessName = "ingestion-transfer"
 // holding its own credentials. Grant gives no cluster-scoped access or Secrets;
 // GrantInspection separately permits two exact cluster-scoped GET targets.
 type AccessGrant struct {
+	// Session limits access to a controller-created Pod; no workload writes.
+	Session              bool
 	Client               client.Client
 	Config               Config
 	NamespaceUID         types.UID
@@ -38,8 +40,8 @@ func (g AccessGrant) plan() (Plan, *rbacv1.Role, *rbacv1.RoleBinding, error) {
 	}
 	metadata := metav1.ObjectMeta{Name: accessName, Namespace: p.Namespace.Name, Labels: p.Namespace.Labels, OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Namespace", Name: p.Namespace.Name, UID: g.NamespaceUID}}}
 	role := &rbacv1.Role{ObjectMeta: metadata, Rules: []rbacv1.PolicyRule{
-		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{createVerb}},
-		{APIGroups: []string{""}, Resources: []string{"pods"}, ResourceNames: []string{"stage", "result"}, Verbs: []string{getVerb, "delete"}},
+		{APIGroups: []string{""}, Resources: []string{podsResource}, Verbs: []string{createVerb}},
+		{APIGroups: []string{""}, Resources: []string{podsResource}, ResourceNames: []string{"stage", "result"}, Verbs: []string{getVerb, "delete"}},
 		{APIGroups: []string{""}, Resources: []string{"pods/exec"}, ResourceNames: []string{"stage", "result"}, Verbs: []string{createVerb}},
 		{APIGroups: []string{"batch"}, Resources: []string{"jobs"}, Verbs: []string{createVerb}},
 		{APIGroups: []string{"batch"}, Resources: []string{"jobs"}, ResourceNames: []string{"parse"}, Verbs: []string{getVerb}},
@@ -47,6 +49,12 @@ func (g AccessGrant) plan() (Plan, *rbacv1.Role, *rbacv1.RoleBinding, error) {
 		{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, ResourceNames: []string{parserName}, Verbs: []string{getVerb}},
 		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{getVerb, "list"}},
 	}}
+	if g.Session {
+		role.Rules = append([]rbacv1.PolicyRule{
+			{APIGroups: []string{""}, Resources: []string{podsResource}, ResourceNames: []string{SessionName}, Verbs: []string{getVerb}},
+			{APIGroups: []string{""}, Resources: []string{"pods/exec"}, ResourceNames: []string{SessionName}, Verbs: []string{createVerb}},
+		}, role.Rules[5:]...)
+	}
 	binding := &rbacv1.RoleBinding{ObjectMeta: *metadata.DeepCopy(), RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: accessName}, Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: g.WorkerServiceAccount, Namespace: g.Config.Tenant}}}
 	return p, role, binding, nil
 }
@@ -87,6 +95,11 @@ func (g AccessGrant) Grant(ctx context.Context) error {
 	if err := validateIsolation(ctx, g.Client, g.Config, p); err != nil {
 		return err
 	}
+	if g.Session {
+		if _, err := CheckSession(ctx, g.Client, g.Config, g.NamespaceUID); err != nil {
+			return err
+		}
+	}
 	if err := g.ensureRBAC(ctx, role); err != nil {
 		return err
 	}
@@ -98,6 +111,11 @@ func (g AccessGrant) Grant(ctx context.Context) error {
 	}
 	if err := g.namespace(ctx, p.Namespace); err != nil {
 		return errors.Join(err, g.removeGrant(ctx, binding))
+	}
+	if g.Session {
+		if _, err := CheckSession(ctx, g.Client, g.Config, g.NamespaceUID); err != nil {
+			return errors.Join(err, g.removeGrant(ctx, binding))
+		}
 	}
 	return nil
 }

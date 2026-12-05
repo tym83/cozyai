@@ -44,7 +44,10 @@ func AccessTemplateDigest(c Config) string {
 	c.Attempt = ""
 	c.Format = ""
 	c.InputSHA256 = ""
-	encoded, _ := json.Marshal(c)
+	encoded, _ := json.Marshal(struct {
+		Version string
+		Config  Config
+	}{Version: "session-v1", Config: c})
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }

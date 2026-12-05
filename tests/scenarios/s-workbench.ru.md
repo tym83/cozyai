@@ -55,3 +55,11 @@ Admission запросов (тот же envtest job): все девять нек
 CEL исполняется настоящим API-сервером; fixture заменяет только status от
 kube-controller-manager. Развёртывание worker и admission его нагрузок этим не
 подтверждаются.
+
+Broker-session: один Pod от контроллера на попытку, максимум два слота, deadline
+Pod 300 секунд, лимиты 2 CPU/1 GiB. Настоящий RBAC запрещает worker операции
+create/update/patch/delete/list для Pod, создание Job и exec в `stage`; доступны
+только GET/exec `session`, после отзыва exec запрещён. Подмена UID или открытие
+egress после staging дают ноль parser/result exec. Инъекции credentials/томов,
+подмена runtime/образа, отсутствие deadline и завершённый Pod отклоняются.
+Прямой путь через Job для администратора провайдера проверяется отдельно.

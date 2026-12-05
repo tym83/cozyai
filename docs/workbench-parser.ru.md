@@ -1,8 +1,9 @@
 # Изолированный разбор документов
 
 Parser — недоверенный этап конвейера ingestion. У него нет credentials источника,
-ACL, токенов embeddings или ключей записи Qdrant. Коннекторы и долговечная очередь
-ещё не реализованы; статус AIKnowledgeBase остаётся `IngestionPending`.
+ACL, токенов embeddings или ключей записи Qdrant. S3 ingestion и долговечное планирование
+реализованы; развёртывание worker контроллером и остальные коннекторы не завершены.
+Статус AIKnowledgeBase остаётся `IngestionPending`.
 
 Worker использует Docling Slim 2.156.0 с закреплёнными версиями и хэшами Python-
 зависимостей. Поддержаны PDF, DOCX, HTML, Markdown. PDF разбирается через native
@@ -10,6 +11,27 @@ text pipeline: **без OCR, модели layout и восстановления
 Пустые документы и сканы без текста отклоняются. Веса моделей не загружаются,
 удалённый inference не используется. См. [offline-конфигурацию Docling](https://docling-project.github.io/docling/faq/)
 и [API закреплённой версии](https://github.com/docling-project/docling/blob/v2.156.0/docling/document_converter.py).
+
+## Сессии, создаваемые контроллером
+
+В broker mode контроллер создаёт один Pod `session` до публикации reservation.
+Worker получает только GET и exec этого Pod, а также чтение объектов изоляции.
+Создание, изменение, удаление и перечисление Pod, создание Job запрещены.
+Контроллер задаёт образ по digest, gVisor/Kata, отсутствие credentials/сети,
+лимиты 2 CPU/1 GiB и время жизни Pod 300 секунд. Одновременно доступны два слота.
+Версия template digest обеспечивает отзыв прежних разрешений.
+
+Основной процесс Pod ожидает без вывода документа в логи. Worker передаёт input,
+запускает `/worker.py` и читает output через приватные exec-потоки. Тайм-аут
+дочернего parser — 120 секунд, exec — 180, всей операции — 240. Перед каждым exec
+проверяются UID namespace/Pod, спецификация Pod и изоляция. Подмена UID или новая
+разрешающая egress-политика между этапами блокирует продолжение. Input доступен
+на запись для staging внутри этой песочницы; parser проверяет ожидаемый digest.
+Очистку по finalizer reservation выполняет контроллер.
+
+Описанный ниже прямой путь через Job сохранён для доверенного инструментария
+провайдера. В broker mode у worker нет таких полномочий. Развёртывание worker,
+постоянный spool и health ещё не завершены.
 
 ## Граница доверия
 
@@ -200,5 +222,5 @@ Envtest проверяет допустимый жизненный цикл, д�
 запрет UPDATE/снятия finalizer для worker и неизменяемость identity для контроллера.
 В envtest нет kube-controller-manager: fixture задаёт только status проверки типов;
 компиляция CEL, enforcement, dry-run и RBAC выполняются настоящим API-сервером.
-Развёртывание worker, его базовый Lease RBAC, admission нагрузок, постоянный spool
+Развёртывание worker, его базовый Lease RBAC, постоянный spool
 и интеграция health остаются незавершёнными.

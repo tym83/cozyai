@@ -13,7 +13,6 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -211,6 +210,9 @@ func (a parserAttempt) cleanup(ctx context.Context) error {
 }
 
 func (a parserAttempt) execute(ctx context.Context, data []byte) ([]byte, error) {
+	if a.reservation != nil {
+		return a.executeSession(ctx, data)
+	}
 	if _, e := a.runner.Prepare(ctx, a.config); e != nil {
 		return nil, ErrProcessing
 	}
@@ -233,7 +235,7 @@ func (a parserAttempt) stage(ctx context.Context, data []byte) error {
 	if a.runner.ValidateIsolation(ctx, a.config) != nil || cl.Create(ctx, stage.DeepCopy()) != nil || waitTransfer(ctx, cl, stage) != nil || a.runner.ValidateIsolation(ctx, a.config) != nil {
 		return ErrProcessing
 	}
-	transfer := ParserExec{Namespace: stage.Namespace, Pod: stage.Name, Command: []string{parserPython, "/transfer.py", "stage", "--format=" + a.config.Format, "--sha256=" + a.config.InputSHA256}, Stdin: bytes.NewReader(data), Stdout: io.Discard}
+	transfer := ParserExec{Namespace: stage.Namespace, Pod: stage.Name, Command: []string{parserPython, parserTransfer, "stage", "--format=" + a.config.Format, "--sha256=" + a.config.InputSHA256}, Stdin: bytes.NewReader(data), Stdout: io.Discard}
 	if a.executor.Exec(ctx, a.cluster.Config, transfer) != nil || cl.Delete(ctx, stage) != nil {
 		return ErrProcessing
 	}
@@ -276,7 +278,7 @@ func (a parserAttempt) read(ctx context.Context) ([]byte, error) {
 	}
 	var result boundedBuffer
 	result.limit = parser.MaxResultBytes
-	transfer := ParserExec{Namespace: reader.Namespace, Pod: reader.Name, Command: []string{parserPython, "/transfer.py", "read"}, Stdout: &result}
+	transfer := ParserExec{Namespace: reader.Namespace, Pod: reader.Name, Command: []string{parserPython, parserTransfer, "read"}, Stdout: &result}
 	if a.executor.Exec(ctx, a.cluster.Config, transfer) != nil {
 		return nil, ErrProcessing
 	}
@@ -358,23 +360,4 @@ var _ IsolatedParser = KubernetesParser{}
 
 // Ignore API bookkeeping/default pull/termination paths, but reject injected
 // containers, credentials, mounts, network access and changed execution code.
-func sameSandboxSpec(got, want corev1.PodSpec) bool {
-	if got.HostNetwork || got.HostPID || got.HostIPC || len(got.InitContainers) != 0 || len(got.EphemeralContainers) != 0 || len(got.ImagePullSecrets) != 0 || len(got.Containers) != 1 {
-		return false
-	}
-	if got.ServiceAccountName != want.ServiceAccountName || got.DNSPolicy != want.DNSPolicy || got.RestartPolicy != want.RestartPolicy {
-		return false
-	}
-	for _, pair := range [][2]any{{got.RuntimeClassName, want.RuntimeClassName}, {got.AutomountServiceAccountToken, want.AutomountServiceAccountToken}, {got.EnableServiceLinks, want.EnableServiceLinks}, {got.SecurityContext, want.SecurityContext}, {got.Volumes, want.Volumes}, {got.DNSConfig, want.DNSConfig}} {
-		if !apiequality.Semantic.DeepEqual(pair[0], pair[1]) {
-			return false
-		}
-	}
-	actual := got.Containers[0].DeepCopy()
-	expected := want.Containers[0].DeepCopy()
-	actual.ImagePullPolicy = ""
-	expected.ImagePullPolicy = ""
-	actual.TerminationMessagePath = ""
-	expected.TerminationMessagePath = ""
-	return apiequality.Semantic.DeepEqual(actual, expected)
-}
+func sameSandboxSpec(got, want corev1.PodSpec) bool { return parser.MatchesSandboxSpec(got, want) }

@@ -233,3 +233,33 @@ func TestBrokerInvalidSlotDoesNotBlockSiblingCleanup(t *testing.T) {
 		t.Fatal("invalid sibling blocked cleanup", err)
 	}
 }
+
+func TestBrokerGrantsOnlyControllerCreatedSession(t *testing.T) {
+	b, cl, request, now := brokerFixture(t)
+	allocateBrokerFixture(t, b, cl, request, now)
+	plan, err := Build(b.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var role rbacv1.Role
+	if err := cl.Get(t.Context(), client.ObjectKey{Namespace: plan.Namespace.Name, Name: accessName}, &role); err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range role.Rules {
+		for _, resource := range rule.Resources {
+			if resource == "jobs" {
+				t.Fatal("worker received Job access")
+			}
+			if resource == "pods" && (!slices.Equal(rule.Verbs, []string{getVerb}) || !slices.Equal(rule.ResourceNames, []string{SessionName})) {
+				t.Fatal("worker received Pod mutation rights")
+			}
+			if resource == "pods/exec" && !slices.Equal(rule.ResourceNames, []string{SessionName}) {
+				t.Fatal("worker can exec another Pod")
+			}
+		}
+	}
+	var pod corev1.Pod
+	if err := cl.Get(t.Context(), client.ObjectKey{Namespace: plan.Namespace.Name, Name: SessionName}, &pod); err != nil {
+		t.Fatal("controller did not create session", err)
+	}
+}

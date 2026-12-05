@@ -716,3 +716,12 @@ by KnowledgeReconciler: exact worker/slot CREATE, controller-only UPDATE, immuta
 request identity, fail-closed CEL, and 403 rejections. The controller discovers its
 AppCluster principal through SelfSubjectReview, waits for checked policy generation,
 and probes actual enforcement with a dry-run CREATE before processing reservations.
+
+
+Broker-mode parsing uses a single controller-created `session` Pod. Its worker
+Role allows GET/exec of that exact Pod and isolation reads, with no Pod/Job writes.
+The reservation-template version fences old broader grants. Session lifetime is
+300 seconds; the parser subprocess retains its 120-second deadline. Input, parser
+execution and bounded output use private exec streams; namespace/Pod UID and
+isolation are checked before every phase. The direct Job runner remains trusted
+provider-admin tooling, not the broker worker's authority.

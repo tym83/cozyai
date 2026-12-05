@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,6 +36,16 @@ func (c *grantTestClient) Create(ctx context.Context, obj client.Object, options
 		value.UID = "binding-uid"
 		if c.mutate == "binding" {
 			value.Subjects = append(value.Subjects, rbacv1.Subject{Kind: "Group", Name: "everyone"})
+		}
+		if c.mutate == "session" {
+			var pod corev1.Pod
+			if err := c.Client.Get(ctx, client.ObjectKey{Namespace: value.Namespace, Name: SessionName}, &pod); err != nil {
+				return err
+			}
+			pod.Spec.Containers[0].Image = "untrusted:latest"
+			if err := c.Update(ctx, &pod); err != nil {
+				return err
+			}
 		}
 	}
 	return c.Client.Create(ctx, obj, options...)
@@ -237,5 +248,26 @@ func TestRunnerUsesPreprovisionedIsolationWithoutWriteAccess(t *testing.T) {
 	}
 	if _, err := runner.Prepare(t.Context(), grant.Config); err == nil {
 		t.Fatal("worker repaired missing isolation without authority")
+	}
+}
+
+func TestSessionGrantRollsBackAfterPodMutation(t *testing.T) {
+	grant, cl, plan := accessFixture(t)
+	grant.Session = true
+	pod, err := SessionPod(grant.Config, grant.NamespaceUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod.UID = "session-uid"
+	if err := cl.Create(t.Context(), pod); err != nil {
+		t.Fatal(err)
+	}
+	cl.mutate = "session"
+	if err := grant.Grant(t.Context()); err == nil {
+		t.Fatal("session mutation during grant was accepted")
+	}
+	var binding rbacv1.RoleBinding
+	if err := cl.Get(t.Context(), client.ObjectKey{Namespace: plan.Namespace.Name, Name: accessName}, &binding); !apierrors.IsNotFound(err) {
+		t.Fatalf("mutated session retained exec permission: %v", err)
 	}
 }
