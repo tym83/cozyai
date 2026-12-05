@@ -2,15 +2,22 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"os"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/apikey"
 	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/gateway/routing"
 	"github.com/tym83/cozyai/internal/keymaterial"
+	"github.com/tym83/cozyai/internal/orgpolicy"
 	"github.com/tym83/cozyai/internal/store"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
@@ -43,7 +50,30 @@ func setupAPIKeys(mgr ctrl.Manager, opts core.Options) error {
 	if err != nil {
 		return err
 	}
-	r := &apikey.Reconciler{Client: mgr.GetClient(), Store: store.NewPGAPIKeys(pool), Ring: ring, Resolver: opts.Resolver}
+	policy := &orgpolicy.Evaluator{Reader: mgr.GetAPIReader(), Issuance: true}
+	r := &apikey.Reconciler{ValidateKey: func(ctx context.Context, tenant string, spec ai.APIKeySpec) error {
+		p, err := policy.Load(ctx, tenant)
+		if err != nil || p == nil {
+			return err
+		}
+		router := &routing.Router{Client: mgr.GetClient(), ProviderTenant: opts.ProviderNamespace}
+		var config corev1.ConfigMap
+		err = mgr.GetAPIReader().Get(ctx, client.ObjectKey{Namespace: opts.ControllerNamespace, Name: "cozyai-gateway"}, &config)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		if err == nil {
+			var settings struct {
+				External []routing.External `json:"external"`
+				Regions  []string           `json:"regions"`
+			}
+			if err := json.Unmarshal([]byte(config.Data["config.json"]), &settings); err != nil {
+				return err
+			}
+			router.Externals, router.AllowedRegions = settings.External, settings.Regions
+		}
+		return policy.ValidateKey(ctx, tenant, spec, router)
+	}, Client: mgr.GetClient(), Store: store.NewPGAPIKeys(pool), Ring: ring, Resolver: opts.Resolver}
 	if err = r.SetupWithManager(mgr); err != nil {
 		return err
 	}

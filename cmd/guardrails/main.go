@@ -58,6 +58,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
+	cfg.QPS, cfg.Burst = guardrails.KubernetesReadQPS, guardrails.KubernetesReadBurst
 	scheme := runtime.NewScheme()
 	_ = ai.AddToScheme(scheme)
 	cl, err := client.New(cfg, client.Options{Scheme: scheme})

@@ -97,11 +97,11 @@ func (s *PGUsageEvents) ListAfter(ctx context.Context, after Watermark, limit in
 
 // TokenTotals sums tokens of one model, split by batch.
 type TokenTotals struct {
-	Model             string
-	Batch             bool
-	InputTokens       int64
-	OutputTokens      int64
-	CachedInputTokens int64
+	Model             string `json:"model"`
+	Batch             bool   `json:"batch"`
+	InputTokens       int64  `json:"inputTokens"`
+	OutputTokens      int64  `json:"outputTokens"`
+	CachedInputTokens int64  `json:"cachedInputTokens"`
 }
 
 // UsageSums aggregates usage_events for budget seeding by the gateway.
@@ -157,4 +157,22 @@ func (s *PGUsageEvents) ExternalHeld(ctx context.Context, tenant, currency strin
 	var held string
 	err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(held),0)::text FROM external_usage_daily WHERE tenant=$1 AND currency=$2 AND day >= ($3::timestamptz AT TIME ZONE 'UTC')::date`, tenant, currency, since).Scan(&held)
 	return held, err
+}
+
+// SumByTenant is the organization API's bounded, tenant-filtered usage view.
+func (s *PGUsageEvents) SumByTenant(ctx context.Context, tenant string, from, to time.Time) ([]TokenTotals, error) {
+	rows, err := s.pool.Query(ctx, `SELECT model,batch,sum(input_tokens)::bigint,sum(output_tokens)::bigint,sum(cached_input_tokens)::bigint FROM usage_events WHERE tenant=$1 AND finished_at >= $2 AND finished_at < $3 GROUP BY model,batch ORDER BY model,batch`, tenant, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TokenTotals{}
+	for rows.Next() {
+		var t TokenTotals
+		if err := rows.Scan(&t.Model, &t.Batch, &t.InputTokens, &t.OutputTokens, &t.CachedInputTokens); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }

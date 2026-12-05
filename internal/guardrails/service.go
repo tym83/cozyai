@@ -25,9 +25,11 @@ type Request struct {
 
 // Decision returns the inspection action and optional masked body.
 type Decision struct {
-	Action       string          `json:"action"`
-	Body         json.RawMessage `json:"body,omitempty"`
-	StreamMillis int             `json:"streamMillis,omitempty"`
+	PolicyUID        string          `json:"policyUID,omitempty"`
+	PolicyGeneration int64           `json:"policyGeneration,omitempty"`
+	Action           string          `json:"action"`
+	Body             json.RawMessage `json:"body,omitempty"`
+	StreamMillis     int             `json:"streamMillis,omitempty"`
 }
 
 // Inspector inspects structured content under a resolved policy.
@@ -59,20 +61,36 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 		inspection.Phase, r.Strict = "post", true
 	}
 	inspection.Strict = r.Strict
-	// rag_grounding requires a separate entailment/grounding checker. Never
-	// treat an injection classifier's allow decision as proof of grounding.
 	if inspection.Phase != "pre" && inspection.Phase != "post" && inspection.Phase != "retrieval" && inspection.Phase != "stream" && inspection.Phase != "policy" {
 		return Decision{}, errors.New("invalid phase")
 	}
 	if !json.Valid(r.Body) {
 		return Decision{}, errors.New("invalid body")
 	}
-	p, err := s.Policies.Resolve(ctx, r.Tenant, r.Model)
+	var p ai.AIGuardrails
+	var organization *ai.AIOrganizationPolicy
+	var err error
+	if source, ok := s.Policies.(interface {
+		ResolveSnapshot(context.Context, string, string) (ai.AIGuardrails, *ai.AIOrganizationPolicy, error)
+	}); ok {
+		p, organization, err = source.ResolveSnapshot(ctx, r.Tenant, r.Model)
+	} else {
+		p, err = s.Policies.Resolve(ctx, r.Tenant, r.Model)
+	}
 	if err != nil {
 		return Decision{}, fmt.Errorf("service operation: %w", err)
 	}
+	failOpen := p.Spec.Tier == tierNonprod
+	if organization != nil {
+		failOpen = organization.Spec.Guardrails != nil && organization.Spec.Guardrails.FailMode == "open"
+	}
 	if r.Phase == "policy" {
-		return Decision{Action: actionAllow, StreamMillis: p.Spec.StreamMillis}, nil
+		d := Decision{Action: actionAllow, StreamMillis: p.Spec.StreamMillis}
+		if organization != nil {
+			d.PolicyUID = string(organization.UID)
+			d.PolicyGeneration = organization.Generation
+		}
+		return d, nil
 	}
 	ms := p.Spec.TimeoutMillis
 	if ms < 50 || ms > 2000 {
@@ -87,18 +105,30 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	}
 	if err != nil {
 		action = "filter.failure.closed"
-		if p.Spec.Tier == tierNonprod && !r.Strict {
+		if failOpen && !r.Strict {
 			action = "filter.failure.open"
 			d = Decision{Action: actionAllow}
 		}
 	}
 	// Audit/log persistence is mandatory, including failure paths. Its failure
 	// never inherits nonprod's inspection fail-open policy.
-	if recordErr := s.Recorder.Record(ctx, r, p, action); recordErr != nil {
-		return Decision{}, fmt.Errorf("service operation: %w", recordErr)
+	var recordErr error
+	if recorder, ok := s.Recorder.(interface {
+		RecordSnapshot(context.Context, Request, ai.AIGuardrails, *ai.AIOrganizationPolicy, string) error
+	}); ok {
+		recordErr = recorder.RecordSnapshot(ctx, r, p, organization, action)
+	} else {
+		recordErr = s.Recorder.Record(ctx, r, p, action)
 	}
-	if err != nil && (p.Spec.Tier != tierNonprod || r.Strict) {
-		return Decision{}, fmt.Errorf("service operation: %w", err)
+	if recordErr != nil {
+		return Decision{}, fmt.Errorf("record organization inspection: %w", recordErr)
+	}
+	if err != nil && (!failOpen || r.Strict) {
+		return Decision{}, fmt.Errorf("inspect organization request: %w", err)
+	}
+	if organization != nil {
+		d.PolicyUID = string(organization.UID)
+		d.PolicyGeneration = organization.Generation
 	}
 	return d, nil
 }

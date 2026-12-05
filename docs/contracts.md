@@ -523,6 +523,39 @@ its data. Public write paths must respect its GitOps marker. The generic admissi
 webhook's ai.aenix.io resource rules do not cover core ConfigMaps, so provider
 namespace RBAC also protects enrollment/defaults from tenant writes.
 
+## AEP organization policy and inventory contract
+
+See [organization policy](orgpolicy.md) ([Russian](orgpolicy.ru.md)) for the complete
+field, role, error and dedicated Helm contract. The exact object is namespaced
+`ai.aenix.io/v1alpha1`, kind `AIOrganizationPolicy`, plural `aiorganizationpolicies`,
+name **default**, namespace **tenant-{org}-{tier}**. AEP owns spec and sets annotation
+`ai.aenix.io/managed-by: gitops`; only the gateway owns status.
+
+Required fields: `allowedModels` (`names[]` catalog names, `selectors[]` Kubernetes
+label selectors), `modelRequirements` (`requireApproved`, `requireSigned`,
+`maxRiskClass: minimal|limited|high`), `contentLogging: off|hashed|encrypted-full`.
+Optional: `externalProviders[]` (`name`, `maxDataClassification:
+public|internal|confidential|restricted`), `guardrails` (`policy`: tenant-local
+AIGuardrails name, `failMode: closed|open`), `dedicatedGateway` (boolean, default
+false). Non-off content logging requires guardrails for AISystem attribution.
+An empty allowedModels selection or externalProviders list denies that category.
+
+AIReady must require `status.observedGeneration == metadata.generation`, plus
+`Enforced.status == "True"` and `Enforced.observedGeneration == metadata.generation`.
+The gateway acknowledges only a loaded generation; a named guardrail service must
+also echo that policy UID/generation. Unknown/missing/deleting policy or dependency
+never receives a successful acknowledgement. These semantics replace the inert
+AEP desired-gateway ConfigMap; AEP must create this object and consume its status.
+No cozyai component consumes that older ConfigMap automatically.
+
+Read-only public routes are `/v1/organizations/{org}/ai/models`, `endpoints`, `keys`,
+`systems`, `evaluations`, `usage`, with `?tier=prod|nonprod` (default nonprod).
+Authorization uses the user's OIDC token and exact organization AEP roles;
+API keys and neighboring organization memberships do not authorize inventory.
+The JSON envelope is `{object: "list", organization, tier, data}`. Key projections
+never include material/HMAC/Secret references. Writes return 405; no policy editing
+API exists. The SQL usage adapter filters by the exact tier namespace.
+
 
 ## Training and GPU sharing extension (K12–K14)
 

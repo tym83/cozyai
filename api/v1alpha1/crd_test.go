@@ -44,8 +44,8 @@ func TestCRDsValidOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 20 {
-		t.Fatalf("expected 20 CRDs, found %d", len(paths))
+	if len(paths) != 21 {
+		t.Fatalf("expected 21 CRDs, found %d", len(paths))
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -219,6 +219,38 @@ func TestAdmission(t *testing.T) {
 			}
 			if len(errs) == 0 {
 				t.Fatalf("want error containing %q, got none", c.wantErr)
+			}
+		})
+	}
+}
+
+func TestOrganizationPolicyAdmission(t *testing.T) {
+	admission := loadAdmission(t, "aiorganizationpolicies")
+	base := func() M {
+		o := object("AIOrganizationPolicy", M{"allowedModels": M{"names": []any{"model"}}, "modelRequirements": M{"maxRiskClass": "limited"}, "contentLogging": "hashed", "guardrails": M{"policy": "bank", "failMode": "closed"}})
+		o["metadata"].(M)["name"] = "default"
+		return o
+	}
+	for _, tt := range []struct {
+		name   string
+		mutate func(M)
+		valid  bool
+	}{
+		{"valid", func(M) {}, true},
+		{"singleton", func(o M) { o["metadata"].(M)["name"] = "second" }, false},
+		{"logging", func(o M) { o["spec"].(M)["contentLogging"] = "plaintext" }, false},
+		{"risk", func(o M) { o["spec"].(M)["modelRequirements"].(M)["maxRiskClass"] = "unacceptable" }, false},
+		{"fail mode", func(o M) { o["spec"].(M)["guardrails"].(M)["failMode"] = "ignore" }, false},
+		{"classification", func(o M) {
+			o["spec"].(M)["externalProviders"] = []any{M{"name": "vendor", "maxDataClassification": "anything"}}
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := base()
+			tt.mutate(o)
+			errs := admission.admit(t, o, nil)
+			if (len(errs) == 0) != tt.valid {
+				t.Fatal(errs)
 			}
 		})
 	}

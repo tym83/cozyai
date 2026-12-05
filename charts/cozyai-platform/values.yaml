@@ -112,6 +112,8 @@ meter:
     issuerKind: Issuer
 # Gateway settings are rendered into a ConfigMap; credentials remain Secret refs.
 gateway:
+  # Tier namespace -> ingress overrides; each entry renders a confined gateway.
+  dedicated: {}
   # Explicit namespace -> Secret names; grants get only, never list/watch.
   agentCredentialSecrets: {}
   replicas: 2

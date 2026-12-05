@@ -46,6 +46,7 @@ func (t Target) ID() string {
 }
 
 type Router struct {
+	Admission      func(context.Context, store.APIKey, string, Target) error
 	Client         client.Client
 	ProviderTenant string
 	Externals      []External
@@ -84,6 +85,11 @@ func (r *Router) List(ctx context.Context, k store.APIKey) ([]string, error) {
 	out := []string{}
 	for n := range names {
 		if Allowed(k, n) {
+			if r.Admission != nil {
+				if _, err := r.Resolve(ctx, k, n); err != nil {
+					continue
+				}
+			}
 			out = append(out, n)
 		}
 	}
@@ -153,11 +159,22 @@ func (r *Router) Resolve(ctx context.Context, k store.APIKey, model string) (Tar
 			}
 			pick -= v.Weight
 		}
+		if r.Admission != nil {
+			if err := r.Admission(ctx, k, model, t); err != nil {
+				return Target{}, err
+			}
+		}
 		return t, nil
 	}
 	for _, p := range r.Externals {
 		if r.externalAllowed(p, k.Tenant) && slices.Contains(p.Models, model) {
-			return Target{Endpoint: ai.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: p.Name}}, Model: model, URL: p.URL, TokenFile: p.TokenFile, External: true}, nil
+			t := Target{Endpoint: ai.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: p.Name}}, Model: model, URL: p.URL, TokenFile: p.TokenFile, External: true}
+			if r.Admission != nil {
+				if err := r.Admission(ctx, k, model, t); err != nil {
+					return Target{}, err
+				}
+			}
+			return t, nil
 		}
 	}
 	return Target{}, apierr.New(404, apierr.CodeModelNotFound, "model not found")

@@ -50,28 +50,30 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 }
 
 type Server struct {
-	Agents         *agents.Service
-	TrustedProxies []netip.Prefix
-	Keys           *keys.Cache
-	Identity       identity.Authenticator
-	Corporate      *identity.Requests
-	Router         *routing.Router
-	Activator      *routing.Activator
-	Limits         *limits.Manager
-	Policy         *Policy
-	Journal        Recorder
-	Admin          *Admin
-	BreakGlass     http.Handler
-	Batch          *BatchAPI
-	Guard          guardrails.Hook
-	HTTP           *http.Client
-	Metrics        *Metrics
-	Audit          *Audit
-	Replica        string
-	MaxDuration    time.Duration
-	BodyLimits     map[string]int64
-	draining       atomic.Bool
-	failed         atomic.Bool
+	Organizations         http.Handler
+	OrganizationAdmission func(context.Context, string, string) error
+	Agents                *agents.Service
+	TrustedProxies        []netip.Prefix
+	Keys                  *keys.Cache
+	Identity              identity.Authenticator
+	Corporate             *identity.Requests
+	Router                *routing.Router
+	Activator             *routing.Activator
+	Limits                *limits.Manager
+	Policy                *Policy
+	Journal               Recorder
+	Admin                 *Admin
+	BreakGlass            http.Handler
+	Batch                 *BatchAPI
+	Guard                 guardrails.Hook
+	HTTP                  *http.Client
+	Metrics               *Metrics
+	Audit                 *Audit
+	Replica               string
+	MaxDuration           time.Duration
+	BodyLimits            map[string]int64
+	draining              atomic.Bool
+	failed                atomic.Bool
 }
 
 var tritonModelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
@@ -166,6 +168,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, apierr.New(503, apierr.CodeUnavailable, "gateway is draining or accounting is unavailable").WithRetryAfter(time.Second))
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/v1/organizations/") && s.Organizations != nil {
+		s.Organizations.ServeHTTP(w, r)
+		return
+	}
 	if r.URL.Path == "/admin/v1/breakglass" && s.BreakGlass != nil {
 		s.BreakGlass.ServeHTTP(w, r)
 		return
@@ -178,6 +184,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.OrganizationAdmission != nil {
+		if err := s.OrganizationAdmission(r.Context(), k.Tenant, r.URL.Path); err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/agents/") && s.Agents != nil {
 		s.Agents.Serve(w, r, k)
@@ -337,7 +349,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-	} else if s.Guard != nil {
+	} else if s.guardEnabled(ctx, k.Tenant) {
 		writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "guardrails requires JSON transcription input"))
 		return
 	}
@@ -419,6 +431,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if s.Router.Admission != nil {
+		if err := s.Router.Admission(ctx, k, model, target); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	if !target.External {
 		ok, err := s.Limits.Start(ctx, target.ID())
 		if err != nil || !ok {
@@ -480,7 +498,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		var streamReader io.Reader = resp.Body
-		if s.Guard != nil {
+		if s.guardEnabled(ctx, k.Tenant) {
 			budget := 5 * time.Second
 			if h, ok := s.Guard.(interface {
 				StreamBudget(context.Context, string, string) (time.Duration, error)
@@ -646,4 +664,16 @@ func rewriteMultipart(body []byte, contentType, model string) ([]byte, string, e
 // Forwarded addresses are trusted only from explicitly configured ingress peers.
 func (s *Server) clientAddress(r *http.Request) netip.Addr {
 	return keymaterial.ClientAddress(r, s.TrustedProxies)
+}
+
+func (s *Server) guardEnabled(ctx context.Context, tenant string) bool {
+	if s.Guard == nil {
+		return false
+	}
+	if g, ok := s.Guard.(interface {
+		Enabled(context.Context, string) bool
+	}); ok {
+		return g.Enabled(ctx, tenant)
+	}
+	return true
 }

@@ -45,7 +45,7 @@ func TestPostgresWorkerLoad(t *testing.T) {
 	journal := &contentlog.Store{Pool: pool, Crypto: &contentlog.Transit{URL: baoURL, TokenFile: token, Client: contentlog.HTTPClient()}}
 	scheme := runtime.NewScheme()
 	_ = ai.AddToScheme(scheme)
-	system := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "AISystem", "metadata": map[string]any{"name": "load", "namespace": "tenant-load", "uid": fmt.Sprintf("load-%d", time.Now().UnixNano()), "finalizers": []any{ContentFinalizer}}, "spec": map[string]any{"contentLogging": "encrypted-full", "riskClass": "high"}}}
+	system := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "AISystem", "metadata": map[string]any{"name": "load", "namespace": "tenant-load", "uid": fmt.Sprintf("load-%d", time.Now().UnixNano()), "finalizers": []any{ContentFinalizer}}, "spec": map[string]any{"contentLogging": "off", "riskClass": "high"}}}
 	policy := &ai.AIGuardrails{ObjectMeta: metav1.ObjectMeta{Name: "load", Namespace: "tenant-load"}, Spec: ai.AIGuardrailsSpec{Model: "load", Tier: "prod", AISystem: "load", TimeoutMillis: 1000, Injection: "block", PII: map[string]ai.GuardrailAction{"EMAIL_ADDRESS": "mask"}}}
 	var cl client.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, policy).Build()
 	bearer := ""
@@ -53,6 +53,19 @@ func TestPostgresWorkerLoad(t *testing.T) {
 	realAPI := os.Getenv("COZYAI_TEST_GUARDRAILS_KUBERNETES") == "1"
 	if realAPI {
 		cl, bearer, protect = realLoadPolicy(t, scheme, system, policy, journal)
+	}
+	// The system default is off: only the organization policy enables the
+	// encrypted rows asserted below, exercising the override through real storage.
+	organization := &ai.AIOrganizationPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: system.GetNamespace()}, Spec: ai.AIOrganizationPolicySpec{
+		AllowedModels: ai.OrganizationModels{Names: []string{"load"}}, ModelRequirements: ai.OrganizationModelRequirements{MaxRiskClass: "high"},
+		Guardrails: &ai.OrganizationGuardrails{Policy: policy.Name, FailMode: "closed"}, ContentLogging: "encrypted-full",
+	}}
+	if err := cl.Create(t.Context(), organization); err != nil {
+		t.Fatalf("organization policy fixture: %v", err)
+	}
+	// Fail before starting load if discovery/RBAC/schemas are incomplete.
+	if _, _, err := (KubernetesPolicies{Reader: cl}).ResolveSnapshot(t.Context(), system.GetNamespace(), "load"); err != nil {
+		t.Fatalf("policy preflight: %v", err)
 	}
 	svc := &Service{Policies: KubernetesPolicies{Reader: cl}, Inspector: Worker{URL: workerURL, Client: contentlog.HTTPClient()}, Recorder: ContentRecorder{Client: cl, Store: journal}}
 	var handler http.Handler = svc
@@ -89,7 +102,7 @@ func TestPostgresWorkerLoad(t *testing.T) {
 				decodeErr := json.NewDecoder(resp.Body).Decode(&decision)
 				_ = resp.Body.Close()
 				times[i] = time.Since(start)
-				if decodeErr != nil || resp.StatusCode != http.StatusOK || decision.Action != "allow" {
+				if decodeErr != nil || resp.StatusCode != http.StatusOK || decision.Action != "allow" || decision.PolicyUID != string(organization.UID) || decision.PolicyGeneration != organization.Generation {
 					errs <- fmt.Errorf("request failed: status=%d action=%s error=%w", resp.StatusCode, decision.Action, decodeErr)
 				}
 			}
@@ -119,6 +132,8 @@ func realLoadPolicy(t *testing.T, scheme *runtime.Scheme, system *unstructured.U
 	t.Helper()
 	_ = corev1.AddToScheme(scheme)
 	cfg := ctrl.GetConfigOrDie()
+	// Match the bounded production clients in cmd/guardrails.
+	cfg.QPS, cfg.Burst = KubernetesReadQPS, KubernetesReadBurst
 	// Match rest.InClusterConfig in cmd/guardrails. controller-runtime's
 	// kubeconfig loader otherwise disables client-side rate limiting.
 	cfg.QPS, cfg.Burst = 0, 0

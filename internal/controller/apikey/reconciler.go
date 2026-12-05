@@ -23,10 +23,11 @@ import (
 )
 
 type Reconciler struct {
-	Client   client.Client
-	Store    store.APIKeys
-	Ring     *keymaterial.Keyring
-	Resolver workload.ClusterResolver
+	Client      client.Client
+	Store       store.APIKeys
+	Ring        *keymaterial.Keyring
+	Resolver    workload.ClusterResolver
+	ValidateKey func(context.Context, string, ai.APIKeySpec) error
 }
 
 func (r *Reconciler) SetupWithManager(m ctrl.Manager) error {
@@ -63,6 +64,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 	}
 	s := obj.Spec
+	if r.ValidateKey != nil && (s.ExpiresAt == nil || s.ExpiresAt.After(time.Now())) {
+		if err := r.ValidateKey(ctx, obj.Namespace, s); err != nil {
+			if obj.Status.KeyID != "" {
+				if revokeErr := r.Store.Revoke(ctx, obj.Status.KeyID, time.Now().UTC()); revokeErr != nil {
+					return ctrl.Result{}, revokeErr
+				}
+			}
+			obj.Status.Phase = ai.APIKeyFailed
+			obj.Status.ObservedGeneration = obj.Generation
+			meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{Type: ai.ConditionSynced, Status: metav1.ConditionFalse, Reason: "OrganizationPolicyDenied", Message: "Key does not satisfy organization policy", ObservedGeneration: obj.Generation})
+			return ctrl.Result{RequeueAfter: 2 * time.Second}, r.Client.Status().Update(ctx, &obj)
+		}
+	}
 	cl := r.Client
 	namespace := obj.Namespace
 	name, key := "", ""

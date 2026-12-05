@@ -21,9 +21,11 @@ type Request struct {
 	Body   json.RawMessage `json:"body"`
 }
 type Decision struct {
-	Action       string          `json:"action"`
-	Body         json.RawMessage `json:"body,omitempty"`
-	StreamMillis int             `json:"streamMillis,omitempty"`
+	PolicyUID        string          `json:"policyUID,omitempty"`
+	PolicyGeneration int64           `json:"policyGeneration,omitempty"`
+	Action           string          `json:"action"`
+	Body             json.RawMessage `json:"body,omitempty"`
+	StreamMillis     int             `json:"streamMillis,omitempty"`
 }
 type Hook interface {
 	Check(context.Context, Request) (Decision, error)

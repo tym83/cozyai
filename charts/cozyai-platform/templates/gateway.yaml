@@ -1,12 +1,14 @@
+{{- define "cozyai.gatewayInstance" -}}
+{{- $instance := default "gateway" .Values.gateway.instanceName }}
 {{- if .Values.components.gateway.enabled }}
 {{- if lt (int .Values.gateway.replicas) 2 }}{{ fail "gateway.replicas must be at least 2" }}{{ end }}
 {{- if lt (int .Values.gateway.terminationGracePeriodSeconds) (add (int .Values.gateway.streamSeconds) 15) }}{{ fail "gateway termination grace must exceed stream duration by at least 15 seconds" }}{{ end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: cozyai-gateway
+  name: cozyai-{{ $instance }}
   labels:
-    {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 4 }}
+    {{- include "cozyai.componentLabels" (dict "root" . "name" $instance) | nindent 4 }}
 data:
   config.json: |
     {{- $cfg := deepCopy .Values.gateway.config }}
@@ -26,20 +28,20 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: cozyai-gateway
+  name: cozyai-{{ $instance }}
 spec:
   replicas: {{ .Values.gateway.replicas }}
   strategy:
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   selector:
-    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+    matchLabels: {app.kubernetes.io/name: cozyai-{{ $instance }}}
   template:
     metadata:
       annotations:
         checksum/identity: {{ .Values.identity | toJson | sha256sum }}
         checksum/config: {{ .Values.gateway.config | toJson | sha256sum }}
       labels:
-        {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 8 }}
+        {{- include "cozyai.componentLabels" (dict "root" . "name" $instance) | nindent 8 }}
     spec:
       serviceAccountName: cozyai-gateway
       terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
@@ -54,7 +56,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
-            matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+            matchLabels: {app.kubernetes.io/name: cozyai-{{ $instance }}}
       containers:
         - name: gateway
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.gateway) | quote }}
@@ -117,7 +119,7 @@ spec:
           secret: {secretName: {{ .Values.guardrails.gatewayTLSSecret }}, defaultMode: 288}
         {{- end }}
         - name: config
-          configMap: {name: cozyai-gateway}
+          configMap: {name: cozyai-{{ $instance }}}
         - name: credentials
           secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
         - name: pepper
@@ -134,10 +136,10 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: cozyai-gateway
-  labels: {app.kubernetes.io/name: cozyai-gateway}
+  name: cozyai-{{ $instance }}
+  labels: {app.kubernetes.io/name: cozyai-{{ $instance }}}
 spec:
-  selector: {app.kubernetes.io/name: cozyai-gateway}
+  selector: {app.kubernetes.io/name: cozyai-{{ $instance }}}
   ports:
     {{- if and .Values.identity.enabled .Values.identity.tlsSecret }}
     - {name: mtls, port: 8443, targetPort: mtls}
@@ -148,19 +150,19 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: cozyai-gateway
+  name: cozyai-{{ $instance }}
 spec:
   minAvailable: 1
   selector:
-    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+    matchLabels: {app.kubernetes.io/name: cozyai-{{ $instance }}}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: cozyai-gateway
+  name: cozyai-{{ $instance }}
 spec:
   podSelector:
-    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+    matchLabels: {app.kubernetes.io/name: cozyai-{{ $instance }}}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -188,7 +190,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: cozyai-gateway
+  name: cozyai-{{ $instance }}
   annotations: {{ .Values.gateway.ingress.annotations | toJson }}
 spec:
   ingressClassName: {{ .Values.gateway.ingress.className }}
@@ -202,11 +204,11 @@ spec:
           - path: /v1
             pathType: Prefix
             backend:
-              service: {name: cozyai-gateway, port: {number: 8080}}
+              service: {name: cozyai-{{ $instance }}, port: {number: 8080}}
           - path: /admin/v1/keys
             pathType: Prefix
             backend:
-              service: {name: cozyai-gateway, port: {number: 8080}}
+              service: {name: cozyai-{{ $instance }}, port: {number: 8080}}
           - path: /v2
             pathType: Prefix
             backend:
@@ -221,12 +223,27 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: cozyai-gateway
+  name: cozyai-{{ $instance }}
 spec:
   selector:
-    matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+    matchLabels: {app.kubernetes.io/name: cozyai-{{ $instance }}}
   endpoints:
     - port: health
       path: /metrics
 {{- end }}
+{{- end }}
+
+{{- end }}
+{{- include "cozyai.gatewayInstance" . }}
+{{- range $tenant, $settings := .Values.gateway.dedicated }}
+{{- if not (regexMatch "^tenant-[a-z0-9-]+-(prod|nonprod)$" $tenant) }}{{ fail "dedicated gateway key must be a tier tenant namespace" }}{{ end }}
+{{- $root := deepCopy $ }}
+{{- $instanceName := printf "gw-%s" $tenant }}
+{{- if gt (len $instanceName) 56 }}{{ $instanceName = printf "gw-%s-%s" (trunc 42 $tenant | trimSuffix "-") (sha256sum $tenant | trunc 8) }}{{ end }}
+{{- $_ := set $root.Values.gateway "instanceName" $instanceName }}
+{{- $_ := set $root.Values.gateway.config "organizationTenant" $tenant }}
+{{- $_ := set $root.Values.gateway "ingress" (mergeOverwrite (deepCopy $.Values.gateway.ingress) (default dict $settings.ingress)) }}
+{{- if and $root.Values.gateway.ingress.enabled (eq $root.Values.gateway.ingress.domain $.Values.gateway.ingress.domain) }}{{ fail "dedicated gateway requires its own ingress domain" }}{{ end }}
+---
+{{ include "cozyai.gatewayInstance" $root }}
 {{- end }}

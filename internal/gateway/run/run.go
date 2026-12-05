@@ -28,12 +28,15 @@ import (
 	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/gateway"
 	"github.com/tym83/cozyai/internal/gateway/agents"
+	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/journal"
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/gateway/routing"
 	"github.com/tym83/cozyai/internal/identity"
+	"github.com/tym83/cozyai/internal/organizationapi"
+	"github.com/tym83/cozyai/internal/orgpolicy"
 	"github.com/tym83/cozyai/internal/pam"
 	"github.com/tym83/cozyai/internal/store"
 	coordination "k8s.io/api/coordination/v1"
@@ -49,6 +52,7 @@ import (
 )
 
 type Config struct {
+	OrganizationTenant    string      `json:"organizationTenant"`
 	AgentsEnabled         bool        `json:"agentsEnabled"`
 	AgentExchangeURL      string      `json:"agentExchangeURL"`
 	AgentExchangeClientID string      `json:"agentExchangeClientID"`
@@ -196,7 +200,25 @@ func Run(ctx context.Context, o Options) error {
 	adminAuth := identity.Chain{oidcAuth, &identity.TokenReviewer{Client: kube, Audiences: []string{"cozyai"}}}
 	reg := prometheus.NewRegistry()
 	metrics := gateway.NewMetrics(reg)
-	router := &routing.Router{Client: cl, ProviderTenant: cfg.ProviderTenant, Externals: cfg.External, AllowedRegions: cfg.Regions}
+	directPolicy, err := client.New(rcfg, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+	organizationPolicy := &orgpolicy.Evaluator{Reader: directPolicy, Tenant: cfg.OrganizationTenant, GuardrailsEnabled: cfg.GuardrailsURL != ""}
+	policyDenials := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_organization_policy_denials_total", Help: "Organization admission refusals by stable code."}, []string{"code"})
+	reg.MustRegister(policyDenials)
+	router := &routing.Router{Client: cl, ProviderTenant: cfg.ProviderTenant, Externals: cfg.External, AllowedRegions: cfg.Regions, Admission: func(ctx context.Context, k store.APIKey, name string, target routing.Target) error {
+		err := organizationPolicy.Check(ctx, k, name, target)
+		if err != nil {
+			code := "organization_policy_unavailable"
+			var ae *apierr.Error
+			if errors.As(err, &ae) {
+				code = ae.Code
+			}
+			policyDenials.WithLabelValues(code).Inc()
+		}
+		return err
+	}}
 	act := &routing.Activator{Client: cl, Activity: lm, Namespace: cfg.Namespace, Replica: replica, OnQueue: func(n int) { metrics.Queue.Add(float64(n)) }, OnWait: func(d time.Duration) { metrics.Activation.Observe(d.Seconds()) }}
 	usageStore := store.NewPGUsageEvents(pool)
 	j, err := journal.Open(filepath.Join(o.SpoolDir, replica, "usage.jsonl"), 4<<30, usageStore)
@@ -259,7 +281,22 @@ func Run(ctx context.Context, o Options) error {
 			return err
 		}
 	}
-	s.Admin = &gateway.Admin{Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
+	s.OrganizationAdmission = func(ctx context.Context, tenant, path string) error {
+		p, err := organizationPolicy.Load(ctx, tenant)
+		if err != nil {
+			policyDenials.WithLabelValues("organization_policy_unavailable").Inc()
+			return err
+		}
+		if p != nil && (strings.HasPrefix(path, "/v1/agents/") || strings.HasPrefix(path, "/v1/batches") || strings.HasPrefix(path, "/v1/files")) {
+			return apierr.New(403, "organization_route_not_supported", "organization policies require synchronous inference routes")
+		}
+		return nil
+	}
+	s.Organizations = &organizationapi.Server{Reader: directPolicy, Auth: oidcAuth, Corporate: corporate, Keys: keyStore, Usage: usageStore, Tenant: cfg.OrganizationTenant}
+
+	s.Admin = &gateway.Admin{Tenant: cfg.OrganizationTenant, ValidateKey: func(ctx context.Context, tenant string, spec ai.APIKeySpec) error {
+		return organizationPolicy.ValidateKey(ctx, tenant, spec, router)
+	}, Audit: s.Audit, Store: keyStore, Cache: kc, Auth: adminAuth, Authorizer: &identity.SARAuthorizer{Client: kube}, MaxTTL: time.Duration(cfg.MaxKeyHours) * time.Hour}
 	if cfg.GuardrailsURL != "" {
 		if cfg.GuardrailsFailOpen {
 			return errors.New("global guardrailsFailOpen is unsafe; use AIGuardrails tier policy")
@@ -296,6 +333,23 @@ func Run(ctx context.Context, o Options) error {
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, Client: guardClient, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token", Failure: func(ctx context.Context, r guardrails.Request, cause error) (guardrails.Decision, error) {
 			ctx, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
+			organization, err := organizationPolicy.Load(ctx, r.Tenant)
+			if err != nil {
+				return guardrails.Decision{}, cause
+			}
+			if organization != nil {
+				if organization.Spec.Guardrails == nil || organization.Spec.Guardrails.FailMode != "open" {
+					return guardrails.Decision{}, cause
+				}
+				// A failed content journal cannot be replaced by metadata-only logging.
+				if organization.Spec.ContentLogging != "off" {
+					return guardrails.Decision{}, cause
+				}
+				if err := auditStore.Audit(ctx, "filter.failure.open", "gateway", r.Tenant, r.Model); err != nil {
+					return guardrails.Decision{}, err
+				}
+				return guardrails.Decision{Action: "allow", StreamMillis: 5000, PolicyUID: string(organization.UID), PolicyGeneration: organization.Generation}, nil
+			}
 			var list ai.AIGuardrailsList
 			if err := direct.List(ctx, &list, client.InNamespace(r.Tenant)); err != nil {
 				return guardrails.Decision{}, cause
@@ -319,6 +373,26 @@ func Run(ctx context.Context, o Options) error {
 			return guardrails.Decision{Action: "allow", StreamMillis: policy.Spec.StreamMillis}, nil
 		}}
 	}
+
+	if s.Guard != nil {
+		raw := *(s.Guard.(*guardrails.HTTP))
+		raw.Failure = nil
+		organizationPolicy.RuntimeCheck = func(ctx context.Context, p *ai.AIOrganizationPolicy) error {
+			if p.Spec.Guardrails == nil {
+				return nil
+			}
+			d, err := raw.Check(ctx, guardrails.Request{Phase: "policy", Tenant: p.Namespace, Model: "organization-readiness", Body: json.RawMessage(`{}`)})
+			if err != nil {
+				return err
+			}
+			if d.PolicyUID != string(p.UID) || d.PolicyGeneration != p.Generation {
+				return errors.New("guardrail service has not loaded organization generation")
+			}
+			return nil
+		}
+		s.Guard = orgpolicy.Guard{Evaluator: organizationPolicy, Next: s.Guard}
+	}
+	go organizationPolicy.Run(runCtx, directPolicy, func(err error) { slog.Error("organization policy acknowledgement failed", "error", err) })
 
 	if cfg.AgentsEnabled {
 		if err := agents.ValidateEndpoints(cfg.AgentExchangeURL, cfg.AgentAuditURL, cfg.GuardrailsURL); err != nil {

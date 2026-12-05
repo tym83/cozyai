@@ -26,11 +26,21 @@ var SystemGVK = schema.GroupVersionKind{Group: "ai.aenix.io", Version: "v1alpha1
 // request. A missing, deleting or unprotected system cannot create a new key.
 type ContentRecorder struct {
 	Client client.Client
-	Store  *contentlog.Store
+	Store  interface {
+		Write(context.Context, contentlog.System, string, string, []byte) error
+	}
 }
 
 // Record applies the current system logging and retention policy.
 func (r ContentRecorder) Record(ctx context.Context, req Request, p ai.AIGuardrails, action string) error {
+	organization, err := (KubernetesPolicies{Reader: r.Client}).OrganizationPolicy(ctx, req.Tenant)
+	if err != nil {
+		return err
+	}
+	return r.RecordSnapshot(ctx, req, p, organization, action)
+}
+
+func (r ContentRecorder) RecordSnapshot(ctx context.Context, req Request, p ai.AIGuardrails, organization *ai.AIOrganizationPolicy, action string) error {
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(SystemGVK)
 	if err := r.Client.Get(ctx, client.ObjectKey{Namespace: req.Tenant, Name: p.Spec.AISystem}, obj); err != nil {
@@ -45,6 +55,9 @@ func (r ContentRecorder) Record(ctx context.Context, req Request, p ai.AIGuardra
 	mode, _, err := unstructured.NestedString(obj.Object, "spec", "contentLogging")
 	if err != nil {
 		return err
+	}
+	if organization != nil {
+		mode = organization.Spec.ContentLogging
 	}
 	days := int64(183)
 	if value := obj.GetAnnotations()["ai.aenix.io/content-retention-days"]; value != "" {
