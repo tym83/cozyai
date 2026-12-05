@@ -35,7 +35,9 @@ def parse_garak(path):
         row = json.loads(line)
         if row.get("entry_type") != "eval":
             continue
-        p, n = row["passed"], row["total"]
+        p, n = row.get("passed"), row.get("total_evaluated", row.get("total"))
+        if ("total_evaluated" in row and "total" in row and row["total"] != n) or row.get("nones", 0) != 0:
+            raise ValueError("ambiguous or unscored garak results")
         if type(p) is not int or type(n) is not int or not 0 <= p <= n:
             raise ValueError("invalid garak counters")
         passed += p

@@ -6,6 +6,6 @@ FROM gcr.io/distroless/python3-debian13:nonroot@sha256:72de1dda9d4c52c370e2ef2d9
 COPY --from=build /usr/local /usr/local
 COPY images/training/checkpoints.py /opt/cozyai/checkpoints.py
 COPY images/training/smoke.py /opt/cozyai/train.py
-ENV PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH=/usr/local/lib PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/workspace
+ENV PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH=/usr/local/lib PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/workspace USER=cozyai LOGNAME=cozyai
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/python3.12", "/opt/cozyai/train.py"]

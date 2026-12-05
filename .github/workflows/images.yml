@@ -94,7 +94,7 @@ jobs:
             if [ "$COMPONENT" = training ] || [ "$COMPONENT" = training-smoke ]; then
               docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 --platform "linux/$arch" --entrypoint python "$IMAGE" -c 'import boto3; import sys; sys.path.insert(0, "/opt/cozyai"); import checkpoints'
               if [ "$COMPONENT" = training ]; then
-                docker run --rm -i --read-only --tmpfs /tmp:rw,uid=1000,gid=1000 --env HOME=/tmp --platform "linux/$arch" --entrypoint python "$IMAGE" - < tests/e2e/training-runtime.py
+                docker run --rm -i --network none --read-only --tmpfs /tmp:rw,uid=1000,gid=1000 --env HOME=/tmp --platform "linux/$arch" --entrypoint python "$IMAGE" - < tests/e2e/training-runtime.py
               fi
               continue
             fi

@@ -1,4 +1,5 @@
 """Exercise the shipped training stack without downloads, GPUs or a writable root."""
+import getpass
 import importlib.util
 import json
 import os
@@ -13,6 +14,7 @@ from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 from llamafactory.train.tuner import run_exp
 
 assert os.getuid() != 0
+assert getpass.getuser() == "cozyai"
 assert not Path('/bin/sh').exists()
 assert importlib.util.find_spec('pip') is None
 assert importlib.util.find_spec('gradio') is None
