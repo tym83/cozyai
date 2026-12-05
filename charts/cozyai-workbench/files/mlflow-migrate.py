@@ -15,7 +15,7 @@ def migrate():
     query = urllib.parse.parse_qs(parsed.query)
     if (parsed.scheme not in ("postgresql", "postgresql+psycopg2") or not parsed.hostname
             or query.get("sslmode") != ["verify-full"]):
-        raise ValueError("verified Postgres TLS required")
+        raise ValueError("Cozystack Postgres with sslmode=verify-full is required")
     engine = sqlalchemy.create_engine(uri, hide_parameters=True, connect_args={
         "connect_timeout": 10, "options": "-c statement_timeout=10000",
         "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3,
