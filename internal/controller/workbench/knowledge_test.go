@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -103,6 +105,8 @@ func TestKnowledgeLifecycle(t *testing.T) {
 	_ = api.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
 	_ = coordinationv1.AddToScheme(scheme)
+	_ = admissionv1.AddToScheme(scheme)
+	_ = authenticationv1.AddToScheme(scheme)
 	_ = appsv1.AddToScheme(scheme)
 	_ = batchv1.AddToScheme(scheme)
 	_ = netv1.AddToScheme(scheme)
@@ -256,6 +260,8 @@ func TestKnowledgeRejectsComputePlaneAndForeignObjects(t *testing.T) {
 		_ = api.AddToScheme(scheme)
 		_ = corev1.AddToScheme(scheme)
 		_ = coordinationv1.AddToScheme(scheme)
+		_ = admissionv1.AddToScheme(scheme)
+		_ = authenticationv1.AddToScheme(scheme)
 		_ = appsv1.AddToScheme(scheme)
 		_ = batchv1.AddToScheme(scheme)
 		_ = netv1.AddToScheme(scheme)

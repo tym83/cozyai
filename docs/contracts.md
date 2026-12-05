@@ -711,4 +711,8 @@ checked. Controller-owned finalizers protect cleanup, with a ten-minute expiry
 based on API creation time. Namespaced staging rights and exact namespace/runtime
 GET rights are separate grants. No worker namespace or Pod listing is necessary.
 Broker mode disables the worker's namespace-listing orphan reaper. Worker deployment
-and request-creator admission remain prerequisites for enabling this runtime.
+remains a prerequisite for enabling this runtime. Request admission is installed
+by KnowledgeReconciler: exact worker/slot CREATE, controller-only UPDATE, immutable
+request identity, fail-closed CEL, and 403 rejections. The controller discovers its
+AppCluster principal through SelfSubjectReview, waits for checked policy generation,
+and probes actual enforcement with a dry-run CREATE before processing reservations.

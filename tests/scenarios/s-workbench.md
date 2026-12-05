@@ -46,3 +46,12 @@ after confirmed namespace deletion. CI `workbench-rbac` runs real Kubernetes
 SelfSubjectAccessReviews: six allowed operations, ten denied operations, denial
 before grant and denial after revocation. No global namespace/Pod listing,
 Secrets, Pod logs, network-policy mutation or RBAC mutation is granted.
+
+Request-admission gate (same envtest job): nine malformed/out-of-scope CREATE
+attempts must all return 403; worker UPDATE and finalizer removal and controller
+identity substitution must return 403. A valid worker request and controller
+allocation/finalization must succeed. Zero readiness before current type-check
+status or active dry-run rejection; zero foreign policy/binding adoption; zero
+admission removal while a request remains. CEL enforcement is real; envtest
+supplies only controller-manager type-check status. These checks do not assert
+that a worker StatefulSet or workload admission has been deployed.

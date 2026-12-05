@@ -18,7 +18,7 @@ import (
 	"github.com/tym83/cozyai/internal/workload"
 )
 
-// API server processes run only in CI; local Mac tests use fake clients.
+// API server processes run only in CI or the workshop builder, never on the Mac.
 func TestParserAccessEnvtest(t *testing.T) {
 	if os.Getenv("COZYAI_WORKBENCH_ENVTEST") != "1" {
 		t.Skip("set COZYAI_WORKBENCH_ENVTEST=1 in CI")
@@ -41,6 +41,7 @@ func TestParserAccessEnvtest(t *testing.T) {
 	if err := admin.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: c.Tenant}}); err != nil {
 		t.Fatal(err)
 	}
+	testRequestAdmission(t, cfg, admin)
 	if err := admin.Create(t.Context(), &nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: c.RuntimeClass}, Handler: "runsc"}); err != nil {
 		t.Fatal(err)
 	}

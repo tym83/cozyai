@@ -206,3 +206,27 @@ configuration withdrawal, foreign namespace rejection, slot reuse and cancellati
 after grants and after revocation. Run it only in CI or the authorized builder
 pod. This test does not exercise CNI, gVisor/Kata execution or namespace-controller
 cleanup; the live stand driver remains required for those boundaries.
+
+Request admission is now installed by the controller before processing reservations.
+A fail-closed ValidatingAdmissionPolicy/Binding limits CREATE to the exact worker
+principal and its two slots. UPDATE requires the controller principal obtained
+from an AppCluster SelfSubjectReview; request spec, labels and provider-template
+annotation remain immutable even for that controller. Only the cleanup finalizer
+and allocated namespace UID may change. Extra metadata, owner references and
+Lease payload fields are rejected. DELETE still requires RBAC and cannot bypass
+controller-owned finalization. Rejections explicitly use HTTP 403.
+
+The guard waits for the current policy generation's type-check status without
+warnings, then verifies active enforcement using a dry-run controller CREATE.
+Neither binding persistence nor elapsed time is treated as proof of activation.
+Foreign admission objects are not adopted. Withdrawal/deletion preserves admission
+until both request slots are empty, then removes the owned binding and policy with
+UID/resourceVersion preconditions. The AppCluster must provide the stable v1
+admission API and current Lease schema (tested with Kubernetes 1.35).
+
+The real API-server test also exercises valid create/update/delete, nine rejected
+request variations, worker update/finalizer rejection and controller identity
+immutability. Envtest has no kube-controller-manager: type-check **status** is
+supplied by the fixture, while CEL compilation, admission enforcement, dry-run
+activation and authorization are real. Worker deployment, scoped base Lease RBAC,
+workload admission and retained spool/health integration remain unfinished.

@@ -180,3 +180,25 @@ Unit-тесты покрывают полный путь reservation/staging/res
 grants и после отзыва. Запускать только в CI или разрешённом builder pod. Это
 не проверка CNI, выполнения gVisor/Kata или namespace-controller cleanup:
 для них по-прежнему нужен live stand driver.
+
+Контроллер теперь устанавливает admission до обработки reservation.
+ValidatingAdmissionPolicy/Binding с failurePolicy=Fail допускает CREATE только
+от заданного worker и только для двух выделенных имён. UPDATE разрешён только
+контроллеру; его principal определяется через SelfSubjectReview в AppCluster.
+Spec, labels и template неизменяемы даже для контроллера; менять можно только
+finalizer очистки и UID выделенного namespace. Лишние metadata, ownerReferences
+и поля Lease отклоняются. DELETE требует RBAC и не снимает finalizer. Отказ — 403.
+
+Контроллер ждёт проверки текущего поколения политики без предупреждений и
+проверяет применение запрета через dry-run CREATE. Наличие Binding и прошедшее
+время не считаются подтверждением активации. Чужие политики не присваиваются.
+При отзыве конфигурации или удалении CR admission сохраняется до освобождения
+обоих слотов; затем Binding и Policy удаляются с проверкой UID/resourceVersion.
+Нужны стабильный admission API v1 и актуальная схема Lease (проверено на 1.35).
+
+Envtest проверяет допустимый жизненный цикл, девять запрещённых вариантов запроса,
+запрет UPDATE/снятия finalizer для worker и неизменяемость identity для контроллера.
+В envtest нет kube-controller-manager: fixture задаёт только status проверки типов;
+компиляция CEL, enforcement, dry-run и RBAC выполняются настоящим API-сервером.
+Развёртывание worker, его базовый Lease RBAC, admission нагрузок, постоянный spool
+и интеграция health остаются незавершёнными.

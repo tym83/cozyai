@@ -3,24 +3,32 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	netv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/tym83/cozyai/internal/workload"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/tym83/cozyai/internal/workbench/parser"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/workbench/worker"
@@ -154,7 +162,7 @@ func TestMigrationCompletionGate(t *testing.T) {
 func TestIngestionReconciliationOrderAndWithdrawal(t *testing.T) {
 	k, c := ingestionFixture()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{api.AddToScheme, coordinationv1.AddToScheme, corev1.AddToScheme, appsv1.AddToScheme, batchv1.AddToScheme, netv1.AddToScheme, policyv1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{api.AddToScheme, admissionv1.AddToScheme, authenticationv1.AddToScheme, coordinationv1.AddToScheme, corev1.AddToScheme, appsv1.AddToScheme, batchv1.AddToScheme, netv1.AddToScheme, policyv1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +173,7 @@ func TestIngestionReconciliationOrderAndWithdrawal(t *testing.T) {
 	}
 	provider := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: RuntimeConfigName, Namespace: "cozy-ai"}, Data: map[string]string{k.Namespace + ".json": string(data)}}
 	management := fake.NewClientBuilder().WithScheme(scheme).WithObjects(k, provider).WithStatusSubresource(k).Build()
-	remote := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&batchv1.Job{}, &appsv1.StatefulSet{}).Build()
+	remote := ingestionAdmissionClient(t, scheme, k, c)
 	resolver := workload.NewFake()
 	resolver.Add(k.Namespace, workload.KindAppCluster, remote)
 	r := KnowledgeReconciler{Client: management, Resolver: resolver, Namespace: "cozy-ai", Apply: applyIngestionTestObject}
@@ -247,5 +255,66 @@ func assertIngestionServingCount(t *testing.T, cl client.Client, expected int) {
 	}
 	if len(list.Items) != expected {
 		t.Fatalf("got %d serving workloads, want %d", len(list.Items), expected)
+	}
+}
+
+func ingestionAdmissionClient(t *testing.T, scheme *runtime.Scheme, k *api.AIKnowledgeBase, c KnowledgeRuntime) client.Client {
+	t.Helper()
+	cfg, err := ingestionConfig(k, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc := parser.Config{Tenant: k.Namespace, KnowledgeUID: string(k.UID), Image: cfg.ParserImage, RuntimeClass: cfg.RuntimeClass, EncryptedStorageClass: cfg.EncryptedStorageClass}
+	p, b, err := parser.RequestAdmission(pc, knowledgeName(k)+"-ingest", "controller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Generation = 1
+	p.Status = admissionv1.ValidatingAdmissionPolicyStatus{ObservedGeneration: 1, TypeChecking: &admissionv1.TypeChecking{}}
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(p, b).WithStatusSubresource(&batchv1.Job{}, &appsv1.StatefulSet{}, p).WithInterceptorFuncs(interceptor.Funcs{Create: func(ctx context.Context, cl client.WithWatch, object client.Object, opts ...client.CreateOption) error {
+		if review, ok := object.(*authenticationv1.SelfSubjectReview); ok {
+			review.Status.UserInfo.Username = "controller"
+			return nil
+		}
+		if _, ok := object.(*coordinationv1.Lease); ok {
+			options := &client.CreateOptions{}
+			for _, opt := range opts {
+				opt.ApplyToCreate(options)
+			}
+			if len(options.DryRun) == 1 && options.DryRun[0] == "All" {
+				return apierrors.NewForbidden(schema.GroupResource{Group: "coordination.k8s.io", Resource: "leases"}, object.GetName(), errors.New("ValidatingAdmissionPolicy '"+p.Name+"' denied request: parser request mutation is not authorized"))
+			}
+		}
+		return cl.Create(ctx, object, opts...)
+	}}).Build()
+}
+
+func TestIngestionWaitsForCheckedRequestAdmission(t *testing.T) {
+	k, c := ingestionFixture()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{admissionv1.AddToScheme, authenticationv1.AddToScheme, coordinationv1.AddToScheme, batchv1.AddToScheme, appsv1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cl := ingestionAdmissionClient(t, scheme, k, c)
+	var policies admissionv1.ValidatingAdmissionPolicyList
+	if err := cl.List(t.Context(), &policies); err != nil {
+		t.Fatal(err)
+	}
+	policy := &policies.Items[0]
+	policy.Status.ObservedGeneration = 0
+	if err := cl.Status().Update(t.Context(), policy); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := ingestionConfig(k, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := &workload.Cluster{Kind: workload.KindAppCluster, TenantNamespace: k.Namespace, Client: cl}
+	err = syncKnowledgeParser(t.Context(), remote, k, cfg)
+	var problem *knowledgeStatusError
+	if !errors.As(err, &problem) || problem.reason != "ParserAdmissionPending" {
+		t.Fatalf("unchecked policy was not blocked: %v", err)
 	}
 }

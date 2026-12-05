@@ -46,3 +46,12 @@ namespace получают 0 grants. Finalizer снимается только �
 SelfSubjectAccessReviews: шесть разрешённых операций, десять запрещённых,
 отказ до grant и после отзыва. Нет общего namespace/Pod listing, Secrets,
 Pod logs, изменения network policies или RBAC.
+
+Admission запросов (тот же envtest job): все девять некорректных CREATE возвращают
+403; UPDATE/снятие finalizer от worker и подмена identity контроллером — 403.
+Корректные CREATE worker и allocation/finalization контроллера проходят. Ноль
+готовности без проверки текущего поколения и реального dry-run отказа; ноль
+присвоений чужих Policy/Binding; ноль удалений admission при занятом слоте.
+CEL исполняется настоящим API-сервером; fixture заменяет только status от
+kube-controller-manager. Развёртывание worker и admission его нагрузок этим не
+подтверждаются.
