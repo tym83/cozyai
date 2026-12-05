@@ -114,6 +114,7 @@ func (p KubernetesParser) Parse(ctx context.Context, input ParseInput) (output i
 	}
 	runner := parser.Runner{Resolver: pinnedCluster{cluster: cluster}}
 	cl := cluster.Client
+	plan.Namespace.Annotations = map[string]string{ingestionAttemptAnnotation: "true"}
 	if e = cl.Create(ctx, plan.Namespace); e != nil {
 		return nil, ErrProcessing
 	}

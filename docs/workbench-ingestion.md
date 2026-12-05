@@ -167,3 +167,19 @@ and database errors are reduced to a fixed diagnostic without response bodies.
 `Queue.KnowledgeUID` confines a per-knowledge worker's claims and mutations to its
 CR identity. This is an additional scope restriction, not a replacement for
 organization database isolation. The executable scheduling loop is still pending.
+
+## Crash cleanup boundary
+
+The ingestion parser adapter marks its private namespaces for `Reaper.Once`.
+The reaper resolves only the organization's AppCluster, considers namespaces
+older than ten minutes, recomputes their tenant/knowledge/attempt identity, and
+checks the attempt's lease using PostgreSQL time before deletion. A superseded
+but still-live lease remains protected. Database failure prevents deletion.
+Deletion uses UID and resource-version preconditions and is bounded to 100
+namespaces per invocation. Standalone parser plans and stand-test namespaces
+are not marked and are excluded. Finalizers are never forcibly removed.
+
+The reaper is a worker integration primitive; automatic scheduling/deployment is
+still pending. A deletion request is not proof of completed namespace removal,
+CSI backend erasure or crypto-destruction. Alert on terminating namespaces and
+validate storage-class reclaim/encryption policy during stand acceptance.

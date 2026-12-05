@@ -90,6 +90,11 @@ func TestPostgresDurableQueue(t *testing.T) {
 		t.Fatalf("duplicate claim: %d %#v", claimed.Load(), first)
 	}
 	must(q.Check(ctx, first))
+	active, err := q.AttemptActive(ctx, first.KnowledgeUID, first.Attempt)
+	must(err)
+	if !active {
+		t.Fatal("live attempt not protected from cleanup")
+	}
 	other := Queue{Pool: pool, Tenant: "tenant-other"}
 	if err = other.Check(ctx, first); !errors.Is(err, ErrLeaseLost) {
 		t.Fatal("cross-tenant check", err)
@@ -101,6 +106,11 @@ func TestPostgresDurableQueue(t *testing.T) {
 		t.Fatal("cross-tenant claim", err)
 	}
 	must(q.Enqueue(ctx, key, "v2"))
+	active, err = q.AttemptActive(ctx, first.KnowledgeUID, first.Attempt)
+	must(err)
+	if !active {
+		t.Fatal("superseded live lease not protected from cleanup")
+	}
 	if err = q.Check(ctx, first); !errors.Is(err, ErrLeaseLost) {
 		t.Fatal("superseded generation valid", err)
 	}
@@ -112,6 +122,11 @@ func TestPostgresDurableQueue(t *testing.T) {
 	}
 	_, err = pool.Exec(ctx, `UPDATE workbench_ingestion SET lease_until=clock_timestamp()-interval '1 second'`)
 	must(err)
+	active, err = q.AttemptActive(ctx, first.KnowledgeUID, first.Attempt)
+	must(err)
+	if active {
+		t.Fatal("expired lease prevents cleanup")
+	}
 	// A new Queue instance models process restart; it has no in-memory job state.
 	restarted := Queue{Pool: pool, Tenant: q.Tenant}
 	second, err := restarted.Claim(ctx)
