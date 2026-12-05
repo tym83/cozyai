@@ -24,32 +24,32 @@ images:
     digest: sha256:79d5fe7945b340c89cac92308815fedf83ca146c779b2e139304766606f77de9
   controller:
     repository: ghcr.io/tym83/cozyai-controller
-    tag: sha-a076979c70bd2fe8976167582df54ab27f23e89a
-    digest: sha256:5b081b1d23088e123cbd706632547e1e88773d62a7ef86726b75bc39f8a27b80
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:ce9da7c9d5c86a6a1452471c206ba4f7bbe966c8a79dba480b831c73bdf45cc1
   podAccess:
     repository: ghcr.io/tym83/cozyai-pod-access
-    tag: sha-9fda8bb6cde1b1590a6d21518eac747fc39a45c8
-    digest: sha256:f2d2d28932120e0f31bfb715a1c5f67ed07c9ea2b1d4c4acd8961de8f3a35644
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:1e5ca9c6bd7e98497908c016ea4a3d53dc0c47f35d4e5e12726c089da68dbfe8
   gateway:
     repository: ghcr.io/tym83/cozyai-gateway
-    tag: sha-75de40df0937de75fc14d8e8c137faadd0cede25
-    digest: sha256:3565754d327059d4024809acaa2d24a71118bb7793157fbd2ed44c79616eedba
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:6bc96f5be03fa6479f9be81cdaba4126ae128b8dcf256878e40478df0aaf58da
   serverless:
     repository: ghcr.io/tym83/cozyai-serverless
-    tag: sha-25ad727a59f01bcd7b417cfa6962619ef987b014
-    digest: sha256:5ccbd46079707e4b1d40b163ad065c25d3e3bf04b69150ce94935c45c7458500
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:81ad3832207f2190d0b41d7404f07a06f74ea234da742c2b3d9145643d752559
   meter:
     repository: ghcr.io/tym83/cozyai-meter
-    tag: sha-a076979c70bd2fe8976167582df54ab27f23e89a
-    digest: sha256:771a683616ab192e97a81b1b0af6a27d0d0d946a9c97ad89441d4d0bdc46279a
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:ed30cd123377c188f290110fa45897533b447f6374a4d748822638a9f753937a
   meterAgent:
     repository: ghcr.io/tym83/cozyai-meter-agent
-    tag: sha-a076979c70bd2fe8976167582df54ab27f23e89a
-    digest: sha256:cd3f1a303650fefa55f821a29e4e5cfbeadc25959feeb3a0b3ffa999ada6c16d
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:27089b180107fa90a8d967252d93e9dec27498424efac2b278bac441be0e6577
   sandboxApi:
     repository: ghcr.io/tym83/cozyai-sandbox-api
-    tag: sha-1172cf191d95937d174e6419c8b1865b8d7aac1a
-    digest: sha256:92d7546e8b65ad625940a1c4543dbd86d45cf8b0ded6c853e6f9209c25f928e8
+    tag: sha-dffc9c483933315d50078207ba7ac141f9d900b1
+    digest: sha256:cd2c68dee2c97bba1045249730bf9261f83bf52e53d5d9898e736c2796d5e4d7
 
 # Install the ai.aenix.io GPUClass shim. Turn off once cozystack.io GPUClass
 # (cozystack/cozystack#4998) ships in every supported Cozystack version. The
@@ -223,8 +223,8 @@ controller:
     vllmGPU: docker.io/vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
     vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     triton: nvcr.io/nvidia/tritonserver:26.09-py3@sha256:350820308a0e62efbb22f9d4e5b29c970b7c7a54f7b275674e457e5fd8bab1a5
-    downloader: ghcr.io/tym83/cozyai-downloader@sha256:cd50126ba91d6f5e99e94266f560b43342da20086b8674cfdbe78c733d701fdb
-    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:5b081b1d23088e123cbd706632547e1e88773d62a7ef86726b75bc39f8a27b80
+    downloader: ghcr.io/tym83/cozyai-downloader@sha256:8a1d6dc412c45f15db7f3ee08390732a5c28d19f818e0e9a169cb703428808d0
+    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:ce9da7c9d5c86a6a1452471c206ba4f7bbe966c8a79dba480b831c73bdf45cc1
   modelBucket: ""
   modelBucketEndpoint: ""
   modelBucketSecret: cozyai-model-bucket
