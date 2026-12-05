@@ -42,13 +42,13 @@ spec:
       sandboxApi: {enabled: true}
       serverless: {enabled: true}
     images:
-      podAccess: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+      podAccess: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
       controller: {tag: "sha-${COZYAI_CONTROLLER_REVISION}", digest: ""}
-      gateway: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
-      serverless: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
-      meter: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
-      meterAgent: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
-      sandboxApi: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+      gateway: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      serverless: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      meter: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      meterAgent: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      sandboxApi: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
     controller:
       domain: workshop.aenix.io
       workloadIngressNamespace: cozy-ingress-nginx
@@ -69,7 +69,7 @@ spec:
           meter-agent:
             revision: "7a7a3d7f0f1c963b1cfedcc8ecc1b538ec21a637"
             values:
-              image: {tag: "sha-${COZYAI_IMAGE_REVISION}"}
+              image: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
           spegel:
             values:
               spegel:
