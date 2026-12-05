@@ -160,9 +160,12 @@ func (p Processor) Once(ctx context.Context) (claimed bool, err error) {
 	if e != nil || !sameDocument(acl, p.Tenant, b.KnowledgeName, job.Document) || !fresh(acl) {
 		return true, ErrProcessing
 	}
+	// Source-local keys are not globally unique within a knowledge collection.
+	// Bind the derived document to this connector before parsing/indexing it.
+	acl.Document = indexedDocument(job)
 	writer := fencedWriter{audit: &record, queue: p.Queue, job: job, source: b.Source, index: b.Index, acl: acl, current: configurationCurrent}
 	if len(acl.Groups) == 0 {
-		if e = writer.Revoke(ctx, p.Tenant, b.KnowledgeName, job.Document); e != nil {
+		if e = writer.Revoke(ctx, p.Tenant, b.KnowledgeName, acl.Document); e != nil {
 			return true, ErrProcessing
 		}
 	} else {
@@ -229,7 +232,7 @@ func (w fencedWriter) Upsert(ctx context.Context, chunks []rag.Chunk, vectors []
 		return err
 	}
 	current, err := w.source.Authorize(ctx, w.job.Document, w.job.Revision)
-	if err != nil || !fresh(current) || !sameDocument(current, w.acl.Tenant, w.acl.KnowledgeBase, w.acl.Document) {
+	if err != nil || !fresh(current) || !sameDocument(current, w.acl.Tenant, w.acl.KnowledgeBase, w.job.Document) {
 		return ErrProcessing
 	}
 	oldGroups := slices.Clone(w.acl.Groups)

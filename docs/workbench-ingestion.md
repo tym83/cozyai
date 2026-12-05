@@ -200,3 +200,11 @@ spool, exclusive process lock and delivery loop, as already used by the retrieva
 service. This requirement is enforced at the processor boundary; ingestion's
 spool deployment/delivery wiring remains pending. A processed event describes
 index processing, not successful queue acknowledgement or Ready status.
+
+Index document identities now hash tenant, knowledge CR UID, source name and
+source-local document key. Two connectors containing the same path therefore
+cannot replace or revoke one another's chunks. Source authorization still uses
+the original source-local key; only trusted processor output receives the scoped
+identity. The audit resource uses the same opaque identity. Experimental callers
+of the earlier unscoped processor must rebuild their index before adoption; no
+production ingestion deployment has yet been supplied by this branch.

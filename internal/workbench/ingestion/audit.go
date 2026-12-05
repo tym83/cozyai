@@ -23,9 +23,7 @@ func (a *ingestionAudit) append(phase string) error {
 	}
 	// Names/paths/revisions may reveal sensitive source information. Persist only
 	// an opaque identity and the attempt correlation, never source response data.
-	identity, _ := json.Marshal([]string{a.job.Tenant, a.job.KnowledgeUID, a.job.Source, a.job.Document})
-	digest := sha256.Sum256(identity)
-	resource := hex.EncodeToString(digest[:])
+	resource := indexedDocument(a.job)
 	result := "authorized"
 	if phase == "failed" {
 		result = "failed"
@@ -37,4 +35,12 @@ func (a *ingestionAudit) append(phase string) error {
 		Actor: "service:workbench-ingest", Organization: a.job.Tenant, Resource: resource,
 		Details: audit.Details{RequestID: a.job.Attempt, AISystem: a.aiSystem, Policy: a.job.KnowledgeUID, Result: result},
 	})
+}
+
+// indexedDocument separates equal source-local paths in different connectors or
+// recreated knowledge bases. Raw source paths never become index document IDs.
+func indexedDocument(j Job) string {
+	identity, _ := json.Marshal([]string{j.Tenant, j.KnowledgeUID, j.Source, j.Document})
+	digest := sha256.Sum256(identity)
+	return hex.EncodeToString(digest[:])
 }

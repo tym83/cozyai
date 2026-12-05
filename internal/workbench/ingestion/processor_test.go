@@ -182,7 +182,7 @@ func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
 				}
 			}
 			if mode == "success" {
-				if index.upserts != 1 || index.revokes != 1 || !index.chunks[0].ACL.CheckedAt.Equal(acl.CheckedAt) {
+				if index.upserts != 1 || index.revokes != 1 || index.chunks[0].ACL.Document != indexedDocument(q.job) || !index.chunks[0].ACL.CheckedAt.Equal(acl.CheckedAt) {
 					t.Fatal("write/ACL timestamp mismatch")
 				}
 			} else if index.upserts != 0 && mode != "audit-processed" {

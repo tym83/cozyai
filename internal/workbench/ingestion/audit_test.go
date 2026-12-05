@@ -40,3 +40,20 @@ func TestIngestionAuditDurabilityAndMetadata(t *testing.T) {
 		t.Fatal("full durable spool accepted event")
 	}
 }
+
+func TestIndexedDocumentSeparatesSourceIdentities(t *testing.T) {
+	seen := map[string]bool{}
+	for _, job := range []Job{
+		{Tenant: "bank", Key: Key{"kb", "source1", "policy.pdf"}},
+		{Tenant: "bank", Key: Key{"kb", "source2", "policy.pdf"}},
+		{Tenant: "bank", Key: Key{"new-kb-uid", "source1", "policy.pdf"}},
+		{Tenant: "other", Key: Key{"kb", "source1", "policy.pdf"}},
+		{Tenant: "bank", Key: Key{"kb", "source1", "other.pdf"}},
+	} {
+		id := indexedDocument(job)
+		if len(id) != 64 || seen[id] || indexedDocument(job) != id {
+			t.Fatal("unstable or colliding source identity")
+		}
+		seen[id] = true
+	}
+}
