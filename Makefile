@@ -1,6 +1,6 @@
 CONTROLLER_GEN_VERSION := v0.21.0
 CHART := charts/cozyai-platform
-BINARIES := controller gateway serverless meter meter-agent sandbox-api pod-access
+BINARIES := guardrails controller gateway serverless meter meter-agent sandbox-api pod-access
 
 .PHONY: build test lint generate generate-check charts-lint binaries-start
 build:

@@ -1,0 +1,270 @@
+package audit
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/tym83/aep/internal/objectstore"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGuardrailsOutboxContract(t *testing.T) {
+	raw, err := os.ReadFile(os.Getenv("COZYAI_AUDIT_CONTRACT_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original []Event
+	if err = json.Unmarshal(raw, &original); err != nil || len(original) != 100 {
+		t.Fatalf("invalid fixture count=%d err=%v", len(original), err)
+	}
+	spool := openTest(t)
+	token := strings.Repeat("contract-only-", 3)
+	receiver := Receiver{Spool: spool, Credentials: []Credential{{Token: token, Source: "cozyai.guardrails", Path: "/cozyai"}}}
+	send := func(token string) int {
+		req := httptest.NewRequest("POST", "/cozyai", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		receiver.ServeHTTP(response, req)
+		return response.Code
+	}
+	if send("wrong") != 401 || len(spool.Pending()) != 0 {
+		t.Fatal("unauthenticated audit accepted")
+	}
+	if send(token) != 204 {
+		t.Fatal("guardrails wire batch rejected")
+	}
+	first := spool.Pending()
+	if len(first) != 100 {
+		t.Fatalf("lost events: %d", len(first))
+	}
+	if send(token) != 204 {
+		t.Fatal("retry rejected")
+	}
+	// The collector is append-only/at-least-once. Stable logical IDs allow
+	// downstream consumers to deduplicate without discarding audit evidence.
+	all := spool.Pending()
+	unique := map[string]bool{}
+	for _, event := range all {
+		unique[event.ID] = true
+	}
+	if len(unique) != 100 {
+		t.Fatal("retry changed logical event identities")
+	}
+
+	for i, event := range first {
+		if event.ID != Digest([]string{"cozyai.guardrails", original[i].ID}) || event.Action != original[i].Action || event.Organization != original[i].Organization || len(event.Details) != 0 {
+			t.Fatal("metadata identity changed")
+		}
+	}
+	tail := first[len(first)-1].Hash
+	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err != nil {
+		t.Fatal("valid chain rejected", err)
+	}
+	verifyGuardrailsSyslog(t, first)
+	verifyGuardrailsWORM(t, first)
+	first[50].Action = "content.access.tampered"
+	if _, err = Verify(bytes.NewReader(JSONL(first)), "", tail); err == nil {
+		t.Fatal("modified event accepted")
+	}
+	t.Log("E4: 100 outbox events accepted, retry logical IDs stable, unauthorized batch rejected, sealed chain verified, tampered event rejected")
+}
+
+// Exercise the actual exporter over verified TLS to a durable receipt fixture.
+// Bank-specific SIEM parsing and retention are separate deployment checks.
+func verifyGuardrailsSyslog(t *testing.T, events []Event) {
+	t.Helper()
+	certSource := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	serverConfig := certSource.TLS.Clone()
+	roots := x509.NewCertPool()
+	roots.AddCert(certSource.Certificate())
+	certSource.Close()
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", serverConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	receipts, err := os.CreateTemp(t.TempDir(), "siem-*.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receipts.Close()
+	result := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			result <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		input := bufio.NewReader(conn)
+		for range events {
+			prefix, err := input.ReadString(' ')
+			if err != nil {
+				result <- err
+				return
+			}
+			length, err := strconv.Atoi(strings.TrimSpace(prefix))
+			if err != nil || length < 1 || length > 1<<20 {
+				result <- fmt.Errorf("invalid syslog frame length")
+				return
+			}
+			frame := make([]byte, length)
+			if _, err = io.ReadFull(input, frame); err != nil {
+				result <- err
+				return
+			}
+			fields := strings.SplitN(string(frame), " ", 8)
+			if len(fields) != 8 || fields[0] != "<134>1" || fields[3] != "aep-audit" {
+				result <- fmt.Errorf("invalid RFC5424 frame")
+				return
+			}
+			if _, err = receipts.WriteString(fields[7] + "\n"); err != nil {
+				result <- err
+				return
+			}
+		}
+		result <- receipts.Sync()
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	sink := Syslog{Address: listener.Addr().String(), TLS: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}
+	if err = sink.Send(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("SIEM receipt timeout")
+	}
+	if _, err = receipts.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(receipts)
+	for _, expected := range events {
+		var received Event
+		if err = decoder.Decode(&received); err != nil {
+			t.Fatal(err)
+		}
+		if received.ID != expected.ID || received.Hash != expected.Hash || Digest(received) != Digest(expected) {
+			t.Fatal("SIEM receipt changed sealed event")
+		}
+	}
+	if decoder.Decode(new(Event)) != io.EOF {
+		t.Fatal("unexpected SIEM receipt")
+	}
+	if _, err = receipts.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Verify(receipts, "", events[len(events)-1].Hash); err != nil {
+		t.Fatal("SIEM receipt chain invalid", err)
+	}
+	t.Logf("E4 TLS syslog: %d/%d durable receipts; original IDs/hashes retained; receipt chain verified", len(events), len(events))
+}
+
+// Only the disposable CI backend is used; no shared bucket or credential.
+func verifyGuardrailsWORM(t *testing.T, events []Event) {
+	t.Helper()
+	endpoint := os.Getenv("COZYAI_TEST_S3_HTTP_URL")
+	if endpoint == "" {
+		t.Log("WORM backend not configured for this local contract-only run")
+		return
+	}
+	target, err := url.Parse(endpoint)
+	if err != nil || target.Hostname() != "127.0.0.1" || target.Scheme != "http" {
+		t.Fatal("WORM fixture requires loopback HTTP backend")
+	}
+	// AEP uses HTTPS. Terminate test TLS in front of the isolated S3 container.
+	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+	defer proxy.Close()
+	transport := proxy.Client().Transport.(*http.Transport).Clone()
+	defer transport.CloseIdleConnections()
+	s3, err := minio.New(strings.TrimPrefix(proxy.URL, "https://"), &minio.Options{Secure: true, Region: "us-east-1", BucketLookup: minio.BucketLookupPath, Transport: transport, Creds: credentials.NewStaticV4("guardrails-test", "guardrails-test-secret", "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	bucket := fmt.Sprintf("guardrails-audit-%d", time.Now().UnixNano())
+	if err = s3.MakeBucket(ctx, bucket, minio.MakeBucketOptions{ObjectLocking: true}); err != nil {
+		t.Fatal(err)
+	}
+	mode, days, unit := minio.Compliance, uint(1), minio.Days
+	if err = s3.SetObjectLockConfig(ctx, bucket, &mode, &days, &unit); err != nil {
+		t.Fatal(err)
+	}
+	archive := S3{Store: &objectstore.Store{Client: s3, Bucket: bucket, Prefix: "audit"}}
+	if err = archive.Send(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	var objects []minio.ObjectInfo
+	for object := range s3.ListObjects(ctx, bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
+		if object.Err != nil {
+			t.Fatal(object.Err)
+		}
+		objects = append(objects, object)
+	}
+	if len(objects) != 1 || objects[0].VersionID == "" {
+		t.Fatalf("expected one versioned audit chunk, got %d", len(objects))
+	}
+	object := objects[0]
+	actualMode, until, err := s3.GetObjectRetention(ctx, bucket, object.Key, object.VersionID)
+	if err != nil || actualMode == nil || *actualMode != minio.Compliance || until == nil || until.Before(time.Now().Add(23*time.Hour)) {
+		t.Fatalf("COMPLIANCE default missing: %v", err)
+	}
+	if err = s3.RemoveObject(ctx, bucket, object.Key, minio.RemoveObjectOptions{VersionID: object.VersionID, GovernanceBypass: true}); minio.ToErrorResponse(err).Code != "AccessDenied" {
+		t.Fatalf("locked version deletion was not denied: %v", err)
+	}
+	shorter := time.Now().Add(time.Hour)
+	if err = s3.PutObjectRetention(ctx, bucket, object.Key, minio.PutObjectRetentionOptions{VersionID: object.VersionID, Mode: &mode, RetainUntilDate: &shorter, GovernanceBypass: true}); minio.ToErrorResponse(err).Code != "AccessDenied" {
+		t.Fatalf("retention shortening was not denied: %v", err)
+	}
+	// S3 allows a new version at the same key; the protected version must survive.
+	if _, err = s3.PutObject(ctx, bucket, object.Key, strings.NewReader("tampered"), 8, minio.PutObjectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	original, err := s3.GetObject(ctx, bucket, object.Key, minio.GetObjectOptions{VersionID: object.VersionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := io.ReadAll(original)
+	original.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(payload, JSONL(events)) {
+		t.Fatal("protected archive version changed")
+	}
+	if _, err = Verify(bytes.NewReader(payload), "", events[len(events)-1].Hash); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s3.GetObject(ctx, bucket, object.Key, minio.GetObjectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Verify(latest, "", events[len(events)-1].Hash); err == nil {
+		latest.Close()
+		t.Fatal("tampered replacement passed chain verification")
+	}
+	latest.Close()
+	t.Log("E4 WORM: real versioned S3 archive; COMPLIANCE >=24h; root/bypass version deletion and retention shortening denied; original version intact after replacement; tampered replacement rejected")
+}

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -9,9 +10,11 @@ import (
 	"strings"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/controller/aisystem"
 	"github.com/tym83/cozyai/internal/controller/approval"
 	"github.com/tym83/cozyai/internal/controller/bootstrap"
+	"github.com/tym83/cozyai/internal/controller/contentkeys"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/controller/gpupod"
 	"github.com/tym83/cozyai/internal/controller/inference"
@@ -41,6 +44,9 @@ func main() {
 
 func run() error {
 	opts := core.Options{}.WithDefaults()
+	baoURL := flag.String("content-transit-url", "", "Enable AISystem key deletion using this OpenBao HTTPS URL")
+	baoToken := flag.String("content-transit-token", "/etc/cozyai/content/transit-token", "Transit deletion token file")
+	contentDB := flag.String("content-database-file", "/etc/cozyai/credentials/database-url", "Content journal database URL file")
 	var showVersion, backendProxy, metricsProxy bool
 	var metricsUpstreamPort int
 	flag.BoolVar(&metricsProxy, "metrics-proxy", false, "Expose only engine metrics")
@@ -131,7 +137,16 @@ func run() error {
 	}
 	defer opts.InventoryPool.Close()
 	// Each component adds its Setup here; keep this registration point shared.
+	if *baoURL != "" {
+		keys, err := contentlog.Open(context.Background(), *contentDB, *baoURL, *baoToken)
+		if err != nil {
+			return fmt.Errorf("open content key journal: %w", err)
+		}
+		defer keys.Pool.Close()
+		opts.ContentKeys = keys
+	}
 	setups := []func(ctrl.Manager, core.Options) error{
+		contentkeys.Setup,
 		volume.Setup,
 		training.Setup,
 		setupAPIKeys,

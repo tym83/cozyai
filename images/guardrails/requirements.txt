@@ -1,0 +1,6 @@
+nemoguardrails==0.25.0
+presidio-analyzer==2.2.366
+transformers==5.17.0
+onnxruntime==1.32.0
+fastapi==0.165.0
+uvicorn==0.55.0

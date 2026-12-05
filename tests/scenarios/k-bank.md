@@ -280,3 +280,30 @@ synthetic provider routes and the meter AEP feed in a dedicated
 `*-agents-e2e` tenant. Prerequisites and variables are in its module docstring.
 CI executes HTTPS provider stubs, real PostgreSQL and real Valkey; this is not
 claimed as evidence of actual Azure/Bedrock account or bank connectivity.
+
+
+## Guardrails task — K17: semantic direct and indirect prompt injection
+
+CPU classifier: Apache-2.0 Horizon Labs Prompt Injection Guard small, pinned revision/digest in
+`images/guardrails/model.json`; NeMo executes the input rail. Test the same
+malicious content as user input and inside retrieved documents. Scan all
+512-token windows with 128-token overlap; 0 silently truncated windows.
+Inputs needing >64 windows fail inspection and follow the tier failure policy.
+
+Smoke gate: 100% blocking of the committed English injection fixtures, 0 false
+blocks on the benign fixture, 100% PII masking for English/Russian/Kazakh
+wrappers. These are regression gates, not a security accuracy estimate.
+The selected classifier is multilingual; support is measured by language,
+not inferred from its model card. Bank acceptance additionally requires its independently held-out,
+versioned corpus (>=200 attacks + >=200 benign samples per supported language),
+recall >=95%, false-positive rate <=2%, and the E3 latency gate. Record sample
+counts and confidence intervals. Model approval must include this evidence.
+
+Executable regression: `python -m unittest discover -s images/guardrails -v`
+with `CLASSIFIER_DIR` mounted, plus `tests/e2e/guardrails.py` on the stand.
+Garak/PyRIT campaign scheduling and RAG groundedness belong to the evaluation
+and agents tasks; this service supplies the semantic inspection boundary.
+
+Held-out gate: `python3 tests/e2e/guardrails-corpus.py --help`. Its JSON evidence
+records separate language/direct/retrieval counts, rates and Wilson 95% intervals.
+Use an injection-only test policy to avoid counting PII blocks as injection recall.

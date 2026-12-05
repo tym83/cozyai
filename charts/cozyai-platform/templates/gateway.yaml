@@ -11,6 +11,10 @@ data:
   config.json: |
     {{- $cfg := deepCopy .Values.gateway.config }}
     {{- $_ := set $cfg "namespace" .Release.Namespace }}
+    {{- if .Values.guardrails.enabled }}
+    {{- $_ := set $cfg "guardrailsURL" (printf "https://cozyai-guardrails.%s.svc:8090/internal/guardrails/v1/check" .Release.Namespace) }}
+    {{- $_ := set $cfg "guardrailsTLSDir" "/etc/gateway/guardrails-tls" }}
+    {{- end }}
     {{- $_ := set $cfg "replicas" (add (int .Values.gateway.replicas) 1) }}
     {{- $_ := set $cfg "streamSeconds" .Values.gateway.streamSeconds }}
     {{- $_ := set $cfg "shutdownSeconds" (sub (int .Values.gateway.terminationGracePeriodSeconds) 10) }}
@@ -90,6 +94,9 @@ spec:
             - {name: identity-tls, mountPath: /etc/cozyai/identity-tls, readOnly: true}
             {{- end }}
             {{- end }}
+            {{- if .Values.guardrails.enabled }}
+            - {name: guardrails-tls, mountPath: /etc/gateway/guardrails-tls, readOnly: true}
+            {{- end }}
             - {name: config, mountPath: /etc/gateway/config, readOnly: true}
             - {name: credentials, mountPath: /etc/gateway/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/gateway/pepper, readOnly: true}
@@ -104,6 +111,10 @@ spec:
         - name: identity-tls
           secret: {secretName: {{ .Values.identity.tlsSecret }}, defaultMode: 288}
         {{- end }}
+        {{- end }}
+        {{- if .Values.guardrails.enabled }}
+        - name: guardrails-tls
+          secret: {secretName: {{ .Values.guardrails.gatewayTLSSecret }}, defaultMode: 288}
         {{- end }}
         - name: config
           configMap: {name: cozyai-gateway}
@@ -159,6 +170,12 @@ spec:
         - namespaceSelector: {{ .Values.gateway.networkPolicy.monitoringNamespaceSelector | toJson }}
       ports: [{protocol: TCP, port: 8081}]
   egress:
+    {{- if .Values.guardrails.enabled }}
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: cozyai-guardrails}
+      ports: [{protocol: TCP, port: 8090}]
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: kube-system}

@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+ENV PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 ORT_DISABLE_TELEMETRY=1 TOKENIZERS_PARALLELISM=false CLASSIFIER_DIR=/models HOME=/tmp HF_HOME=/tmp/huggingface XDG_CACHE_HOME=/tmp/cache
+WORKDIR /app
+COPY images/guardrails/requirements.txt ./
+RUN pip install -r requirements.txt
+COPY images/guardrails/worker.py images/guardrails/recognizers.py images/guardrails/model.json ./
+USER 65532:65532
+ENTRYPOINT ["python", "-m", "uvicorn", "worker:app", "--host", "127.0.0.1", "--port", "8091", "--no-access-log", "--limit-concurrency", "8"]

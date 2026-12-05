@@ -44,8 +44,8 @@ func TestCRDsValidOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 19 {
-		t.Fatalf("expected 19 CRDs, found %d", len(paths))
+	if len(paths) != 20 {
+		t.Fatalf("expected 20 CRDs, found %d", len(paths))
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {

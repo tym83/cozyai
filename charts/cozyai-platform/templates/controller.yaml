@@ -28,6 +28,9 @@ spec:
         - name: controller
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.controller) | quote }}
           args:
+            {{- if .Values.guardrails.enabled }}
+            - --content-transit-url={{ .Values.guardrails.transitURL }}
+            {{- end }}
             - --namespace={{ .Release.Namespace }}
             - --provider-namespace={{ .Values.controller.providerNamespace }}
             - --domain={{ .Values.controller.domain }}
@@ -82,6 +85,9 @@ spec:
                   name: {{ .Values.gateway.credentialsSecret }}
                   key: valkey-url
           volumeMounts:
+            {{- if .Values.guardrails.enabled }}
+            - {name: content-keys, mountPath: /etc/cozyai/content, readOnly: true}
+            {{- end }}
             - {name: credentials, mountPath: /etc/cozyai/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
             {{- if .Values.controller.gitopsWebhook.enabled }}
@@ -111,6 +117,10 @@ spec:
             capabilities:
               drop: [ALL]
       volumes:
+        {{- if .Values.guardrails.enabled }}
+        - name: content-keys
+          secret: {secretName: {{ .Values.guardrails.controllerCredentialsSecret }}, defaultMode: 288}
+        {{- end }}
         - name: credentials
           secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
         - name: pepper

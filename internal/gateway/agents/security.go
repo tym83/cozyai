@@ -75,9 +75,6 @@ func (l RedisLimiter) Allow(ctx context.Context, key string, limit int64) error 
 }
 
 func filter(ctx context.Context, hook guardrails.Hook, tenant, model, phase string, body json.RawMessage) (json.RawMessage, error) {
-	if h, ok := hook.(*guardrails.HTTP); ok && h.FailOpen {
-		return nil, ErrUnavailable
-	}
 	if hook == nil || len(body) > maxBody || !json.Valid(body) {
 		return nil, ErrUnavailable
 	}
@@ -87,7 +84,7 @@ func filter(ctx context.Context, hook guardrails.Hook, tenant, model, phase stri
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	d, err := hook.Check(ctx, guardrails.Request{Tenant: tenant, Model: model, Phase: phase, Body: body})
+	d, err := hook.Check(ctx, guardrails.Request{Strict: true, Tenant: tenant, Model: model, Phase: phase, Body: body})
 	if err != nil {
 		if errors.Is(err, guardrails.ErrBlocked) {
 			return nil, ErrDenied

@@ -1,0 +1,142 @@
+{{- if .Values.guardrails.enabled }}
+{{- if lt (int .Values.guardrails.replicas) 2 }}{{ fail "guardrails requires at least two replicas" }}{{ end }}
+{{- range $image := list .Values.guardrails.image .Values.guardrails.workerImage }}
+{{- if not (regexMatch "@sha256:[a-f0-9]{64}$" $image) }}{{ fail "guardrails images must be digest pinned" }}{{ end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cozyai-guardrails
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:guardrails
+rules:
+  - apiGroups: [ai.aenix.io]
+    resources: [aiguardrails, aisystems]
+    verbs: [get, list]
+  - apiGroups: [aep.aenix.io]
+    resources: [changerequests]
+    verbs: [get]
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cozyai:guardrails
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: 'cozyai:guardrails'}
+subjects:
+  - {kind: ServiceAccount, name: cozyai-guardrails, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cozyai-guardrails
+spec:
+  replicas: {{ .Values.guardrails.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-guardrails}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: cozyai-guardrails}
+    spec:
+      serviceAccountName: cozyai-guardrails
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app.kubernetes.io/name: cozyai-guardrails}
+      containers:
+        - name: service
+          image: {{ .Values.guardrails.image | quote }}
+          args:
+            - --transit-url={{ required "guardrails.transitURL required" .Values.guardrails.transitURL }}
+            - --audit-url={{ required "guardrails.auditURL required" .Values.guardrails.auditURL }}
+            - --gateway-user=system:serviceaccount:{{ .Release.Namespace }}:cozyai-gateway
+          ports:
+            - {name: https, containerPort: 8090}
+            - {name: health, containerPort: 8081}
+          readinessProbe: {httpGet: {path: /readyz, port: health}}
+          livenessProbe: {httpGet: {path: /healthz, port: health}}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: '1', memory: 512Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: credentials, mountPath: /etc/guardrails/credentials, readOnly: true}
+            - {name: tls, mountPath: /etc/guardrails/tls, readOnly: true}
+        - name: worker
+          image: {{ .Values.guardrails.workerImage | quote }}
+          resources:
+            requests: {cpu: '2', memory: 2Gi}
+            limits: {cpu: '2', memory: 4Gi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: credentials
+          secret: {secretName: {{ .Values.guardrails.credentialsSecret }}, defaultMode: 288}
+        - name: tls
+          secret: {secretName: {{ .Values.guardrails.tlsSecret }}, defaultMode: 288}
+        - name: models
+          persistentVolumeClaim: {claimName: {{ .Values.guardrails.modelPVC }}, readOnly: true}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cozyai-guardrails
+spec:
+  selector: {app.kubernetes.io/name: cozyai-guardrails}
+  ports: [{name: https, port: 8090, targetPort: https}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cozyai-guardrails
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: cozyai-guardrails}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cozyai-guardrails
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: cozyai-guardrails}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: cozyai-gateway}
+      ports: [{protocol: TCP, port: 8090}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{protocol: TCP, port: 8081}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    {{- with .Values.guardrails.egress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
