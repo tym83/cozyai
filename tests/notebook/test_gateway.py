@@ -243,3 +243,69 @@ class ConfigurationTests(unittest.IsolatedAsyncioTestCase):
             engine = app.db.get_bind()
             app.db.close()
             engine.dispose()
+
+
+class RealTokenBoundaryTests(AsyncHTTPTestCase):
+    """Exercise upstream token hashing/lookup, prepare and scopes with SQLite."""
+    def get_app(self):
+        from jupyterhub import orm, roles
+        from jupyterhub.app import JupyterHub
+        from oauthenticator.generic import GenericOAuthenticator
+        from traitlets.config import Config
+        config = Config()
+        hub.install_gateway(config, "tenant-bank", "https://gateway.example/v1", "https://hub.example", ["research"])
+        config.JupyterHub.db_url = "sqlite:///:memory:"
+        self.hub_app = JupyterHub(config=config)
+        self.hub_app.authenticator = self.hub_app.authenticator_class(parent=self.hub_app)
+        self.hub_app.init_db()
+        self.io_loop.run_sync(self.hub_app.init_role_creation)
+        db = self.hub_app.db
+        auth = GenericOAuthenticator(auth_refresh_age=300, enable_auth_state=True)
+        auth.refresh_user = AsyncMock(return_value=True)
+        users = {}
+        self.tokens = {}
+        for name in ("alice", "bob"):
+            record = orm.User(name=name)
+            db.add(record)
+            db.commit()
+            roles.grant_role(db, record, "user")
+            user = User(record, settings={"authenticator": auth}, db=db)
+            user.get_auth_state = AsyncMock(return_value={
+                "access_token": "access-" + name, "refresh_token": "private-" + name,
+                "oauth_user": {"sub": name, "groups": ["research"]}})
+            users[record] = user
+            self.tokens[name] = orm.APIToken.new(user=record, scopes=[hub.SCOPE + "!user"])
+        service = orm.Service(name="fixture-service")
+        db.add(service)
+        db.commit()
+        self.tokens["service"] = orm.APIToken.new(service=service, scopes=[])
+        self.tokens["unscoped"] = orm.APIToken.new(user=next(iter(users)), scopes=["read:users:name!user"])
+        handler = hub.gateway_handler("tenant-bank", "https://gateway.example/v1", ["research"])
+        return Application([(r"/hub/api/cozyai/gateway-token/([^/]+)", handler)],
+                           db=db, users=users, authenticator=auth,
+                           hub=types.SimpleNamespace(base_url="/hub/", cookie_name="jupyterhub-hub-login"),
+                           cookie_secret="public-test-fixture-only", xsrf_cookies=True)
+
+    def tearDown(self):
+        try:
+            super().tearDown()
+        finally:
+            engine = self.hub_app.db.get_bind()
+            self.hub_app.db.close()
+            engine.dispose()
+
+    def test_real_bearer_token_scope_and_owner(self):
+        for token_name, target, success in (("alice", "alice", True), ("bob", "bob", True),
+                                             ("alice", "bob", False), ("service", "alice", False),
+                                             ("unscoped", "alice", False), ("invalid", "alice", False)):
+            headers = {"Authorization": "Bearer " + self.tokens.get(token_name, "not-a-real-token")}
+            response = self.fetch("/hub/api/cozyai/gateway-token/" + target, method="POST", body="", headers=headers)
+            if success:
+                self.assertEqual(response.code, 200)
+                self.assertEqual(json.loads(response.body)["access_token"], "access-" + target)
+                self.assertNotIn(b"private-", response.body)
+            else:
+                self.assertIn(response.code, (403, 404))
+        cookie_only = self.fetch("/hub/api/cozyai/gateway-token/alice", method="POST", body="",
+                                 headers={"Cookie": "jupyterhub-hub-login=fixture"})
+        self.assertIn(cookie_only.code, (403, 404))
