@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tym83/cozyai/internal/telemetry"
 	"github.com/tym83/cozyai/internal/security"
+	"github.com/tym83/cozyai/internal/telemetry"
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"

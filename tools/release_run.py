@@ -59,11 +59,11 @@ def generate(root, commit, run_id):
         raise ValueError("FIPS tests did not pass")
     passed_packages = {e.get("Package") for e in events if e.get("Action") == "pass" and not e.get("Test")}
     required_packages = {"github.com/tym83/cozyai/internal/" + name for name in
-                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise", "guardrails", "contentlog", "orgpolicy", "organizationapi")}
+                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise", "guardrails", "contentlog", "orgpolicy", "organizationapi", "telemetry", "mrm")}
     if not required_packages.issubset(passed_packages):
         raise ValueError("FIPS key-path package coverage is incomplete")
     passed_tests = {e.get("Test") for e in events if e.get("Action") == "pass"}
-    if not {"TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation", "TestRedisDistributedLimit", "TestKubernetesCorporateRootsAndTLS", "TestKubernetesConfigFactoriesEnforcePolicy", "TestKubernetesHTTPSProxyIdentity", "TestCorporateTLSConfigPreservesPeerRoots", "TestKubernetesTrustBundleRotation", "TestExternalProviderSharedAdmission/Valkey", "TestExternalAccountingDispatch/azure", "TestExternalAccountingDispatch/bedrock_cache_accounting"}.issubset(passed_tests):
+    if not {"TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation", "TestRedisDistributedLimit", "TestKubernetesCorporateRootsAndTLS", "TestKubernetesConfigFactoriesEnforcePolicy", "TestKubernetesHTTPSProxyIdentity", "TestCorporateTLSConfigPreservesPeerRoots", "TestOTLPThreeSignalsAndHTTPPrivacy", "TestExporterTLSConfiguration", "TestObjectStorageCorporateTLS", "TestKubernetesTrustBundleRotation", "TestExternalProviderSharedAdmission/Valkey", "TestExternalAccountingDispatch/azure", "TestExternalAccountingDispatch/bedrock_cache_accounting"}.issubset(passed_tests):
         raise ValueError("required cryptographic policy tests did not run")
     checks = (root / "fips/startup-checks.log").read_text().splitlines()
     expected_checks = {"bin/" + name + ": downgrade refused" for name in

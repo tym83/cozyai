@@ -1,5 +1,15 @@
 # Platform hardening
 
+OTLP trace, metric and log exporters use the approved TLS policy explicitly:
+their transports do not inherit the process default. Signal-specific OTEL CA
+and client certificate/key settings override generic settings; corporate roots
+are merged, invalid trust and incomplete client identities fail initialization.
+Exporter proxy, endpoint, authentication and timeout settings retain their OTEL
+semantics. Strict FIPS evidence includes telemetry and model-risk paths.
+Gateway object storage and audit-retention verification explicitly use the same
+corporate TLS/proxy policy instead of the S3 SDK's independent default transport.
+The strict profile exercises an authenticated S3 Object Lock request.
+
 The bank profile covers platform Go services and Kubernetes objects. It is not a
 certification of the whole platform, the cluster OS, Python inference engines,
 GPU firmware or customer images. Treat those as separate assurance boundaries.

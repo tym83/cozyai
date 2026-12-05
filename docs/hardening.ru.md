@@ -1,5 +1,15 @@
 # Усиление защиты платформы
 
+OTLP exporters для traces, metrics и logs явно используют approved TLS policy:
+их transports не наследуют process default. Signal-specific OTEL CA и пара
+client certificate/key имеют приоритет над общими настройками; корпоративные
+корни объединяются, неверный CA или неполная пара ключей останавливают
+инициализацию. Настройки proxy, endpoint, authentication и timeout сохраняют
+семантику OTEL. Strict FIPS evidence включает telemetry и model-risk paths.
+Object storage шлюза и проверка audit-retention явно используют ту же
+corporate TLS/proxy policy вместо независимого default transport S3 SDK.
+Strict профиль выполняет аутентифицированный S3 Object Lock запрос.
+
 Профиль охватывает Go-компоненты платформы и объекты Kubernetes. Это не
 сертификация всей платформы, ОС, Python, GPU или пользовательских образов.
 

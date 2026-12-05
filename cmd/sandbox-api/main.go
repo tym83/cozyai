@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+
 	"github.com/tym83/cozyai/internal/security"
 
 	"github.com/jackc/pgx/v5/pgxpool"

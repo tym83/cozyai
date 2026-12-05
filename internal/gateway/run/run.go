@@ -449,7 +449,11 @@ func Run(ctx context.Context, o Options) error {
 	bs := store.NewPGBatches(pool)
 	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000, MaxBytes: cfg.BodyLimits["/v1/files"]}
 	if cfg.S3Endpoint != "" {
-		s3, err := minio.New(cfg.S3Endpoint, &minio.Options{Creds: credentials.NewEnvAWS(), Secure: true})
+		transport, err := security.ObjectStorageTransport()
+		if err != nil {
+			return fmt.Errorf("configure object storage TLS: %w", err)
+		}
+		s3, err := minio.New(cfg.S3Endpoint, &minio.Options{Creds: credentials.NewEnvAWS(), Secure: true, Transport: transport})
 		if err != nil {
 			return err
 		}

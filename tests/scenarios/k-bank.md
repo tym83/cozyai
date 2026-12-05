@@ -372,6 +372,15 @@ the evidence pack alongside the deployed component inventory.
 
 ## Hardening scope — K5, K8, K9, K20 evidence
 
+MRM integration extends K8/K9: all 3 OTLP signals must reach a TLS collector
+using the corporate CA; 0 non-approved cipher configurations accepted, 0 invalid
+CA files or incomplete mTLS identities accepted. Signal-specific OTEL trust and
+client identity take precedence over generic values. Strict FIPS evidence must
+include `TestOTLPThreeSignalsAndHTTPPrivacy`, `TestExporterTLSConfiguration`,
+and the telemetry/model-risk packages.
+`TestObjectStorageCorporateTLS` must complete 1 authenticated S3 Object Lock
+request using the corporate CA and reject a non-approved cipher configuration.
+
 Owner: hardening. These sections are independent of identity, training, model
 risk and DR scenarios. Record exact commit, run ID, environment and UTC time.
 A render or unit result must never be presented as a live cluster result.

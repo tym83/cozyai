@@ -26,8 +26,8 @@ import (
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/guardrails"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"github.com/tym83/cozyai/internal/security"
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {

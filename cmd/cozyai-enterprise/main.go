@@ -8,9 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
-	"github.com/tym83/cozyai/internal/security"
 	"os"
 	"time"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
@@ -57,7 +58,11 @@ func run() error {
 		if err != nil || u.Scheme != "https" || u.Host == "" {
 			return errors.New("COZYAI_AUDIT_S3_ENDPOINT must be HTTPS")
 		}
-		c, err := minio.New(u.Host, &minio.Options{Secure: true, Creds: credentials.NewEnvAWS()})
+		transport, err := security.ObjectStorageTransport()
+		if err != nil {
+			return fmt.Errorf(exportFailure, err)
+		}
+		c, err := minio.New(u.Host, &minio.Options{Secure: true, Creds: credentials.NewEnvAWS(), Transport: transport})
 		if err != nil {
 			return fmt.Errorf(exportFailure, err)
 		}

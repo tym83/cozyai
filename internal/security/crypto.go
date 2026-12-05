@@ -124,3 +124,22 @@ func CorporateTLSConfig(peerRoots *x509.CertPool) (*tls.Config, error) {
 	}
 	return config, nil
 }
+
+// ObjectStorageTransport applies the corporate policy to SDKs that otherwise
+// create an independent transport. Compression stays disabled to preserve S3
+// object bytes and lengths.
+func ObjectStorageTransport() (*http.Transport, error) {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("unsupported default object storage transport")
+	}
+	config, err := CorporateTLSConfig(nil)
+	if err != nil {
+		return nil, err
+	}
+	transport := base.Clone()
+	transport.TLSClientConfig = config
+	transport.Proxy = http.ProxyFromEnvironment
+	transport.DisableCompression = true
+	return transport, nil
+}

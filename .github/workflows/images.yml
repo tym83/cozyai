@@ -311,7 +311,7 @@ jobs:
           COZYAI_TEST_REDIS: localhost:6379
         run: |
           mkdir -p artifacts
-          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog ./internal/orgpolicy ./internal/organizationapi > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog ./internal/orgpolicy ./internal/organizationapi ./internal/telemetry ./internal/mrm > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
       - name: Every shipped Go binary rejects FIPS downgrade
         env:
           GOFIPS140: v1.0.0

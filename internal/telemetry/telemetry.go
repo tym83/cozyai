@@ -42,18 +42,30 @@ func Init(ctx context.Context, service string) (func(context.Context) error, err
 	if err != nil {
 		return nil, fmt.Errorf("create telemetry resource: %w", err)
 	}
-	te, err := otlptracehttp.New(ctx)
+	traceTLS, err := exporterTLS("TRACES")
+	if err != nil {
+		return nil, err
+	}
+	metricTLS, err := exporterTLS("METRICS")
+	if err != nil {
+		return nil, err
+	}
+	logTLS, err := exporterTLS("LOGS")
+	if err != nil {
+		return nil, err
+	}
+	te, err := otlptracehttp.New(ctx, otlptracehttp.WithTLSClientConfig(traceTLS))
 	if err != nil {
 		return nil, fmt.Errorf("create trace exporter: %w", err)
 	}
 	tp := sdktrace.NewTracerProvider(sdktrace.WithResource(res), sdktrace.WithBatcher(te))
-	me, err := otlpmetrichttp.New(ctx)
+	me, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithTLSClientConfig(metricTLS))
 	if err != nil {
 		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("create metric exporter: %w", err)
 	}
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithResource(res), sdkmetric.WithReader(sdkmetric.NewPeriodicReader(me, sdkmetric.WithInterval(15*time.Second))))
-	le, err := otlploghttp.New(ctx)
+	le, err := otlploghttp.New(ctx, otlploghttp.WithTLSClientConfig(logTLS))
 	if err != nil {
 		_ = tp.Shutdown(ctx)
 		_ = mp.Shutdown(ctx)
