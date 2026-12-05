@@ -57,6 +57,9 @@ spec:
     matchLabels: {app.kubernetes.io/name: cozyai-pod-access}
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
       labels:
         app.kubernetes.io/name: cozyai-pod-access
         app.kubernetes.io/component: pod-access
@@ -72,6 +75,10 @@ spec:
       containers:
         - name: access
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.podAccess) | quote }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           args:
             - {{ printf "--public-origin=https://%s" $host | quote }}
             - {{ printf "--tcp-domain=%s" $tcpDomain | quote }}

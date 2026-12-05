@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/tym83/cozyai/internal/inferenceproxy"
 	ctrl "sigs.k8s.io/controller-runtime"
+
+	"github.com/tym83/cozyai/internal/inferenceproxy"
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func runBackendProxy(metricsOnly bool, metricsPort int) error {
@@ -17,10 +19,10 @@ func runBackendProxy(metricsOnly bool, metricsPort int) error {
 		return fmt.Errorf("metrics upstream must be the vLLM or Triton port")
 	}
 	metricsURL, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", metricsPort))
-	servers := []*http.Server{{Addr: ":8085", Handler: inferenceproxy.MetricsHandler(metricsURL), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}}
+	servers := []*http.Server{{Addr: ":8085", Handler: telemetry.HTTP("proxy.metrics", inferenceproxy.MetricsHandler(metricsURL)), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second}}
 	if !metricsOnly {
 		upstream, _ := url.Parse("http://127.0.0.1:8000")
-		servers = append(servers, &http.Server{Addr: ":8084", Handler: inferenceproxy.Handler("/etc/cozyai/backend/token", upstream), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second})
+		servers = append(servers, &http.Server{Addr: ":8084", Handler: telemetry.HTTP("proxy.inference", inferenceproxy.Handler("/etc/cozyai/backend/token", upstream)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second})
 	}
 	ctx := ctrl.SetupSignalHandler()
 	results := make(chan error, len(servers))

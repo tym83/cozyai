@@ -594,3 +594,30 @@ never be invoiced as estimated cloud usage. AEP rows retain category AI and add
 provider/model tags; uncertain rows have zero cost and hold metadata.
 See [external-provider billing](external-provider-billing.md) for configuration,
 normalization, recovery and the executable K16-B acceptance checks.
+
+## 13. Model risk and telemetry
+
+`AISystem.spec.modelRisk` is owned by the independent risk function (or its
+explicitly authorized GitOps identity). `IndependentValidationReady` is written by
+the inventory reconciler. AEP model-promote must require a current True condition,
+matching requested digest and unexpired approval on tier 1/2 at approval and apply;
+missing classification or stale generation denies. Tier 3 still requires a current
+classification condition and matching digest. `internal/mrm.CheckPromotion` defines
+the consumer check. No cozyai component grants or writes an AEP approval.
+
+EvaluationSchedule `monitoring` switches from canary rollback to ongoing monitoring
+of a serving revision. `MonitoringHealthy`, `lastMonitoringEvaluation` and
+`cozyai_model_monitoring_alert` expose threshold breaches or missing/stale evidence.
+The monitoring suite returns normalized drift, quality and failure_rate. Scheduled
+monitoring never modifies production weights. Existing canary behavior is retained.
+
+Read-only `cozyai-enterprise` reports add SR 11-7, NIST RMF/AI 600-1, NYDFS RBAC,
+SOX ChangeRequest evidence and actual S3 Object Lock policy verification. SOX uses
+the Kubernetes AEP API with pagination, not AEP database access. Report limitations
+and period semantics are documented in `docs/mrm.md`.
+
+Telemetry is opt-in OTLP/HTTP for metrics, logs and traces, configured from Secret
+environment variables in Kubernetes. Workload senders require reachable HTTPS and
+authentication. It does not replace the durable audit client or the five-year WORM
+sink. HTTP spans contain fixed operation names and status only. Collector configs
+and backend-specific overlays live in `config/observability`; see `docs/observability.md`.

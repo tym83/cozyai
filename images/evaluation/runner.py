@@ -40,6 +40,28 @@ def evaluate(config, suite):
     if not target.endswith("/v1"):
         target += "/v1"
     key = os.environ["OPENAI_API_KEY"]
+    if kind == "monitoring":
+        samples = suite["samples"]
+        baseline = suite["baselineDistribution"]
+        if not 1 <= len(samples) <= 10000 or not baseline:
+            raise ValueError("monitoring needs samples and baseline distribution")
+        if any(not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 1 for k, v in baseline.items()) or abs(sum(baseline.values()) - 1) > 1e-9:
+            raise ValueError("invalid baseline distribution")
+        counts = {}
+        correct = failures = 0
+        for sample in samples:
+            if not isinstance(sample.get("reference"), str) or not isinstance(sample.get("question"), str):
+                raise ValueError("monitoring samples require question and reference")
+            try:
+                answer = chat(target, config["targetModel"], [{"role": "user", "content": sample["question"]}], key).strip()
+            except (OSError, ValueError, KeyError):
+                failures += 1
+                continue
+            counts[answer] = counts.get(answer, 0) + 1
+            correct += answer == sample["reference"].strip()
+        successful = len(samples) - failures
+        drift = 1.0 if successful == 0 else 0.5 * sum(abs(counts.get(label, 0) / successful - baseline.get(label, 0)) for label in set(counts) | set(baseline))
+        return {"drift": drift, "quality": correct / len(samples), "failure_rate": failures / len(samples)}
     if kind in ("golden", "rag"):
         samples = suite["samples"]
         if not 1 <= len(samples) <= 10000:
@@ -127,4 +149,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import telemetry
+    telemetry.run(main)

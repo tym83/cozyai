@@ -8,9 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"maps"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,6 +45,8 @@ type Options struct {
 	ContentKeys interface {
 		Destroy(context.Context, string) error
 	}
+	WorkloadTelemetrySecret string
+	WorkloadTelemetryCIDRs  []string
 	// Management bypasses the manager cache for provider workloads whose RBAC
 	// is namespaced; a cluster-wide informer would require broader permissions.
 	Management               client.Client

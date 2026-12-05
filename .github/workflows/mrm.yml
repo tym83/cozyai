@@ -1,0 +1,96 @@
+name: mrm
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    env:
+      MRM_EVIDENCE_DIR: /tmp/mrm-api-evidence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Install real Kubernetes API test binaries
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.35.x!)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install opentelemetry-sdk==1.45.3 opentelemetry-exporter-otlp-proto-http==1.45.3
+      - run: tests/e2e/mrm-unit.sh
+      - name: Controller chart and executable contract
+        run: |
+          go build -o /tmp/mrm-controller ./cmd/controller
+          python3 tests/e2e/controller_flags.py /tmp/mrm-controller
+      - run: go test -race ./internal/mrm ./internal/telemetry ./internal/enterprise ./internal/controller/aisystem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mrm-api-evidence
+          path: /tmp/mrm-api-evidence
+          if-no-files-found: error
+  collectors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate real Collector configs without backend traffic
+        env:
+          BANK_OTLP_ENDPOINT: https://bank.example:4318
+          BANK_OTLP_AUTHORIZATION: test
+          DT_ENDPOINT: https://test.live.dynatrace.com/api/v2/otlp
+          DT_API_TOKEN: test
+          DD_SITE: datadoghq.com
+          DD_API_KEY: test
+          SPLUNK_REALM: us0
+          SPLUNK_ACCESS_TOKEN: test
+          SPLUNK_HEC_ENDPOINT: https://splunk.example:8088/services/collector
+          SPLUNK_HEC_TOKEN: test
+          SPLUNK_INDEX: audit
+        run: |
+          mkdir -p /tmp/otel-tls /tmp/otel-storage /tmp/otel-token
+          printf test-collector-token > /tmp/otel-token/token
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/tls.key -out /tmp/otel-tls/tls.crt -subj /CN=localhost -days 1
+          cp /tmp/otel-tls/tls.crt /tmp/otel-tls/ca.crt
+          chmod 644 /tmp/otel-tls/*
+          for backend in splunk datadog dynatrace; do
+            docker run --rm -v "$PWD/config/observability:/config:ro" -v /tmp/otel-tls:/etc/otel/tls:ro -v /tmp/otel-storage:/var/lib/otel -v /tmp/otel-token:/etc/otel/token:ro \
+              -e BANK_OTLP_ENDPOINT -e BANK_OTLP_AUTHORIZATION -e DT_ENDPOINT -e DT_API_TOKEN -e DD_SITE -e DD_API_KEY \
+              -e SPLUNK_REALM -e SPLUNK_ACCESS_TOKEN -e SPLUNK_HEC_ENDPOINT -e SPLUNK_HEC_TOKEN -e SPLUNK_INDEX \
+              otel/opentelemetry-collector-contrib:0.166.0 validate \
+              --config /config/collector.yaml --config /config/$backend.yaml --config /config/audit-syslog.yaml --config /config/prometheus.yaml
+          done
+      - name: Exercise authenticated three-signal and audit delivery
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/tls.key -out /tmp/otel-tls/tls.crt -subj /CN=localhost -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -days 1
+          cp /tmp/otel-tls/tls.crt /tmp/otel-tls/ca.crt
+          openssl req -newkey rsa:2048 -nodes -keyout /tmp/otel-tls/client.key -out /tmp/otel-tls/client.csr -subj /CN=mrm-test-client
+          openssl x509 -req -in /tmp/otel-tls/client.csr -CA /tmp/otel-tls/ca.crt -CAkey /tmp/otel-tls/tls.key -CAcreateserial -out /tmp/otel-tls/client.crt -days 1
+          chmod 644 /tmp/otel-tls/*
+          mkdir -p /tmp/otel-evidence
+          chmod 777 /tmp/otel-evidence /tmp/otel-storage
+          docker run -d --name mrm-collector -p 127.0.0.1:4318:4318 -p 127.0.0.1:6514:6514 \
+            -v "$PWD/config/observability:/config:ro" -v "$PWD/tests/e2e/otel-file.yaml:/test.yaml:ro" \
+            -v /tmp/otel-tls:/etc/otel/tls:ro -v /tmp/otel-token:/etc/otel/token:ro \
+            -v /tmp/otel-storage:/var/lib/otel -v /tmp/otel-evidence:/evidence \
+            -e BANK_OTLP_ENDPOINT=https://unused.example -e BANK_OTLP_AUTHORIZATION=unused \
+            otel/opentelemetry-collector-contrib:0.166.0 \
+            --config /config/collector.yaml --config /config/audit-syslog.yaml --config /test.yaml
+          python3 tests/e2e/otel_collector.py --tls /tmp/otel-tls --token /tmp/otel-token/token \
+            --evidence /tmp/otel-evidence/signals.json > /tmp/otel-evidence/result.json
+      - name: Collector diagnostics
+        if: always()
+        run: docker logs mrm-collector > /tmp/otel-evidence/collector.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mrm-collector-evidence
+          path: /tmp/otel-evidence
+          if-no-files-found: error

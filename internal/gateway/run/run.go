@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tym83/cozyai/internal/telemetry"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
@@ -485,11 +487,11 @@ func Run(ctx context.Context, o Options) error {
 		w.WriteHeader(200)
 	})
 	health.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-	public := &http.Server{Addr: o.PublicAddress, Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	public := &http.Server{Addr: o.PublicAddress, Handler: telemetry.HTTP("gateway.request", s), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	probe := &http.Server{Addr: o.HealthAddress, Handler: health, ReadHeaderTimeout: 5 * time.Second}
 	var secure *http.Server
 	if tlsConfig != nil {
-		secure = &http.Server{Addr: ":8443", Handler: s, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+		secure = &http.Server{Addr: ":8443", Handler: public.Handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 		go func() { errs <- secure.ListenAndServeTLS("", "") }()
 	}
 	go func() { errs <- public.ListenAndServe() }()

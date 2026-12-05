@@ -193,10 +193,15 @@ def sync():
         root.rename(destination)
 
 
-if __name__ == '__main__':
+def main():
     if sys.argv[1:] == ['acquire']:
         acquire()
     elif sys.argv[1:] == ['sync']:
         sync()
     else:
         raise SystemExit('expected acquire or sync')
+
+
+if __name__ == "__main__":
+    import telemetry
+    telemetry.run(main, component="downloader")

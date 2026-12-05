@@ -7,22 +7,26 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/go-logr/logr"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/sandboxapi"
-	"github.com/tym83/cozyai/internal/store"
-	"github.com/tym83/cozyai/internal/version"
-	"github.com/tym83/cozyai/internal/workload"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/sandboxapi"
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/telemetry"
+	"github.com/tym83/cozyai/internal/version"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func main() {
@@ -31,6 +35,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	var addr, health, meter, keyfile string
 	var showVersion bool
@@ -40,6 +45,12 @@ func run() error {
 	flag.StringVar(&keyfile, "hmac-keys-file", "/etc/cozyai/keys/hmac-keys.json", "JSON object of HMAC key id to base64 secret")
 	flag.BoolVar(&showVersion, "version", false, "Print build version")
 	flag.Parse()
+	shutdown, telemetryErr := telemetry.Start("sandbox-api")
+	if telemetryErr != nil {
+		return fmt.Errorf("start telemetry: %w", telemetryErr)
+	}
+	defer shutdown()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if showVersion {
 		fmt.Println(version.Version)
 		return nil
@@ -97,7 +108,7 @@ func run() error {
 		w.WriteHeader(200)
 	})
 	probes.Handle("GET /metrics", promhttp.Handler())
-	servers := []*http.Server{{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}, {Addr: health, Handler: probes, ReadHeaderTimeout: 5 * time.Second}}
+	servers := []*http.Server{{Addr: addr, Handler: telemetry.HTTP("sandbox-api.http", s.Handler()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}, {Addr: health, Handler: probes, ReadHeaderTimeout: 5 * time.Second}}
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {
 		go func() { errs <- srv.ListenAndServe() }()

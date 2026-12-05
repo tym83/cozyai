@@ -4,16 +4,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	api "github.com/tym83/cozyai/api/v1alpha1"
+	"math"
+	"reflect"
+	"time"
+
+	"go.opentelemetry.io/otel"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-	"math"
-	"reflect"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"time"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 type ScheduleReconciler struct {
@@ -30,16 +33,28 @@ func Regressed(baseline, current float64, percent int32, lower bool) bool {
 	}
 	return delta > math.Abs(baseline)*float64(percent)/100
 }
+
 func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, span := otel.Tracer("cozyai").Start(ctx, "aisystem.operation")
+	defer span.End()
 	var s api.EvaluationSchedule
 	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
+		if apierrors.IsNotFound(err) {
+			monitoringAlert.DeleteLabelValues(req.Namespace, req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if s.Spec.Mode == "monitor" {
 		return r.monitor(ctx, &s)
 	}
+	if s.Spec.Monitoring != nil {
+		monitoringAlert.WithLabelValues(s.Namespace, s.Name).Set(1)
+	}
 	if s.Namespace != "tenant-"+s.Spec.Organization+"-prod" {
 		return r.scheduleStatus(ctx, &s, false, "OrganizationMismatch", "rollback schedules must belong to the organization's production tier")
+	}
+	if s.Spec.Monitoring != nil {
+		return r.monitorRisk(ctx, &s)
 	}
 	if s.Spec.Suspended {
 		return r.scheduleStatus(ctx, &s, true, "Suspended", "schedule is suspended by its owner")
@@ -121,10 +136,20 @@ func (r *ScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	s.Status.LastScheduledAt = ptr(metav1.NewTime(now))
 	return r.scheduleStatus(ctx, &s, true, "Scheduled", "canary evaluation scheduled")
 }
+
 func (r *ScheduleReconciler) scheduleStatus(ctx context.Context, s *api.EvaluationSchedule, ready bool, reason, message string) (ctrl.Result, error) {
 	s.Status.ObservedGeneration = s.Generation
 	condition(&s.Status.Conditions, s.Generation, ready, reason, message)
-	return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Update(ctx, s)
+	result := ctrl.Result{RequeueAfter: 30 * time.Second}
+	// Avoid a status-write feedback loop: status updates also enqueue this object.
+	var current api.EvaluationSchedule
+	if err := r.Get(ctx, client.ObjectKeyFromObject(s), &current); err != nil {
+		return result, err
+	}
+	if reflect.DeepEqual(current.Status, s.Status) {
+		return result, nil
+	}
+	return result, r.Status().Update(ctx, s)
 }
 
 // RollbackRequest only asks AEP to change weights. AEP owns authorization,

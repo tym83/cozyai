@@ -14,6 +14,8 @@ spec:
     metadata:
       annotations:
         checksum/identity: {{ .Values.identity | toJson | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
       labels:
         app.kubernetes.io/name: cozyai-serverless
     spec:
@@ -43,6 +45,9 @@ spec:
             {{- end }}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           envFrom:
+            {{- if .Values.telemetry.enabled }}
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+            {{- end }}
             - secretRef:
                 name: {{ .Values.serverless.secretName }}
           ports:

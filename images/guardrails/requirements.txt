@@ -4,3 +4,5 @@ transformers==5.17.0
 onnxruntime==1.32.0
 fastapi==0.165.0
 uvicorn==0.55.0
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-http==1.45.3

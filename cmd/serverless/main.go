@@ -14,12 +14,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tym83/cozyai/internal/telemetry"
+
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/serverless"
@@ -27,11 +30,19 @@ import (
 )
 
 func main() {
+	shutdown, telemetryErr := telemetry.Start("serverless")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
+	defer shutdown()
 	if e := run(); e != nil {
 		slog.Error("serverless stopped", "error", e)
+		shutdown()
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	var listen, internal, health, namespace, kubeconfig string
 	flag.StringVar(&listen, "listen", ":8080", "Public API address")
@@ -118,10 +129,12 @@ func run() error {
 		w.WriteHeader(200)
 	})
 	hm.Handle("GET /metrics", promhttp.Handler())
-	servers := []*http.Server{{Addr: listen, Handler: s.Public()}, {Addr: internal, Handler: s.Internal()}, {Addr: health, Handler: hm}}
+	publicHandler := telemetry.HTTP("serverless.public", s.Public())
+	servers := []*http.Server{{Addr: listen, Handler: publicHandler, ReadHeaderTimeout: 5 * time.Second}, {Addr: internal, Handler: telemetry.HTTP("serverless.worker", s.Internal()), ReadHeaderTimeout: 5 * time.Second}, {Addr: health, Handler: hm, ReadHeaderTimeout: 5 * time.Second}}
 	if tlsConfig != nil {
-		servers = append(servers, &http.Server{Addr: ":8443", Handler: s.Public(), TLSConfig: tlsConfig})
+		servers = append(servers, &http.Server{Addr: ":8443", Handler: publicHandler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second})
 	}
+
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {
 		srv.ReadHeaderTimeout = 5 * time.Second

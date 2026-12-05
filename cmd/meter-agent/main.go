@@ -9,13 +9,18 @@ import (
 	"os"
 	"time"
 
-	"github.com/tym83/cozyai/internal/meteragent"
-	"github.com/tym83/cozyai/internal/version"
+	"github.com/go-logr/logr"
+
+	"github.com/tym83/cozyai/internal/telemetry"
+
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	"github.com/tym83/cozyai/internal/meteragent"
+	"github.com/tym83/cozyai/internal/version"
 )
 
 type leaderRun struct{ run func(context.Context) error }
@@ -23,11 +28,20 @@ type leaderRun struct{ run func(context.Context) error }
 func (l leaderRun) NeedLeaderElection() bool        { return true }
 func (l leaderRun) Start(ctx context.Context) error { return l.run(ctx) }
 func main() {
+	shutdown, telemetryErr := telemetry.Start("meter-agent")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
+	defer shutdown()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if err := run(); err != nil {
 		slog.Error("meter-agent stopped", "error", err)
+		shutdown()
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	namespace := flag.String("namespace", "cozy-ai-system", "Agent namespace")
 	cluster := flag.String("cluster", "", "Workload cluster identity")

@@ -8,12 +8,13 @@ import (
 	"reflect"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 // monitor schedules recurring safety evaluations without requiring a canary or

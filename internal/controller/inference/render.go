@@ -7,19 +7,22 @@ import (
 	"regexp"
 	"strconv"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/usage"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/usage"
 )
 
-var digestImage = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
-var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var (
+	digestImage   = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
+	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
 
 // Artifact has already passed catalog and current approval checks.
 type Artifact struct {
@@ -41,8 +44,11 @@ func RevisionName(e *api.InferenceEndpoint, revision string) string {
 
 func syncContainer(name, root string, a Artifact, opts core.Options) corev1.Container {
 	c := corev1.Container{Name: name, Image: opts.Images.Downloader, Args: []string{"sync"}, Env: []corev1.EnvVar{
-		{Name: "MODEL_DIGEST", Value: a.Digest}, {Name: "MODEL_FORMAT", Value: string(a.Format)}, {Name: "MODEL_ROOT", Value: root},
-		{Name: "MODEL_BUCKET", Value: opts.ModelBucket}, {Name: "MODEL_BUCKET_ENDPOINT", Value: opts.ModelBucketEndpoint},
+		{Name: "MODEL_DIGEST", Value: a.Digest},
+		{Name: "MODEL_FORMAT", Value: string(a.Format)},
+		{Name: "MODEL_ROOT", Value: root},
+		{Name: "MODEL_BUCKET", Value: opts.ModelBucket},
+		{Name: "MODEL_BUCKET_ENDPOINT", Value: opts.ModelBucketEndpoint},
 	}, VolumeMounts: []corev1.VolumeMount{{Name: "weights", MountPath: "/models"}, {Name: "work", MountPath: "/work"}}}
 	if a.TrustRemoteCode {
 		c.Env = append(c.Env, corev1.EnvVar{Name: "APPROVED_CODE_DIGEST", Value: a.Digest})
@@ -52,6 +58,7 @@ func syncContainer(name, root string, a Artifact, opts core.Options) corev1.Cont
 			c.Env = append(c.Env, corev1.EnvVar{Name: "MODEL_BUCKET_" + key, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: opts.ModelBucketSecret}, Key: key}}})
 		}
 	}
+	core.ConfigureTelemetry(&c, opts.WorkloadTelemetrySecret)
 	return c
 }
 
@@ -168,7 +175,9 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 			if !digestImage.MatchString(opts.Images.BackendProxy) {
 				return nil, nil, fmt.Errorf("metrics proxy image must be digest-pinned")
 			}
-			d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, metricsContainer(e, opts.Images.BackendProxy))
+			proxy := metricsContainer(e, opts.Images.BackendProxy)
+			core.ConfigureTelemetry(&proxy, opts.WorkloadTelemetrySecret)
+			d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, proxy)
 		}
 	}
 	return d, svc, nil

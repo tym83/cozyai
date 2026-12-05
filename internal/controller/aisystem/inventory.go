@@ -2,13 +2,18 @@ package aisystem
 
 import (
 	"context"
-	"github.com/jackc/pgx/v5/pgxpool"
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/enterprise"
 	"reflect"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"k8s.io/apimachinery/pkg/api/meta"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"time"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/enterprise"
+	"github.com/tym83/cozyai/internal/mrm"
 )
 
 type InventoryReconciler struct {
@@ -17,6 +22,8 @@ type InventoryReconciler struct {
 }
 
 func (r *InventoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	ctx, span := otel.Tracer("cozyai").Start(ctx, "aisystem.operation")
+	defer span.End()
 	var s api.AISystem
 	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -35,6 +42,7 @@ func (r *InventoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			before := s.DeepCopy()
 			s.Status = v.Status
 			s.Status.ObservedGeneration = s.Generation
+			meta.SetStatusCondition(&s.Status.Conditions, mrm.ValidationCondition(&s, time.Now().UTC()))
 			condition(&s.Status.Conditions, s.Generation, true, "Discovered", "tenant relationships refreshed")
 			if !reflect.DeepEqual(before.Status, s.Status) {
 				err = r.Status().Update(ctx, &s)

@@ -5,7 +5,7 @@ on:
       component:
         description: Image to publish from the selected ref
         type: choice
-        options: [downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
+        options: [downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, sandbox-api, gateway, serverless, meter, meter-agent, runtime-audit]
         default: downloader
   push:
     branches: [main]
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
-        if: matrix.name == 'evaluation' || matrix.name == 'redteam' || matrix.name == 'guardrails-worker'
+        if: matrix.name == 'evaluation' || matrix.name == 'redteam' || matrix.name == 'guardrails-worker' || matrix.name == 'downloader'
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:

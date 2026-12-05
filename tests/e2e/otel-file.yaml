@@ -1,0 +1,13 @@
+# CI-only sink: evidence comes from the real Collector, not backend credentials.
+exporters:
+  file/evidence:
+    path: /evidence/signals.json
+    flush_interval: 1s
+service:
+  pipelines:
+    traces:
+      exporters: [file/evidence]
+    metrics:
+      exporters: [file/evidence]
+    logs:
+      exporters: [file/evidence]

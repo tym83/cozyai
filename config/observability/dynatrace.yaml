@@ -1,0 +1,19 @@
+# Merge with collector.yaml. DT_ENDPOINT=https://<environment>.live.dynatrace.com/api/v2/otlp
+exporters:
+  otlp_http/dynatrace:
+    endpoint: ${env:DT_ENDPOINT}
+    headers:
+      Authorization: Api-Token ${env:DT_API_TOKEN}
+    sending_queue:
+      storage: file_storage
+      queue_size: 10000
+    retry_on_failure:
+      max_elapsed_time: 0s
+service:
+  pipelines:
+    metrics:
+      exporters: [otlp_http/dynatrace]
+    traces:
+      exporters: [otlp_http/dynatrace]
+    logs:
+      exporters: [otlp_http/dynatrace]

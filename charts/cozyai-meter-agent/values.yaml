@@ -1,7 +1,7 @@
 image:
   repository: ghcr.io/tym83/cozyai-meter-agent
-  tag: ""
-  digest: ""
+  tag: sha-37e528c28f7614506ef7ecbb8340c4429bf87dc3
+  digest: sha256:1a929cd1e34524f7f18c4ef53e8b34d73f1ab1ab0a71701a46f2bca712f07707
 imagePullSecrets: []
 cluster: example/computeplane
 tenant: tenant-example
@@ -18,3 +18,7 @@ resources:
     memory: 128Mi
   limits:
     memory: 512Mi
+
+telemetry:
+  enabled: false
+  secretName: cozyai-telemetry

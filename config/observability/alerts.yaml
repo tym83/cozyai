@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cozyai-mrm
+  namespace: cozy-ai
+spec:
+  groups:
+    - name: cozyai.mrm
+      rules:
+        - alert: CozyAIModelMonitoringBreach
+          expr: cozyai_model_monitoring_alert == 1
+          for: 60s
+          labels: {severity: critical}
+          annotations:
+            summary: Model monitoring breached or evidence unavailable
+            description: 'Inspect EvaluationSchedule {{ $labels.namespace }}/{{ $labels.schedule }} and its MonitoringHealthy condition.'
+        - alert: CozyAIControllerMetricsMissing
+          expr: absent(up{job="cozyai-controller"}) or up{job="cozyai-controller"} == 0
+          for: 120s
+          labels: {severity: critical}
+          annotations:
+            summary: Controller monitoring is unavailable
+        - alert: CozyAIModelMonitoringReconcileErrors
+          expr: rate(controller_runtime_reconcile_errors_total{controller="evaluation-schedule"}[5m]) > 0
+          for: 60s
+          labels: {severity: critical}
+          annotations:
+            summary: Model monitoring cannot refresh evidence
+            description: API errors may prevent schedule reads; inspect controller and Kubernetes API availability.

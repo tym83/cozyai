@@ -36,6 +36,8 @@ spec:
           metadata:
             type: object
           spec:
+            description: EvaluationScheduleSpec selects canary, model-risk or safety
+              monitoring inputs.
             properties:
               baseline:
                 description: Baseline names a completed production Evaluation with
@@ -68,6 +70,32 @@ spec:
                 - canary
                 - monitor
                 type: string
+              monitoring:
+                description: Monitoring enables ongoing production monitoring instead
+                  of canary rollback.
+                properties:
+                  maxAgeSeconds:
+                    format: int64
+                    minimum: 60
+                    type: integer
+                  maxDrift:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  maxFailureRate:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  minQuality:
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                required:
+                - maxAgeSeconds
+                - maxDrift
+                - maxFailureRate
+                - minQuality
+                type: object
               organization:
                 type: string
               suspended:
@@ -125,6 +153,7 @@ spec:
                         - golden
                         - rag
                         - safety
+                        - monitoring
                         type: string
                       sha256:
                         pattern: ^[a-f0-9]{64}$
@@ -157,16 +186,16 @@ spec:
             required:
             - interval
             - maxRegressionPercent
-            - metric
             - organization
             - template
             type: object
             x-kubernetes-validations:
-            - message: monitor requires a red-team safety suite; canary requires a
-                baseline
-              rule: '(has(self.mode) && self.mode == ''monitor'') ? (self.template.suite.kind
-                == ''safety'' && has(self.template.suite.engine)) : (has(self.baseline)
-                && size(self.baseline) > 0)'
+            - message: safety monitor requires an engine and no MRM thresholds; canary
+                requires baseline and metric
+              rule: '(has(self.mode) && self.mode == ''monitor'') ? (!has(self.monitoring)
+                && self.template.suite.kind == ''safety'' && has(self.template.suite.engine))
+                : (has(self.monitoring) || (has(self.baseline) && size(self.baseline)
+                > 0 && has(self.metric)))'
           status:
             properties:
               conditions:
@@ -229,6 +258,8 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               lastEvaluation:
+                type: string
+              lastMonitoringEvaluation:
                 type: string
               lastScheduledAt:
                 format: date-time

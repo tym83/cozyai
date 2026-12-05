@@ -26,6 +26,7 @@ import (
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/guardrails"
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
@@ -47,6 +48,11 @@ func run() error {
 	auditToken := flag.String("audit-token", "/etc/guardrails/credentials/audit-token", "Audit token file")
 	caller := flag.String("gateway-user", "system:serviceaccount:cozy-ai:cozyai-gateway", "Exact gateway ServiceAccount")
 	flag.Parse()
+	shutdown, err := telemetry.Start("guardrails")
+	if err != nil {
+		return fmt.Errorf("start telemetry: %w", err)
+	}
+	defer shutdown()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	store, err := contentlog.Open(ctx, *db, *bao, *baoToken)
@@ -100,7 +106,7 @@ func run() error {
 	if !roots.AppendCertsFromPEM(ca) {
 		return errors.New("invalid client CA")
 	}
-	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
+	server := &http.Server{Addr: *listen, Handler: telemetry.HTTP("guardrails.request", handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
 	if _, err := tls.LoadX509KeyPair(*cert, *key); err != nil {
 		return fmt.Errorf("load TLS certificate: %w", err)
 	}
@@ -130,7 +136,7 @@ func run() error {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	probe := &http.Server{Addr: ":8081", Handler: health, ReadHeaderTimeout: time.Second}
+	probe := &http.Server{Addr: ":8081", Handler: telemetry.HTTP("guardrails.health", health), ReadHeaderTimeout: time.Second}
 	if !strings.HasPrefix(*auditURL, "https://") {
 		return errors.New("audit-url requires HTTPS")
 	}

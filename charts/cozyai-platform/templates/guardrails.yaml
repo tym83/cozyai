@@ -62,6 +62,10 @@ spec:
       containers:
         - name: service
           image: {{ .Values.guardrails.image | quote }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           args:
             - --transit-url={{ required "guardrails.transitURL required" .Values.guardrails.transitURL }}
             - --audit-url={{ required "guardrails.auditURL required" .Values.guardrails.auditURL }}
@@ -80,6 +84,10 @@ spec:
             - {name: tls, mountPath: /etc/guardrails/tls, readOnly: true}
         - name: worker
           image: {{ .Values.guardrails.workerImage | quote }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           resources:
             requests: {cpu: '2', memory: 2Gi}
             limits: {cpu: '2', memory: 4Gi}

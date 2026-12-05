@@ -5,9 +5,23 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/go-logr/logr"
+
+	"github.com/tym83/cozyai/internal/telemetry"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/contentlog"
@@ -25,14 +39,6 @@ import (
 	"github.com/tym83/cozyai/internal/gitops"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
-	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
-	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 func main() {
@@ -61,7 +67,6 @@ func run() error {
 	flag.StringVar(&opts.WorkloadIngressIssuer, "workload-ingress-issuer", "letsencrypt-prod", "Workload ClusterIssuer")
 	flag.StringVar(&opts.WorkloadIngressNamespace, "workload-ingress-namespace", "ingress-nginx", "Workload ingress controller namespace")
 	flag.StringVar(&opts.Images.BackendProxy, "backend-proxy-image", "", "Controller image used for authenticated backend proxy")
-	flag.StringVar(&opts.Images.Evaluation, "evaluation-image", "", "Digest-pinned evaluation runner image")
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
@@ -97,7 +102,27 @@ func run() error {
 	flag.IntVar(&opts.GPUPodTCPPort, "gpupod-tcp-port", 443, "Shared provider TLS TCP port")
 	certs := flag.String("gitops-webhook-cert-dir", "", "Enable GitOps webhook with TLS certificates in this directory")
 	trusted := flag.String("gitops-trusted-users", "", "Comma-separated exact reconciler identities allowed to write GitOps objects")
+	flag.StringVar(&opts.Images.Evaluation, "evaluation-image", "", "Digest-pinned evaluation runner image")
+	flag.StringVar(&opts.WorkloadTelemetrySecret, "workload-telemetry-secret", "", "Namespace-local workload OTEL Secret name")
+	flag.Func("workload-telemetry-cidrs", "Fixed Collector destination CIDRs on HTTPS port 443", func(value string) error {
+		if value != "" {
+			opts.WorkloadTelemetryCIDRs = strings.Split(value, ",")
+		}
+		return nil
+	})
 	flag.Parse()
+	component := "controller"
+	if backendProxy {
+		component = "backend-proxy"
+	} else if metricsProxy {
+		component = "metrics-proxy"
+	}
+	shutdown, telemetryErr := telemetry.Start(component)
+	if telemetryErr != nil {
+		return fmt.Errorf("start telemetry: %w", telemetryErr)
+	}
+	defer shutdown()
+	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)
 	}
@@ -105,6 +130,7 @@ func run() error {
 		fmt.Println(version.Version)
 		return nil
 	}
+	ctx := ctrl.SetupSignalHandler()
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -170,7 +196,7 @@ func run() error {
 				users[s] = true
 			}
 		}
-		mgr.GetWebhookServer().Register("/validate-gitops", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}})
+		mgr.GetWebhookServer().Register("/validate-gitops", telemetry.HTTP("gitops.admission", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}}))
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
@@ -178,5 +204,5 @@ func run() error {
 	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
 		return err
 	}
-	return mgr.Start(ctrl.SetupSignalHandler())
+	return mgr.Start(ctx)
 }

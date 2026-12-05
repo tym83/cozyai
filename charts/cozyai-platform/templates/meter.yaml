@@ -9,6 +9,9 @@ spec:
     matchLabels: {app.kubernetes.io/name: cozyai-meter}
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
       labels: {app.kubernetes.io/name: cozyai-meter}
     spec:
       serviceAccountName: cozyai-meter
@@ -20,6 +23,10 @@ spec:
       containers:
         - name: meter
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.meter) | quote }}
+          {{- if .Values.telemetry.enabled }}
+          envFrom:
+            - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
+          {{- end }}
           args:
             - --namespace={{ .Release.Namespace }}
             - --billing-group={{ .Values.meter.billingGroup }}

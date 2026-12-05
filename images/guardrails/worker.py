@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from nemoguardrails import LLMRails, RailsConfig
 from nemoguardrails.actions import action
 from recognizers import redact
+from worker_telemetry import Telemetry
 
 
 class Classifier:
@@ -154,13 +155,29 @@ async def inspect(body, policy, phase, rails):
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 rails = None
+telemetry = None
 slot = asyncio.Semaphore(4)
 
 
 @app.on_event("startup")
 async def startup():
-    global rails
+    global rails, telemetry
     rails = DialogueRails(Classifier(os.environ["CLASSIFIER_DIR"]))
+    telemetry = Telemetry()
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    if telemetry is not None:
+        await asyncio.to_thread(telemetry.close)
+
+
+@app.middleware("http")
+async def observe(request, call_next):
+    if telemetry is None:
+        return await call_next(request)
+    with telemetry.request():
+        return await call_next(request)
 
 
 @app.get("/readyz")
