@@ -79,6 +79,9 @@ func run() error {
 		return fmt.Errorf(exportFailure, err)
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return fmt.Errorf(exportFailure, err)
 	}

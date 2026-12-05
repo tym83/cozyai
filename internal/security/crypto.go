@@ -87,7 +87,10 @@ func Startup() {
 // ApplyTLSConfig preserves certificates and callbacks while enforcing the TLS policy.
 func ApplyTLSConfig(c *tls.Config) {
 	policy := TLSConfig()
-	c.MinVersion, c.CipherSuites, c.CurvePreferences = policy.MinVersion, policy.CipherSuites, policy.CurvePreferences
+	if c.MinVersion < policy.MinVersion {
+		c.MinVersion = policy.MinVersion
+	}
+	c.CipherSuites, c.CurvePreferences = policy.CipherSuites, policy.CurvePreferences
 	previous := c.VerifyConnection
 	c.VerifyConnection = func(state tls.ConnectionState) error {
 		if err := verifyTLSConnection(state); err != nil {

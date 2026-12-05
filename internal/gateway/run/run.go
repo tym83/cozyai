@@ -51,6 +51,7 @@ import (
 	"github.com/tym83/cozyai/internal/organizationapi"
 	"github.com/tym83/cozyai/internal/orgpolicy"
 	"github.com/tym83/cozyai/internal/pam"
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/store"
 )
 
@@ -130,6 +131,9 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	rcfg, err := rest.InClusterConfig()
+	if err == nil {
+		rcfg, err = security.HardenKubernetesConfig(rcfg)
+	}
 	if err != nil {
 		return err
 	}

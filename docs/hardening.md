@@ -215,3 +215,16 @@ roots/proxy and private egress validation. TrainJob creation intentionally
 preserves Kueue ownership of suspend; the TrainJob contains no PodSpec. Training
 containers have a read-only root filesystem, bounded 1 GiB /tmp and the existing
 workspace/shared-memory volumes. Unit tests reject public object-store CIDRs.
+
+Kubernetes API clients (including the CLI and remote workload resolver) explicitly
+apply the bank TLS policy to client-go's independent transports. Corporate roots
+are combined with the configured cluster roots; invalid roots and disabled
+certificate verification fail closed. HTTP/2, bearer/auth wrappers, client
+certificate callbacks and SPDY exec are preserved. The policy clones cached
+HTTP transports and retains their lifetime owner for certificate rotation.
+Tests cover the real client-go transport, unapproved TLS rejection and new
+configuration factories without the policy.
+
+Garak reports use `total_evaluated` in current releases; legacy `total` remains
+readable. Conflicting counters or unscored outputs cannot produce a passed
+evaluation. See the [upstream report schema](https://reference.garak.ai/en/latest/reporting.html).

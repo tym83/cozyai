@@ -83,6 +83,9 @@ func run() error {
 		return err
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}

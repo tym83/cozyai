@@ -425,3 +425,11 @@ and resume to exactly step 3 under non-root/read-only constraints, with 0 model
 downloads. Driver: `tests/e2e/training-runtime.py`. NCCL backend presence is a
 build check only; CUDA 13.2 driver compatibility, GPU execution and RDMA provider
 operation remain hardware-probe checks, not passed results from the CPU stand.
+
+Kubernetes transport hardening: 0 configuration factories may omit the shared
+policy; 0 unapproved TLS 1.2 handshakes and 0 disabled certificate-verification
+configs are accepted. Corporate roots must preserve cluster roots, HTTP/2 and
+authentication; SPDY exec retains its upgrader and receives the same TLS policy.
+Strict FIPS evidence must include the Kubernetes corporate-root and factory-guard
+tests. These checks exercise real client-go transports, not just the process
+HTTP default.

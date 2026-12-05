@@ -102,6 +102,9 @@ func run() error {
 	if kubeconfig != "" {
 		cfg, e = clientcmd.BuildConfigFromFlags("", kubeconfig)
 	}
+	if e == nil {
+		cfg, e = security.HardenKubernetesConfig(cfg)
+	}
 	if e != nil {
 		return fmt.Errorf("management cluster config: %w", e)
 	}

@@ -63,6 +63,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	rules.ExplicitPath = *path
 	config := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: *contextName})
 	cfg, err := config.ClientConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}

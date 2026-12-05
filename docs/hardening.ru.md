@@ -148,3 +148,15 @@ TrainingRuntime проходит через core.Apply с CA/proxy и private eg
 TrainJob создаётся отдельно ради владения suspend со стороны Kueue и не содержит
 PodSpec. Корень контейнера read-only, /tmp ограничен 1 GiB; сохраняются workspace
 и shared-memory volumes. Тест отклоняет публичный CIDR хранилища checkpoint.
+
+Kubernetes API clients, включая CLI и remote workload resolver, явно применяют
+TLS-политику к отдельным transport client-go. Corporate roots объединяются с
+cluster roots; повреждённые roots и отключённая проверка сертификата отклоняются.
+Сохраняются HTTP/2, bearer/auth wrappers, callbacks клиентских сертификатов и
+SPDY exec. Cached HTTP transport клонируется, владелец его lifetime сохраняется
+для certificate rotation. Тесты проверяют настоящий client-go transport, отказ
+неодобренным TLS suites и отсутствие обхода политики в новых config factories.
+
+Современный garak использует `total_evaluated`; legacy `total` также читается.
+Противоречивые счётчики и неоценённые outputs не могут дать passed evaluation.
+См. [upstream report schema](https://reference.garak.ai/en/latest/reporting.html).

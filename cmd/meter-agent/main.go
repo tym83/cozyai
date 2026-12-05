@@ -65,6 +65,9 @@ func run() error {
 		return fmt.Errorf("cluster, tenant, meter-url and positive checkpoint are required")
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}
