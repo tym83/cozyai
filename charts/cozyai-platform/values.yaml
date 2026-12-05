@@ -24,8 +24,8 @@ images:
     digest: sha256:79d5fe7945b340c89cac92308815fedf83ca146c779b2e139304766606f77de9
   controller:
     repository: ghcr.io/tym83/cozyai-controller
-    tag: sha-75de40df0937de75fc14d8e8c137faadd0cede25
-    digest: sha256:7b772409ec1cd26b71ab21cf609402956bef8cdc6170eb93cf4a2d9c4487688e
+    tag: sha-a076979c70bd2fe8976167582df54ab27f23e89a
+    digest: sha256:5b081b1d23088e123cbd706632547e1e88773d62a7ef86726b75bc39f8a27b80
   podAccess:
     repository: ghcr.io/tym83/cozyai-pod-access
     tag: sha-9fda8bb6cde1b1590a6d21518eac747fc39a45c8
@@ -40,12 +40,12 @@ images:
     digest: sha256:5ccbd46079707e4b1d40b163ad065c25d3e3bf04b69150ce94935c45c7458500
   meter:
     repository: ghcr.io/tym83/cozyai-meter
-    tag: sha-913ca6f3dde470fd9ed56d9ad38bf802e0b05fc3
-    digest: sha256:03a82161118b53d5255be34cfafdfadfd9783761688d5082fceaebc5b68028e1
+    tag: sha-a076979c70bd2fe8976167582df54ab27f23e89a
+    digest: sha256:771a683616ab192e97a81b1b0af6a27d0d0d946a9c97ad89441d4d0bdc46279a
   meterAgent:
     repository: ghcr.io/tym83/cozyai-meter-agent
-    tag: sha-913ca6f3dde470fd9ed56d9ad38bf802e0b05fc3
-    digest: sha256:25b8cc4b2a72b54f721efa52054267fa954799d0a27c7d46c1cf13eb83ec03f0
+    tag: sha-a076979c70bd2fe8976167582df54ab27f23e89a
+    digest: sha256:cd3f1a303650fefa55f821a29e4e5cfbeadc25959feeb3a0b3ffa999ada6c16d
   sandboxApi:
     repository: ghcr.io/tym83/cozyai-sandbox-api
     tag: sha-1172cf191d95937d174e6419c8b1865b8d7aac1a
@@ -224,7 +224,7 @@ controller:
     vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
     triton: nvcr.io/nvidia/tritonserver:26.09-py3@sha256:350820308a0e62efbb22f9d4e5b29c970b7c7a54f7b275674e457e5fd8bab1a5
     downloader: ghcr.io/tym83/cozyai-downloader@sha256:cd50126ba91d6f5e99e94266f560b43342da20086b8674cfdbe78c733d701fdb
-    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:7b772409ec1cd26b71ab21cf609402956bef8cdc6170eb93cf4a2d9c4487688e
+    backendProxy: ghcr.io/tym83/cozyai-controller@sha256:5b081b1d23088e123cbd706632547e1e88773d62a7ef86726b75bc39f8a27b80
   modelBucket: ""
   modelBucketEndpoint: ""
   modelBucketSecret: cozyai-model-bucket
