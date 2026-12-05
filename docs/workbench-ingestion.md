@@ -183,3 +183,20 @@ The reaper is a worker integration primitive; automatic scheduling/deployment is
 still pending. A deletion request is not proof of completed namespace removal,
 CSI backend erasure or crypto-destruction. Alert on terminating namespaces and
 validate storage-class reclaim/encryption policy during stand acceptance.
+
+## Ingestion audit
+
+`Processor` now requires a durable audit sink before claiming work. It appends
+metadata before source reads and before each index replacement/upsert, then records
+processing completion or failure. Append failure stops the corresponding operation;
+configuration and lease checks follow audit writes so a slow/full spool cannot
+bypass their fences. Document paths, source names/revisions, content, groups and
+credentials are excluded. A SHA-256 identity binds tenant, knowledge UID, source
+and document; attempt IDs correlate the events. AISystem comes from the trusted
+binding. Errors remain fixed diagnostics.
+
+The executable must supply the shared durable AEP client with its own retained
+spool, exclusive process lock and delivery loop, as already used by the retrieval
+service. This requirement is enforced at the processor boundary; ingestion's
+spool deployment/delivery wiring remains pending. A processed event describes
+index processing, not successful queue acknowledgement or Ready status.

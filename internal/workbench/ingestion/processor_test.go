@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
@@ -81,7 +82,7 @@ type closeFixture struct {
 func (c closeFixture) Close() error { *c.closed = true; return nil }
 
 func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
-	for _, mode := range []string{"success", "revoked-after-parse", "revoked-during-embedding", "bad-hash", "bad-source-identity", "changed-version", "parser-error", "parser-acl", "index-error", "lease-lost", "config-changed", "authorization-error", "config-during-authorization", "foreign-job"} {
+	for _, mode := range []string{"success", "revoked-after-parse", "revoked-during-embedding", "bad-hash", "bad-source-identity", "changed-version", "parser-error", "parser-acl", "index-error", "lease-lost", "config-changed", "authorization-error", "config-during-authorization", "foreign-job", "audit-source", "audit-replace", "audit-upsert", "audit-processed", "audit-config-change"} {
 		t.Run(mode, func(t *testing.T) {
 			q := &queueFixture{job: Job{Tenant: "tenant-bank", Key: Key{"uid", "source", "doc"}, Revision: "v1", Generation: 1, Attempt: "attempt-1"}}
 			if mode == "foreign-job" {
@@ -100,11 +101,11 @@ func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
 			if mode == "changed-version" {
 				snap.Revision = "v2"
 			}
-			parsed, embedded, authCalls := 0, 0, 0
+			parsed, embedded, authCalls, fetched := 0, 0, 0, 0
 			closed := false
 			configRevision := "config-v1"
 			index := &indexFixture{fail: mode == "index-error"}
-			src := sourceFixture{fetch: func() (connectors.Snapshot, error) { return snap, nil }, auth: func() (rag.ACL, error) {
+			src := sourceFixture{fetch: func() (connectors.Snapshot, error) { fetched++; return snap, nil }, auth: func() (rag.ACL, error) {
 				authCalls++
 				if mode == "config-during-authorization" && authCalls > 1 {
 					configRevision = "config-v2"
@@ -146,7 +147,15 @@ func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
 				}
 				return [][]float64{{1, 2}}, nil
 			})
-			p := Processor{Tenant: "tenant-bank", Queue: q, Resolve: func(context.Context, Job) (Binding, error) {
+			auditLog := &auditFixture{failAt: map[string]int{"audit-source": 1, "audit-replace": 2, "audit-upsert": 3, "audit-processed": 4}[mode]}
+			if mode == "audit-config-change" {
+				auditLog.hook = func() {
+					if len(auditLog.events) == 2 {
+						configRevision = "config-v2"
+					}
+				}
+			}
+			p := Processor{Audit: auditLog, Tenant: "tenant-bank", Queue: q, Resolve: func(context.Context, Job) (Binding, error) {
 				return Binding{Revision: configRevision, KnowledgeName: "kb", ChunkCharacters: 128, Source: src, Parser: parser, Embedder: embed, Index: index}, nil
 			}}
 			claimed, err := p.Once(t.Context())
@@ -160,11 +169,23 @@ func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
 			if err != nil && strings.Contains(err.Error(), "private") {
 				t.Fatal("source contents entered error")
 			}
+			if mode == "audit-source" && fetched != 0 {
+				t.Fatal("source read after audit failure")
+			}
+			if (mode == "audit-replace" || mode == "audit-config-change") && (embedded != 0 || index.revokes != 0) {
+				t.Fatal("effect after audit failure/config change")
+			}
+			rawAudit, _ := json.Marshal(auditLog.events)
+			for _, secret := range []string{"untrusted document", "parsed public fixture", "private spool error", "risk"} {
+				if strings.Contains(string(rawAudit), secret) {
+					t.Fatal("audit contains private data")
+				}
+			}
 			if mode == "success" {
 				if index.upserts != 1 || index.revokes != 1 || !index.chunks[0].ACL.CheckedAt.Equal(acl.CheckedAt) {
 					t.Fatal("write/ACL timestamp mismatch")
 				}
-			} else if index.upserts != 0 {
+			} else if index.upserts != 0 && mode != "audit-processed" {
 				t.Fatal("unauthorized index write")
 			}
 			if parsed > 0 && mode != "parser-error" && !closed {
@@ -177,5 +198,31 @@ func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
 				t.Fatal("invalid source entered parser")
 			}
 		})
+	}
+}
+
+type auditFixture struct {
+	events []audit.Event
+	failAt int
+	hook   func()
+}
+
+func (a *auditFixture) Append(e audit.Event) error {
+	a.events = append(a.events, e)
+	if a.hook != nil {
+		a.hook()
+	}
+	if a.failAt == len(a.events) {
+		return errors.New("private spool error")
+	}
+	return nil
+}
+
+func TestProcessorRequiresAuditBeforeClaim(t *testing.T) {
+	q := &queueFixture{}
+	p := Processor{Tenant: "bank", Queue: q, Resolve: func(context.Context, Job) (Binding, error) { t.Fatal("resolved without audit"); return Binding{}, nil }}
+	claimed, err := p.Once(t.Context())
+	if claimed || !errors.Is(err, ErrProcessing) || q.finished {
+		t.Fatal("missing audit accepted")
 	}
 }

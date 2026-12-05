@@ -1,0 +1,40 @@
+package ingestion
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strconv"
+	"time"
+
+	"github.com/tym83/cozyai/internal/audit"
+)
+
+type ingestionAudit struct {
+	sink     AuditSink
+	job      Job
+	aiSystem string
+	sequence int
+}
+
+func (a *ingestionAudit) append(phase string) error {
+	if a == nil || a.sink == nil {
+		return ErrProcessing
+	}
+	// Names/paths/revisions may reveal sensitive source information. Persist only
+	// an opaque identity and the attempt correlation, never source response data.
+	identity, _ := json.Marshal([]string{a.job.Tenant, a.job.KnowledgeUID, a.job.Source, a.job.Document})
+	digest := sha256.Sum256(identity)
+	resource := hex.EncodeToString(digest[:])
+	result := "authorized"
+	if phase == "failed" {
+		result = "failed"
+	}
+	a.sequence++
+	return a.sink.Append(audit.Event{
+		ID:   "ingestion/" + a.job.Attempt + "/" + strconv.Itoa(a.sequence),
+		Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "cozyai.workbench", Action: "ingestion." + phase,
+		Actor: "service:workbench-ingest", Organization: a.job.Tenant, Resource: resource,
+		Details: audit.Details{RequestID: a.job.Attempt, AISystem: a.aiSystem, Policy: a.job.KnowledgeUID, Result: result},
+	})
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 	"github.com/tym83/cozyai/internal/workbench/parser"
 	"github.com/tym83/cozyai/internal/workbench/rag"
@@ -41,6 +42,7 @@ type JobQueue interface {
 type Binding struct {
 	// Revision binds current source settings and credential/configuration versions.
 	Revision        string
+	AISystem        string
 	KnowledgeName   string
 	ChunkCharacters int
 	Source          Source
@@ -48,7 +50,12 @@ type Binding struct {
 	Embedder        rag.Embedder
 	Index           rag.Writer
 }
+
+// AuditSink must durably append metadata before reporting success.
+type AuditSink interface{ Append(audit.Event) error }
+
 type Processor struct {
+	Audit  AuditSink
 	Tenant string
 	Queue  JobQueue
 	// Resolve reads current trusted Kubernetes configuration, not job payloads.
@@ -60,7 +67,7 @@ var ErrProcessing = errors.New("source synchronization failed")
 // Once processes one durable claim. Error values intentionally contain no source
 // response, parser text or credentials. A failed attempt remains retryable.
 func (p Processor) Once(ctx context.Context) (claimed bool, err error) {
-	if p.Tenant == "" || p.Queue == nil || p.Resolve == nil {
+	if p.Tenant == "" || p.Queue == nil || p.Resolve == nil || p.Audit == nil {
 		return false, ErrProcessing
 	}
 	started := time.Now()
@@ -88,6 +95,27 @@ func (p Processor) Once(ctx context.Context) (claimed bool, err error) {
 	}
 	b, e := p.Resolve(ctx, job)
 	if e != nil || b.Revision == "" || b.KnowledgeName == "" || b.Source == nil || b.Parser == nil || b.Embedder == nil || b.Index == nil || b.ChunkCharacters < 128 || b.ChunkCharacters > 8192 {
+		return true, ErrProcessing
+	}
+	record := ingestionAudit{sink: p.Audit, job: job, aiSystem: b.AISystem}
+	defer func() {
+		if !success {
+			if e := record.append("failed"); e != nil {
+				err = ErrProcessing
+			}
+		}
+	}()
+	if e = record.append("source-read"); e != nil {
+		return true, ErrProcessing
+	}
+	configurationCurrent := func() error {
+		current, e := p.Resolve(ctx, job)
+		if e != nil || current.Revision != b.Revision || current.KnowledgeName != b.KnowledgeName || current.AISystem != b.AISystem || ctx.Err() != nil {
+			return ErrProcessing
+		}
+		return nil
+	}
+	if e = configurationCurrent(); e != nil {
 		return true, ErrProcessing
 	}
 	if e = p.Queue.Check(ctx, job); e != nil {
@@ -124,13 +152,7 @@ func (p Processor) Once(ctx context.Context) (claimed bool, err error) {
 	if e = p.Queue.Check(ctx, job); e != nil {
 		return true, ErrProcessing
 	}
-	configurationCurrent := func() error {
-		current, e := p.Resolve(ctx, job)
-		if e != nil || current.Revision != b.Revision || current.KnowledgeName != b.KnowledgeName {
-			return ErrProcessing
-		}
-		return nil
-	}
+
 	if e = configurationCurrent(); e != nil {
 		return true, ErrProcessing
 	}
@@ -138,7 +160,7 @@ func (p Processor) Once(ctx context.Context) (claimed bool, err error) {
 	if e != nil || !sameDocument(acl, p.Tenant, b.KnowledgeName, job.Document) || !fresh(acl) {
 		return true, ErrProcessing
 	}
-	writer := fencedWriter{queue: p.Queue, job: job, source: b.Source, index: b.Index, acl: acl, current: configurationCurrent}
+	writer := fencedWriter{audit: &record, queue: p.Queue, job: job, source: b.Source, index: b.Index, acl: acl, current: configurationCurrent}
 	if len(acl.Groups) == 0 {
 		if e = writer.Revoke(ctx, p.Tenant, b.KnowledgeName, job.Document); e != nil {
 			return true, ErrProcessing
@@ -157,6 +179,9 @@ func (p Processor) Once(ctx context.Context) (claimed bool, err error) {
 			return true, ErrProcessing
 		}
 	}
+	if e = record.append("processed"); e != nil {
+		return true, ErrProcessing
+	}
 	success = true
 	return true, nil
 }
@@ -169,6 +194,7 @@ func fresh(a rag.ACL) bool {
 }
 
 type fencedWriter struct {
+	audit   *ingestionAudit
 	current func() error
 	queue   JobQueue
 	job     Job
@@ -178,6 +204,9 @@ type fencedWriter struct {
 }
 
 func (w fencedWriter) Revoke(ctx context.Context, tenant, kb, doc string) error {
+	if err := w.audit.append("replace"); err != nil {
+		return ErrProcessing
+	}
 	if err := w.current(); err != nil {
 		return err
 	}
@@ -190,6 +219,9 @@ func (w fencedWriter) Revoke(ctx context.Context, tenant, kb, doc string) error 
 	return w.index.Revoke(ctx, tenant, kb, doc)
 }
 func (w fencedWriter) Upsert(ctx context.Context, chunks []rag.Chunk, vectors [][]float64, now time.Time) error {
+	if err := w.audit.append("upsert"); err != nil {
+		return ErrProcessing
+	}
 	if err := w.current(); err != nil {
 		return err
 	}
