@@ -13,6 +13,8 @@ metadata:
   name: {{ .Release.Name }}-mlflow
 spec:
   replicas: {{ $m.replicas }}
+  # Schema upgrades are not assumed compatible with a still-running old server.
+  strategy: {type: Recreate}
   selector:
     matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: mlflow}
   template:

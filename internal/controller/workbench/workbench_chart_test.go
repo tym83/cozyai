@@ -4,6 +4,9 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	"sigs.k8s.io/yaml"
 )
 
 func TestOrganizationChartSecurity(t *testing.T) {
@@ -16,6 +19,29 @@ func TestOrganizationChartSecurity(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	rendered := string(out)
+	foundMLflow := false
+	for document := range strings.SplitSeq(rendered, "\n---") {
+		if !strings.Contains(document, "kind: Deployment\n") {
+			continue
+		}
+		var deployment appsv1.Deployment
+		if err := yaml.Unmarshal([]byte(document), &deployment); err != nil {
+			t.Fatal(err)
+		}
+		if deployment.Name != "bank-mlflow" {
+			continue
+		}
+		foundMLflow = true
+		if deployment.Spec.Strategy.Type != appsv1.RecreateDeploymentStrategyType || deployment.Spec.Strategy.RollingUpdate != nil {
+			t.Fatal("MLflow schema migration may overlap the previous server version")
+		}
+		if len(deployment.Spec.Template.Spec.InitContainers) != 1 || deployment.Spec.Template.Spec.InitContainers[0].Name != "migrate-postgres" {
+			t.Fatal("MLflow server can start without its migration gate")
+		}
+	}
+	if !foundMLflow {
+		t.Fatal("MLflow deployment missing")
+	}
 	for _, required := range []string{"QDRANT__SERVICE__VERIFY_HTTPS_CLIENT_CERTIFICATE", "QDRANT__CLUSTER__P2P__ENABLE_TLS", "read-only-api-key", "whenDeleted: Retain", "pg_try_advisory_lock", "sslmode=verify-full", "127.0.0.1", "automountServiceAccountToken: false"} {
 		if !strings.Contains(rendered, required) {
 			t.Fatalf("security boundary missing: %s", required)

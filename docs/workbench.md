@@ -86,7 +86,15 @@ through the AEP bridge into the app cluster. `connectionSecret` contains
 local artifact fallback, MinIO deployment or inline password is supplied.
 Database migrations run in init containers under a Postgres advisory session
 lock, with a 180-second lock deadline and migration timeout. Concurrent replicas
-serialize upgrades. Live migration/rollback and backup restore still need
+serialize upgrades. Deployment updates use `Recreate`: old server pods terminate
+before new init containers migrate the schema. This requires a planned service
+outage; the PDB does not make a Deployment replacement continuously available.
+Drain clients and stop external writers before updating. Keep the prior image
+digest and a consistent pre-upgrade database/artifact backup. A Git image revert
+does not undo a database migration: restore the backup to isolated storage, deploy
+the prior digest against it, verify with the recovery driver, then switch the
+approved GitOps routing. Never start the old binary on an upgraded schema without
+explicit compatibility evidence. Live migration/rollback and backup restore still need
 integration validation before production installation.
 
 Export reviewed weights from an MLflow run to an immutable OCI artifact, set
