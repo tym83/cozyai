@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"sort"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,19 +13,24 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/security"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func object(group, version, kind, ns, name string, spec map[string]any, tenant string) *unstructured.Unstructured {
 	u := core.Object(schema.GroupVersionKind{Group: group, Version: version, Kind: kind}, ns, name)
 	u.SetLabels(labels(tenant))
-	u.Object["spec"] = spec
+	u.Object[specField] = spec
 	return u
 }
 
 // Releases live alongside the kubeconfig on management; Helm storage lives remotely.
-func Releases(c Config, source workload.Source, cluster string) []*unstructured.Unstructured {
+func Releases(c Config, source workload.Source, cluster string) ([]*unstructured.Unstructured, error) {
 	var out []*unstructured.Unstructured
-	for _, name := range []string{"kueue", "agent-sandbox", "meter-agent", "spegel"} {
+	for _, name := range []string{kueueChart, sandboxChart, meterAgentChart, spegelChart} {
 		ch := c.Charts[name]
 		release := "cozyai-" + name
 		out = append(out, object("source.toolkit.fluxcd.io", "v1", "GitRepository", c.Tenant, release, map[string]any{"interval": "5m", "url": ch.URL, "ref": map[string]any{"commit": ch.Revision}}, c.Tenant))
@@ -36,54 +38,24 @@ func Releases(c Config, source workload.Source, cluster string) []*unstructured.
 		if ch.Values != nil {
 			values = runtime.DeepCopyJSON(ch.Values)
 		}
-		if name == "kueue" {
-			// The upstream chart expects this setting to be a YAML string.
-			cfg, _ := values["managerConfig"].(map[string]any)
-			if cfg == nil {
-				cfg = map[string]any{}
-			}
-			values["managerConfig"] = cfg
-			controller := map[string]any{
-				"apiVersion": "config.kueue.x-k8s.io/v1beta2", "kind": "Configuration",
-				"health":         map[string]any{"healthProbeBindAddress": ":8081"},
-				"metrics":        map[string]any{"bindAddress": ":8443"},
-				"webhook":        map[string]any{"port": int64(9443)},
-				"leaderElection": map[string]any{"leaderElect": true, "resourceName": "c1f6bfd2.kueue.x-k8s.io"},
-				"integrations":   map[string]any{"frameworks": []any{"batch/job", "pod"}},
-			}
-			if raw, ok := cfg["controllerManagerConfigYaml"].(string); ok {
-				_ = yaml.Unmarshal([]byte(raw), &controller)
-			}
-			controller["managedJobsNamespaceSelector"] = map[string]any{"matchLabels": map[string]any{api.LabelManaged: "true"}}
-			controller["manageJobsWithoutQueueName"] = false
-			controller["fairSharing"] = map[string]any{"preemptionStrategies": []any{"LessThanOrEqualToFinalShare", "LessThanInitialShare"}}
-			data, _ := yaml.Marshal(controller)
-			cfg["controllerManagerConfigYaml"] = string(data)
-		}
-		if name == "agent-sandbox" {
-			values["namespace"] = map[string]any{"create": false, "name": SystemNamespace}
-			cfg, _ := values["controller"].(map[string]any)
-			if cfg == nil {
-				cfg = map[string]any{}
-			}
-			values["controller"] = cfg
-			cfg["extensions"] = true
-			cfg["leaderElect"] = true
-		}
-		if name == "meter-agent" {
-			values["cluster"] = cluster
-			values["tenant"] = c.Tenant
-			values["meterURL"] = c.MeterURL
-			values["tokenSecret"] = "cozyai-meter-agent"
-		}
-		spec := map[string]any{"interval": "5m", "timeout": "10m", "releaseName": release, "targetNamespace": SystemNamespace, "storageNamespace": SystemNamespace,
-			"kubeConfig": map[string]any{"secretRef": map[string]any{"name": source.SecretName, "key": source.Key}},
-			"chart":      map[string]any{"spec": map[string]any{"chart": ch.Path, "version": ch.Version, "reconcileStrategy": "Revision", "sourceRef": map[string]any{"kind": "GitRepository", "name": release}}},
+		configureReleaseValues(name, values, c, cluster)
+		spec := map[string]any{
+			"interval": "5m", "timeout": "10m", "releaseName": release, "targetNamespace": SystemNamespace, "storageNamespace": SystemNamespace,
+			"kubeConfig": map[string]any{"secretRef": map[string]any{nameField: source.SecretName, "key": source.Key}},
+			"chart":      map[string]any{specField: map[string]any{"chart": ch.Path, "version": ch.Version, "reconcileStrategy": "Revision", "sourceRef": map[string]any{kindField: "GitRepository", nameField: release}}},
 			"install":    map[string]any{"createNamespace": true, "crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}},
-			"upgrade":    map[string]any{"crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}}, "values": values}
+			"upgrade":    map[string]any{"crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}}, "values": values,
+		}
+		patches, err := corporatePatches(name, values, security.WorkloadPolicyFromEnv())
+		if err != nil {
+			return nil, err
+		}
+		if len(patches) > 0 {
+			spec["postRenderers"] = []any{map[string]any{"kustomize": map[string]any{"patches": patches}}}
+		}
 		out = append(out, object("helm.toolkit.fluxcd.io", "v2", "HelmRelease", c.Tenant, release, spec, c.Tenant))
 	}
-	return out
+	return out, nil
 }
 
 // Quotas projects distinct GPUClass resources into Kueue and the hard quota.
@@ -131,11 +103,11 @@ func Quotas(c Config, classes map[string]api.GPUClass) ([]client.Object, error) 
 		rf := object("kueue.x-k8s.io", "v1beta2", "ResourceFlavor", "", flavor, flavorSpec, c.Tenant)
 		rf.SetLabels(map[string]string{api.LabelManaged: "true", Label: "true", "ai.aenix.io/gpu-class": b.Class})
 		out = append(out, rf)
-		resourceQuota := map[string]any{"name": res, "nominalQuota": b.Nominal}
+		resourceQuota := map[string]any{nameField: res, "nominalQuota": b.Nominal}
 		if c.Cohort != "" {
 			resourceQuota["borrowingLimit"] = b.Hard - b.Nominal
 		}
-		groups[res] = append(groups[res], map[string]any{"name": flavor, "resources": []any{resourceQuota}})
+		groups[res] = append(groups[res], map[string]any{nameField: flavor, "resources": []any{resourceQuota}})
 	}
 	keys := []string{}
 	for k := range groups {
@@ -161,6 +133,60 @@ func Quotas(c Config, classes map[string]api.GPUClass) ([]client.Object, error) 
 	}
 	return out, nil
 }
+
 func namespace(name string, tenant string) *corev1.Namespace {
 	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels(tenant)}}
+}
+
+func configureReleaseValues(name string, values map[string]any, c Config, cluster string) {
+	if name == kueueChart {
+		// The upstream chart expects this setting to be a YAML string.
+		cfg, _ := values["managerConfig"].(map[string]any)
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		values["managerConfig"] = cfg
+		controller := map[string]any{
+			apiVersionField: "config.kueue.x-k8s.io/v1beta2", kindField: "Configuration",
+			"health":         map[string]any{"healthProbeBindAddress": ":8081"},
+			"metrics":        map[string]any{"bindAddress": ":8443"},
+			"webhook":        map[string]any{"port": int64(9443)},
+			"leaderElection": map[string]any{"leaderElect": true, "resourceName": "c1f6bfd2.kueue.x-k8s.io"},
+			"integrations":   map[string]any{"frameworks": []any{"batch/job", "pod"}},
+		}
+		if raw, ok := cfg["controllerManagerConfigYaml"].(string); ok {
+			_ = yaml.Unmarshal([]byte(raw), &controller)
+		}
+		controller["managedJobsNamespaceSelector"] = map[string]any{"matchLabels": map[string]any{api.LabelManaged: "true"}}
+		controller["manageJobsWithoutQueueName"] = false
+		controller["fairSharing"] = map[string]any{"preemptionStrategies": []any{"LessThanOrEqualToFinalShare", "LessThanInitialShare"}}
+		data, _ := yaml.Marshal(controller)
+		cfg["controllerManagerConfigYaml"] = string(data)
+	}
+	if name == sandboxChart {
+		values["namespace"] = map[string]any{"create": false, nameField: SystemNamespace}
+		cfg, _ := values["controller"].(map[string]any)
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		values["controller"] = cfg
+		cfg["extensions"] = true
+		cfg["leaderElect"] = true
+	}
+	if name == meterAgentChart {
+		policy := security.WorkloadPolicyFromEnv()
+		cidrs := make([]any, len(policy.PrivateEgressCIDRs))
+		for i, cidr := range policy.PrivateEgressCIDRs {
+			cidrs[i] = cidr
+		}
+		ca := ""
+		if policy.BundleFile != "" {
+			ca = "cozyai-corporate-ca"
+		}
+		values["hardening"] = map[string]any{"caBundleConfigMap": ca, "httpProxy": policy.HTTPProxy, "httpsProxy": policy.HTTPSProxy, "noProxy": policy.NoProxy, "privateOnly": policy.PrivateOnly, "internalIngressClass": policy.IngressClass, "privateEgressCIDRs": cidrs}
+		values["cluster"] = cluster
+		values["tenant"] = c.Tenant
+		values["meterURL"] = c.MeterURL
+		values["tokenSecret"] = meterAgentRelease
+	}
 }

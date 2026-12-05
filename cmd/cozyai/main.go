@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tym83/cozyai/internal/security"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
@@ -22,6 +24,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("cli")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)
@@ -61,6 +64,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	rules.ExplicitPath = *path
 	config := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: *contextName})
 	cfg, err := config.ClientConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}

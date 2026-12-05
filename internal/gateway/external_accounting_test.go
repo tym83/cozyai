@@ -2,25 +2,28 @@ package gateway
 
 import (
 	"context"
+	"crypto/fips140"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/usage"
-	core "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type externalJournal struct {
@@ -89,7 +92,7 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			defer upstream.Close()
 			scheme := runtime.NewScheme()
 			_ = ai.AddToScheme(scheme)
-			_ = core.AddToScheme(scheme)
+			_ = corev1.AddToScheme(scheme)
 			cached, written := ai.Price("0.2"), ai.Price("2.5")
 			price := ai.TokenPrice{InputPerMillion: "2", OutputPerMillion: "6", CachedInputPerMillion: &cached, CacheWriteInputPerMillion: &written}
 			card := &ai.RateCard{ObjectMeta: metav1.ObjectMeta{Name: "v1"}, Spec: ai.RateCardSpec{Currency: "USD", EffectiveFrom: metav1.NewTime(time.Now().Add(-time.Hour)), ExternalTokens: ai.ExternalTokenPrices{Azure: map[string]ai.TokenPrice{"m": price}, Bedrock: map[string]ai.TokenPrice{"m": price}}}}
@@ -110,10 +113,9 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			if tc.uncertain || tc.fallback {
 				agent.Spec.Routes = append(agent.Spec.Routes, route)
 			}
-			secret := &core.Secret{ObjectMeta: metav1.ObjectMeta{Name: "provider", Namespace: policy.Namespace}, Data: map[string][]byte{"token": []byte("test")}}
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "provider", Namespace: policy.Namespace}, Data: map[string][]byte{"token": []byte("test")}}
 			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(card, policy, agent, secret).Build()
-			redisServer := miniredis.RunT(t)
-			rd := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+			rd := externalAccountingRedis(t)
 			defer rd.Close()
 			lm := &limits.Manager{Redis: rd, Replica: "test"}
 			if tc.noRedis {
@@ -150,4 +152,25 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// DB 3 isolates this package from limits (DB 1) and agents (DB 0), which run
+// concurrently in strict FIPS CI. Only the disposable test Valkey is used.
+func externalAccountingRedis(t *testing.T) *redis.Client {
+	t.Helper()
+	if addr := os.Getenv("COZYAI_TEST_REDIS"); addr != "" {
+		c := redis.NewClient(&redis.Options{Addr: addr, DB: 3})
+		if err := c.FlushDB(t.Context()).Err(); err != nil {
+			_ = c.Close()
+			t.Fatal(err)
+		}
+		return c
+	}
+	if fips140.Enabled() {
+		if os.Getenv("CI") != "" {
+			t.Fatal("FIPS accounting CI requires COZYAI_TEST_REDIS")
+		}
+		t.Skip("strict FIPS accounting requires an isolated external Valkey")
+	}
+	return redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 }

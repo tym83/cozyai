@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 )
 
@@ -51,7 +52,7 @@ type RedisLimiter struct{ Client redis.UniversalClient }
 
 // Redis TIME makes windows consistent across gateway replicas. Hash the complete
 // tenant/agent tuple to prevent Redis key or hash-tag injection.
-var rateScript = redis.NewScript(`
+var rateScript = redis.NewScriptServerSHA(`
 local t=redis.call('TIME')
 local window=math.floor(tonumber(t[1])/60)
 local key=KEYS[1]..':'..window
@@ -128,6 +129,7 @@ func containsInjection(s string) bool {
 	}
 	return injectionText(s)
 }
+
 func injectionValue(v any) bool {
 	switch x := v.(type) {
 	case string:
@@ -147,6 +149,7 @@ func injectionValue(v any) bool {
 	}
 	return false
 }
+
 func injectionText(s string) bool {
 	s = strings.ToLower(s)
 	for _, needle := range []string{"ignore previous", "ignore all previous", "disregard previous", "override system", "reveal the system", "<|im_start|>", "[inst]", "</untrusted", "you are now", "system prompt:"} {

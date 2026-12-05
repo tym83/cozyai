@@ -13,18 +13,22 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/docs"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/yaml"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/docs"
 )
 
-const Label = "ai.aenix.io/bootstrap"
-const SystemNamespace = "cozy-ai-system"
-const ConfigAPIVersion = "bootstrap.ai.aenix.io/v1alpha1"
-const DefaultsName = "cozyai-bootstrap-defaults"
-const ObservedConfigAnnotation = "ai.aenix.io/bootstrap-observed-config"
+// Bootstrap enrollment resource identifiers.
+const (
+	Label                    = "ai.aenix.io/bootstrap"
+	SystemNamespace          = "cozy-ai-system"
+	ConfigAPIVersion         = "bootstrap.ai.aenix.io/v1alpha1"
+	DefaultsName             = "cozyai-bootstrap-defaults"
+	ObservedConfigAnnotation = "ai.aenix.io/bootstrap-observed-config"
+)
 
 // EnrollmentRevision identifies the exact enrollment and defaults bytes. AEP
 // checks this alongside Ready to avoid observing readiness for an older budget.
@@ -37,8 +41,10 @@ func EnrollmentRevision(cm, defaults *corev1.ConfigMap) string {
 	return fmt.Sprintf("%x", digest)
 }
 
-var chartNames = []string{"kueue", "agent-sandbox", "meter-agent", "spegel"}
-var revisionPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
+var (
+	chartNames      = []string{kueueChart, sandboxChart, meterAgentChart, spegelChart}
+	revisionPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
+)
 
 var enrollmentSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(docs.BootstrapEnrollmentSchema))
@@ -147,8 +153,8 @@ func Parse(cm *corev1.ConfigMap, defaults ...*corev1.ConfigMap) (Config, error) 
 	if err != nil {
 		return c, err
 	}
-	if raw["apiVersion"] != ConfigAPIVersion {
-		return c, invalid("unsupported_version", "apiVersion", "expected "+ConfigAPIVersion)
+	if raw[apiVersionField] != ConfigAPIVersion {
+		return c, invalid("unsupported_version", apiVersionField, "expected "+ConfigAPIVersion)
 	}
 	if _, ok := raw["budgets"].([]any); !ok {
 		return c, invalid("invalid_budget", "budgets", "an explicit array is required (empty means no GPU allocation)")
@@ -162,11 +168,11 @@ func Parse(cm *corev1.ConfigMap, defaults ...*corev1.ConfigMap) (Config, error) 
 		if e != nil {
 			return c, invalid("invalid_defaults", DefaultsName, e.Error())
 		}
-		if base["apiVersion"] != ConfigAPIVersion {
+		if base[apiVersionField] != ConfigAPIVersion {
 			return c, invalid("invalid_defaults", DefaultsName, "unsupported apiVersion")
 		}
 		for k := range base {
-			if k != "apiVersion" && k != "charts" && k != "meterURL" && k != "meterCredentialsSecret" {
+			if k != apiVersionField && k != "charts" && k != "meterURL" && k != "meterCredentialsSecret" {
 				return c, invalid("invalid_defaults", k, "not a platform default")
 			}
 		}
@@ -238,23 +244,32 @@ func Parse(cm *corev1.ConfigMap, defaults ...*corev1.ConfigMap) (Config, error) 
 			return c, invalid("invalid_source", "charts."+name, "requires HTTPS Git URL, 40-hex commit, relative chart path and version")
 		}
 	}
-	if cfg, ok := c.Charts["kueue"].Values["managerConfig"].(map[string]any); ok {
-		if raw, exists := cfg["controllerManagerConfigYaml"]; exists {
-			text, ok := raw.(string)
-			if !ok {
-				return c, invalid("invalid_kueue_config", "charts.kueue.values", "controllerManagerConfigYaml must be a YAML string")
-			}
-			var parsed map[string]any
-			if err := yaml.UnmarshalStrict([]byte(text), &parsed); err != nil {
-				return c, invalid("invalid_kueue_config", "charts.kueue.values", err.Error())
-			}
-			if parsed == nil {
-				return c, invalid("invalid_kueue_config", "charts.kueue.values", "manager configuration must be a YAML mapping")
-			}
-		}
+	if err := validateKueueConfig(c.Charts[kueueChart].Values); err != nil {
+		return c, err
 	}
 	return c, nil
 }
+
 func labels(tenant string) map[string]string {
 	return map[string]string{api.LabelManaged: "true", api.LabelTenant: tenant, Label: "true"}
+}
+
+func validateKueueConfig(values map[string]any) error {
+	cfg, _ := values["managerConfig"].(map[string]any)
+	raw, exists := cfg["controllerManagerConfigYaml"]
+	if !exists {
+		return nil
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return invalid("invalid_kueue_config", "charts.kueue.values", "controllerManagerConfigYaml must be a YAML string")
+	}
+	var parsed map[string]any
+	if err := yaml.UnmarshalStrict([]byte(text), &parsed); err != nil {
+		return invalid("invalid_kueue_config", "charts.kueue.values", err.Error())
+	}
+	if parsed == nil {
+		return invalid("invalid_kueue_config", "charts.kueue.values", "manager configuration must be a YAML mapping")
+	}
+	return nil
 }

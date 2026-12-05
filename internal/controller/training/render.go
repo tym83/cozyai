@@ -5,22 +5,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"strconv"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/usage"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/usage"
 )
 
-var trainGVK = schema.GroupVersionKind{Group: "trainer.kubeflow.org", Version: "v1alpha1", Kind: "TrainJob"}
-var runtimeGVK = schema.GroupVersionKind{Group: "trainer.kubeflow.org", Version: "v1alpha1", Kind: "TrainingRuntime"}
+var (
+	trainGVK   = schema.GroupVersionKind{Group: trainerAPIGroup, Version: "v1alpha1", Kind: "TrainJob"}
+	runtimeGVK = schema.GroupVersionKind{Group: trainerAPIGroup, Version: "v1alpha1", Kind: "TrainingRuntime"}
+)
 
 const labelJob = "ai.aenix.io/training-job"
 
@@ -50,6 +54,8 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 		{Name: "COZYAI_CHECKPOINT_PREFIX", Value: j.Namespace + "/" + string(j.UID)},
 		{Name: "COZYAI_SAVE_STEPS", Value: strconv.Itoa(int(task.Checkpoint.SaveSteps))},
 		{Name: "COZYAI_FINETUNING_TYPE", Value: task.Method},
+		{Name: "HOME", Value: "/workspace"},
+		{Name: "TMPDIR", Value: "/tmp"},
 		{Name: "HF_HUB_DISABLE_TELEMETRY", Value: "1"},
 		{Name: "HF_HUB_OFFLINE", Value: "1"},
 		{Name: "NCCL_DEBUG", Value: "WARN"},
@@ -78,12 +84,14 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 		env = append(env, corev1.EnvVar{Name: "NCCL_IB_DISABLE", Value: "1"})
 	}
 	pod := corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels(j), Annotations: annotations}, Spec: corev1.PodSpec{
-		RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: core.Ptr(false), TerminationGracePeriodSeconds: core.Ptr[int64](120), Tolerations: compute.Tolerations,
-		SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](1000), FSGroup: core.Ptr[int64](1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
-		Containers: []corev1.Container{{Name: "node", Image: task.Image, Command: []string{"python", "/opt/cozyai/train.py"}, Env: env, Resources: compute.Resources,
-			SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
-			VolumeMounts:    []corev1.VolumeMount{{Name: "config", MountPath: "/config", ReadOnly: true}, {Name: "work", MountPath: "/workspace"}, {Name: "shm", MountPath: "/dev/shm"}}}},
-		Volumes: []corev1.Volume{{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: task.ConfigMap}}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &scratch}}}, {Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: core.Ptr(resource.MustParse("8Gi"))}}}},
+		RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: new(false), TerminationGracePeriodSeconds: core.Ptr[int64](120), Tolerations: compute.Tolerations,
+		SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: new(true), RunAsUser: core.Ptr[int64](1000), FSGroup: core.Ptr[int64](1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
+		Containers: []corev1.Container{{
+			Name: "node", Image: task.Image, Command: []string{"python", "/opt/cozyai/train.py"}, Env: env, Resources: compute.Resources,
+			SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true), AllowPrivilegeEscalation: new(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
+			VolumeMounts:    []corev1.VolumeMount{{Name: "config", MountPath: "/config", ReadOnly: true}, {Name: "work", MountPath: "/workspace"}, {Name: "tmp", MountPath: "/tmp"}, {Name: "shm", MountPath: "/dev/shm"}},
+		}},
+		Volumes: []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: new(resource.MustParse("1Gi"))}}}, {Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: task.ConfigMap}}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &scratch}}}, {Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: new(resource.MustParse("8Gi"))}}}},
 	}}
 	pm, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&pod)
 	if err != nil {
@@ -107,9 +115,10 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 	l := labels(j)
 	l[core.LabelKueueQueue] = core.LocalQueueName
 	tj.SetLabels(l)
-	tj.Object["spec"] = map[string]any{"runtimeRef": map[string]any{"apiGroup": "trainer.kubeflow.org", "kind": "TrainingRuntime", "name": rt.GetName()}, "trainer": map[string]any{"numNodes": int64(task.Nodes), "numProcPerNode": int64(task.GPU.Count)}, "suspend": true}
+	tj.Object["spec"] = map[string]any{"runtimeRef": map[string]any{"apiGroup": trainerAPIGroup, "kind": "TrainingRuntime", "name": rt.GetName()}, "trainer": map[string]any{"numNodes": int64(task.Nodes), "numProcPerNode": int64(task.GPU.Count)}, "suspend": true}
 	return rt, tj, nil
 }
+
 func stringMap(in map[string]string) map[string]any {
 	out := map[string]any{}
 	for k, v := range in {

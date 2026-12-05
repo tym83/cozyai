@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
+
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/routing"
 	"github.com/tym83/cozyai/internal/store"
@@ -36,6 +37,7 @@ func (s *S3) Put(ctx context.Context, key string, b []byte) error {
 	_, err := s.Client.PutObject(ctx, s.Bucket, key, bytes.NewReader(b), int64(len(b)), minio.PutObjectOptions{ContentType: "application/jsonl"})
 	return err
 }
+
 func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 	o, err := s.Client.GetObject(ctx, s.Bucket, key, minio.GetObjectOptions{})
 	if err != nil {
@@ -44,6 +46,7 @@ func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 	defer o.Close()
 	return io.ReadAll(io.LimitReader(o, 128<<20))
 }
+
 func (s *S3) Delete(ctx context.Context, key string) error {
 	return s.Client.RemoveObject(ctx, s.Bucket, key, minio.RemoveObjectOptions{})
 }
@@ -66,12 +69,15 @@ func (b *BatchAPI) Serve(w http.ResponseWriter, r *http.Request, k store.APIKey)
 	}
 	b.batches(w, r, k)
 }
+
 func fileView(f store.File) map[string]any {
 	return map[string]any{"id": f.ID, "object": "file", "bytes": f.Bytes, "created_at": f.CreatedAt.Unix(), "filename": f.Filename, "purpose": f.Purpose}
 }
+
 func batchView(b store.Batch) map[string]any {
 	return map[string]any{"id": b.ID, "object": "batch", "endpoint": b.Endpoint, "input_file_id": b.InputFileID, "completion_window": b.CompletionWindow, "status": b.Status, "created_at": b.CreatedAt.Unix(), "expires_at": b.ExpiresAt.Unix(), "output_file_id": b.OutputFileID, "error_file_id": b.ErrorFileID, "request_counts": map[string]int{"total": b.Total, "completed": b.Completed, "failed": b.Failed}, "metadata": json.RawMessage(b.Metadata)}
 }
+
 func (b *BatchAPI) content(ctx context.Context, f store.File) ([]byte, error) {
 	if f.Ref == "" {
 		return f.Content, nil
@@ -81,6 +87,7 @@ func (b *BatchAPI) content(ctx context.Context, f store.File) ([]byte, error) {
 	}
 	return b.Objects.Get(ctx, f.Ref)
 }
+
 func (b *BatchAPI) save(ctx context.Context, k store.APIKey, purpose, name string, data []byte) (store.File, error) {
 	id := "file-" + uuid.NewString()
 	sum := sha256.Sum256(data)
@@ -101,6 +108,7 @@ func (b *BatchAPI) save(ctx context.Context, k store.APIKey, purpose, name strin
 	}
 	return f, nil
 }
+
 func (b *BatchAPI) files(w http.ResponseWriter, r *http.Request, k store.APIKey) {
 	id := strings.TrimPrefix(r.URL.Path, "/v1/files")
 	id = strings.TrimPrefix(id, "/")
@@ -184,6 +192,7 @@ func (b *BatchAPI) files(w http.ResponseWriter, r *http.Request, k store.APIKey)
 		w.WriteHeader(405)
 	}
 }
+
 func (b *BatchAPI) batches(w http.ResponseWriter, r *http.Request, k store.APIKey) {
 	id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v1/batches"), "/")
 	cancel := strings.HasSuffix(id, "/cancel")
@@ -451,7 +460,7 @@ func (b *BatchAPI) recordResults(ctx context.Context, v store.Batch, output, fai
 				return fmt.Errorf("invalid batch result custom_id")
 			}
 			seen[result.ID] = true
-			r := store.BatchResult{BatchID: v.ID, Line: line, CustomID: result.ID, StatusCode: 500, Error: result.Error, RequestID: uuid.NewSHA1(uuid.NameSpaceOID, []byte(v.ID+"/"+result.ID)).String()}
+			r := store.BatchResult{BatchID: v.ID, Line: line, CustomID: result.ID, StatusCode: 500, Error: result.Error, RequestID: uuid.NewHash(sha256.New(), uuid.NameSpaceOID, []byte(v.ID+"/"+result.ID), 8).String()}
 			if result.Response != nil {
 				r.StatusCode = result.Response.Status
 				r.Body = result.Response.Body

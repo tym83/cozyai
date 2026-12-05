@@ -13,6 +13,8 @@ namespace:
   name: cozy-ai
 
 # Images. tag defaults to the chart appVersion; digest, when set, pins it.
+# Bank releases apply the signed platform-{standard,fips}.values.json overlay
+# from the release evidence pack; these defaults track development integration.
 images:
   redteam:
     repository: ghcr.io/tym83/cozyai-redteam
@@ -75,6 +77,8 @@ components:
 # Management API replicas, not customer worker replicas. The controller alone
 # creates/deletes individual customer worker pods in resolved workload clusters.
 serverless:
+  # Exact operator-approved private callback hosts; metadata/loopback remain denied.
+  webhookAllowedHosts: []
   pepperSecret: cozyai-key-pepper
   trustedProxyCIDRs: []
   replicas: 2
@@ -151,6 +155,7 @@ gateway:
     bodyLimits: {}
   ingress:
     enabled: true
+    host: ""
     domain: workshop.aenix.io
     className: tenant-root
     annotations:
@@ -198,6 +203,8 @@ identity:
 openbao:
   enabled: false
   chartVersion: 0.30.8
+  chartRepositoryURL: https://openbao.github.io/openbao-helm
+  imageRepository: openbao/openbao
   imageTag: 2.6.6
   seal: kmip
   sealKeyID: ""
@@ -378,3 +385,14 @@ modelRisk:
   writerGroups: [cozyai-model-risk]
   # Explicitly approved GitOps service accounts, if used by the risk function.
   writerUsers: []
+
+# Shared corporate network policy. The bundle must include all required roots.
+hardening:
+  caBundleConfigMap: ""
+  httpProxy: ""
+  httpsProxy: ""
+  noProxy: "localhost,127.0.0.1,.svc,.cluster.local"
+  privateOnly: false
+  internalIngressClass: ""
+  # Only RFC1918/ULA CIDRs: API, storage and corporate proxy addresses.
+  privateEgressCIDRs: []

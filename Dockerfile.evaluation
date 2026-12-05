@@ -1,15 +1,19 @@
-FROM python:3.12-slim AS build
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # garak's base2048 dependency has no arm64 wheel and needs a Rust build.
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential cargo pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cargo pkg-config libssl-dev libmagic1t64 libmagic-mgc libgomp1 libstdc++6 libgcc-s1 && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 COPY images/evaluation/constraints.txt /opt/cozyai/constraints.txt
-RUN pip install --no-cache-dir -c /opt/cozyai/constraints.txt 'lm_eval[api]==0.4.9.1' 'garak==0.12.0' 'boto3==1.35.99' 'opentelemetry-sdk==1.45.3' 'opentelemetry-exporter-otlp-proto-http==1.45.3'
+RUN pip install --no-cache-dir -c /opt/cozyai/constraints.txt 'lm_eval[api]==0.4.13' 'garak==0.17.1' 'boto3==1.44.18' 'opentelemetry-sdk==1.45.3' 'opentelemetry-exporter-otlp-proto-http==1.45.3'
 
-FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends libmagic1 libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY images/python/copy-runtime-libs.sh /copy-runtime-libs.sh
+RUN sh /copy-runtime-libs.sh libmagic1t64 libmagic-mgc libgomp1 libstdc++6 libgcc-s1
+RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* /usr/local/lib/python3.12/ensurepip /usr/local/bin/pip* /usr/local/include /usr/local/lib/pkgconfig
+
+FROM gcr.io/distroless/python3-debian13:nonroot@sha256:72de1dda9d4c52c370e2ef2d93c28e3e1a8193c92058b7dfa42bace38a83d114
+COPY --from=build /runtime /
 COPY --from=build /usr/local /usr/local
 COPY images/evaluation/runner.py images/evaluation/telemetry.py /opt/cozyai/
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+ENV LD_LIBRARY_PATH=/usr/local/lib PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
 USER 65532:65532
-ENTRYPOINT ["python", "/opt/cozyai/runner.py"]
+ENTRYPOINT ["/usr/local/bin/python3.12", "/opt/cozyai/runner.py"]

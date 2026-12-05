@@ -11,10 +11,12 @@ import (
 	"syscall"
 
 	"github.com/tym83/cozyai/internal/gateway/run"
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("gateway")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

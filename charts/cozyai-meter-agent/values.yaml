@@ -1,3 +1,5 @@
+# Bank releases apply the signed meter-agent-{standard,fips}.values.json overlay
+# from the release evidence pack to select verified immutable release images.
 image:
   repository: ghcr.io/tym83/cozyai-meter-agent
   tag: sha-37e528c28f7614506ef7ecbb8340c4429bf87dc3
@@ -22,3 +24,14 @@ resources:
 telemetry:
   enabled: false
   secretName: cozyai-telemetry
+
+# Shared corporate network policy. The bundle must include all required roots.
+hardening:
+  caBundleConfigMap: ""
+  httpProxy: ""
+  httpsProxy: ""
+  noProxy: "localhost,127.0.0.1,.svc,.cluster.local"
+  privateOnly: false
+  internalIngressClass: ""
+  # Only RFC1918/ULA CIDRs: API, storage and corporate proxy addresses.
+  privateEgressCIDRs: []

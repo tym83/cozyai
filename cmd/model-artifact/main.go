@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 
+	"github.com/tym83/cozyai/internal/security"
+
 	"github.com/tym83/cozyai/internal/modelartifact"
 	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("model-artifact")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

@@ -1,4 +1,4 @@
-{{- if not (hasPrefix "https://" .Values.meterURL) }}{{ fail "meterURL must use public HTTPS" }}{{ end }}
+{{- if not (hasPrefix "https://" .Values.meterURL) }}{{ fail "meterURL must use HTTPS" }}{{ end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -110,6 +110,8 @@ spec:
           envFrom:
             - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
           {{- end }}
+          env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
           args:
             - --namespace={{ .Release.Namespace }}
             - --cluster={{ .Values.cluster }}
@@ -132,12 +134,14 @@ spec:
             capabilities: {drop: [ALL]}
           resources: {{ toYaml .Values.resources | nindent 12 }}
           volumeMounts:
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - name: spool
               mountPath: /var/lib/meter
             - name: token
               mountPath: /var/run/meter-token
               readOnly: true
       volumes:
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: token
           secret:
             secretName: {{ .Values.tokenSecret }}

@@ -80,11 +80,18 @@ spec:
           spec:
             restartPolicy: Never
             automountServiceAccountToken: false
-            securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+            securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
             containers:
               - name: configure
                 image: {{ $kc.configImage | quote }}
                 env:
+                  {{- include "cozyai.corporateEnv" . | nindent 18 }}
+                  {{- if .Values.hardening.caBundleConfigMap }}
+                  - {name: USE_SYSTEM_CA_CERTS, value: "true"}
+                  {{- end }}
+                  {{- if or .Values.hardening.httpsProxy .Values.hardening.httpProxy }}
+                  - {name: KEYCLOAK_HTTPPROXY, value: {{ default .Values.hardening.httpProxy .Values.hardening.httpsProxy | quote }}}
+                  {{- end }}
                   - {name: KEYCLOAK_URL, value: {{ $kc.url | quote }}}
                   - {name: KEYCLOAK_LOGINREALM, value: master}
                   - {name: KEYCLOAK_GRANTTYPE, value: client_credentials}
@@ -98,10 +105,18 @@ spec:
                 resources:
                   requests: {cpu: 100m, memory: 256Mi}
                   limits: {cpu: "1", memory: 1Gi}
-                securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+                securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
                 volumeMounts:
+                  {{- include "cozyai.corporateMount" . | nindent 18 }}
+                  {{- if .Values.hardening.caBundleConfigMap }}
+                  - {name: corporate-ca, mountPath: /certificates, readOnly: true}
+                  {{- end }}
+                  - {name: tmp, mountPath: /tmp}
                   - {name: config, mountPath: /config, readOnly: true}
             volumes:
+              {{- include "cozyai.corporateVolume" . | nindent 14 }}
+              - name: tmp
+                emptyDir: {sizeLimit: 256Mi}
               - name: config
                 configMap: {name: cozyai-keycloak-realm}
 {{- end }}

@@ -3,14 +3,17 @@ on:
   pull_request:
   push:
     branches: [main]
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 permissions:
   contents: read
 jobs:
   go:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - run: go build ./...
@@ -29,8 +32,8 @@ jobs:
   generate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Generated deepcopy and CRDs are up to date
@@ -49,8 +52,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Migrations, schema contracts and Postgres integration tests
@@ -60,8 +63,8 @@ jobs:
   charts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4.3.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
         with:
           version: v3.17.3
       - uses: actions/setup-go@v5
@@ -75,13 +78,13 @@ jobs:
   downloader:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python3 -m pip install -r images/downloader/requirements-test.txt
       - name: Downloader path isolation tests
         run: python3 -m unittest discover -s images/downloader -v
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build downloader without downloading models
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: Dockerfile.downloader
@@ -112,4 +115,40 @@ jobs:
           context: .
           file: Dockerfile.training
           push: false
+          load: true
+          tags: cozyai-training:test
           platforms: linux/amd64
+      - name: Train and restore a tiny CPU LoRA checkpoint in the shipped runtime
+        run: docker run --rm -i --network none --read-only --tmpfs /tmp:rw,uid=1000,gid=1000 --env HOME=/tmp --entrypoint python cozyai-training:test - < tests/e2e/training-runtime.py
+  hardening:
+    runs-on: ubuntu-latest
+    services:
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v3.17.3
+      - name: Fetch modules before strict runtime enforcement
+        run: go mod download
+      - name: FIPS-only key paths and corporate TLS/proxy tests
+        env:
+          GOFIPS140: v1.0.0
+          GODEBUG: fips140=only
+          COZYAI_TEST_VALKEY_ADDR: localhost:6379
+          COZYAI_TEST_REDIS: localhost:6379
+        run: go test -count=1 ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog ./internal/orgpolicy ./internal/organizationapi
+      - run: make hardening-test
+      - name: CIS profile for every chart
+        run: |
+          set -euo pipefail
+          for chart in charts/*; do
+            [ -f "$chart/Chart.yaml" ] || continue
+            helm template hardening "$chart" --namespace cozy-ai | go run ./tests/e2e/hardening
+            helm template hardening "$chart" --namespace cozy-ai --set hardening.privateOnly=true --set hardening.internalIngressClass=corporate-internal --set hardening.caBundleConfigMap=bank-roots --set hardening.httpsProxy=http://proxy.internal:3128 | go run ./tests/e2e/hardening --private-only --internal-ingress-class=corporate-internal --corporate-ca --proxy
+          done

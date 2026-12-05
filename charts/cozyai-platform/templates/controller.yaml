@@ -88,6 +88,16 @@ spec:
             - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
           {{- end }}
           env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
+            - {name: COZYAI_WORKLOAD_HTTP_PROXY, value: {{ .Values.hardening.httpProxy | quote }}}
+            - {name: COZYAI_WORKLOAD_HTTPS_PROXY, value: {{ .Values.hardening.httpsProxy | quote }}}
+            - {name: COZYAI_WORKLOAD_NO_PROXY, value: {{ .Values.hardening.noProxy | quote }}}
+            - {name: COZYAI_PRIVATE_EGRESS_CIDRS, value: {{ join "," .Values.hardening.privateEgressCIDRs | quote }}}
+            - {name: COZYAI_PRIVATE_ONLY, value: {{ .Values.hardening.privateOnly | quote }}}
+            - {name: COZYAI_INTERNAL_INGRESS_CLASS, value: {{ .Values.hardening.internalIngressClass | quote }}}
+            {{- if .Values.hardening.caBundleConfigMap }}
+            - {name: COZYAI_WORKLOAD_CA_FILE, value: /etc/cozyai/corporate-ca/ca-bundle.crt}
+            {{- end }}
             - name: VALKEY_URL
               valueFrom:
                 secretKeyRef:
@@ -97,6 +107,7 @@ spec:
             {{- if .Values.guardrails.enabled }}
             - {name: content-keys, mountPath: /etc/cozyai/content, readOnly: true}
             {{- end }}
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: credentials, mountPath: /etc/cozyai/credentials, readOnly: true}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
             {{- if .Values.controller.gitopsWebhook.enabled }}
@@ -130,6 +141,7 @@ spec:
         - name: content-keys
           secret: {secretName: {{ .Values.guardrails.controllerCredentialsSecret }}, defaultMode: 288}
         {{- end }}
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: credentials
           secret: {secretName: {{ .Values.gateway.credentialsSecret }}, defaultMode: 288}
         - name: pepper

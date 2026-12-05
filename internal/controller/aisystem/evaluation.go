@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/workload"
 )
@@ -227,17 +228,10 @@ func contains(a []string, s string) bool {
 }
 
 func apply(ctx context.Context, c client.Client, obj client.Object) error {
-	u, _, err := c.Scheme().ObjectKinds(obj)
-	if err != nil {
-		return err
+	if err := core.Apply(ctx, c, obj); err != nil {
+		return fmt.Errorf("apply evaluation object: %w", err)
 	}
-	raw, err := toMap(obj)
-	if err != nil {
-		return err
-	}
-	v := &unstructured.Unstructured{Object: raw}
-	v.SetGroupVersionKind(u[0])
-	return c.Patch(ctx, v, client.Apply, client.FieldOwner(api.FieldManagerController), client.ForceOwnership)
+	return nil
 }
 
 func toMap(v any) (map[string]any, error) {

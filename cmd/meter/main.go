@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +33,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("meter")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)
@@ -70,6 +73,9 @@ func run() error {
 	}
 	ctx := ctrl.SetupSignalHandler()
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}
@@ -88,7 +94,7 @@ func run() error {
 	}
 	options := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionID: "cozyai-meter", LeaderElectionNamespace: *namespace, LeaderElectionReleaseOnCancel: true, HealthProbeBindAddress: *probe, Metrics: metrics.Options{BindAddress: *metricsAddr}}
 	if *webhookCert != "" {
-		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert})
+		options.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *webhookCert, TLSOpts: []func(*tls.Config){security.ApplyTLSConfig}})
 	}
 	mgr, err := ctrl.NewManager(cfg, options)
 	if err != nil {

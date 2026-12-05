@@ -11,6 +11,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/tym83/cozyai/internal/security"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -26,6 +28,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("enterprise")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)
@@ -55,7 +58,11 @@ func run() error {
 		if err != nil || u.Scheme != "https" || u.Host == "" {
 			return errors.New("COZYAI_AUDIT_S3_ENDPOINT must be HTTPS")
 		}
-		c, err := minio.New(u.Host, &minio.Options{Secure: true, Creds: credentials.NewEnvAWS()})
+		transport, err := security.ObjectStorageTransport()
+		if err != nil {
+			return fmt.Errorf(exportFailure, err)
+		}
+		c, err := minio.New(u.Host, &minio.Options{Secure: true, Creds: credentials.NewEnvAWS(), Transport: transport})
 		if err != nil {
 			return fmt.Errorf(exportFailure, err)
 		}
@@ -77,6 +84,9 @@ func run() error {
 		return fmt.Errorf(exportFailure, err)
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return fmt.Errorf(exportFailure, err)
 	}

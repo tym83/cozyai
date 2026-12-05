@@ -26,10 +26,12 @@ import (
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/contentlog"
 	"github.com/tym83/cozyai/internal/guardrails"
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
+	security.Startup()
 	if err := run(); err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("guardrails stopped", "error", err)
 		os.Exit(1)
@@ -65,6 +67,10 @@ func run() error {
 		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
 	cfg.QPS, cfg.Burst = guardrails.KubernetesReadQPS, guardrails.KubernetesReadBurst
+	cfg, err = security.HardenKubernetesConfig(cfg)
+	if err != nil {
+		return fmt.Errorf("enforce Kubernetes security: %w", err)
+	}
 	scheme := runtime.NewScheme()
 	_ = ai.AddToScheme(scheme)
 	cl, err := client.New(cfg, client.Options{Scheme: scheme})
@@ -107,6 +113,7 @@ func run() error {
 		return errors.New("invalid client CA")
 	}
 	server := &http.Server{Addr: *listen, Handler: telemetry.HTTP("guardrails.request", handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
+	security.ApplyTLSConfig(server.TLSConfig)
 	if _, err := tls.LoadX509KeyPair(*cert, *key); err != nil {
 		return fmt.Errorf("load TLS certificate: %w", err)
 	}

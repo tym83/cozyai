@@ -10,9 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +20,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func config() Config {
@@ -32,13 +33,16 @@ func config() Config {
 	}
 	return c
 }
+
 func cm(c Config) *corev1.ConfigMap {
 	b, _ := json.Marshal(c)
 	return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: c.Tenant, Namespace: "cozy-ai", Labels: map[string]string{Label: "true"}}, Data: map[string]string{"config.json": string(b)}}
 }
+
 func catalog() map[string]api.GPUClass {
 	return map[string]api.GPUClass{"h100": {ObjectMeta: metav1.ObjectMeta{Name: "h100"}, Spec: api.GPUClassSpec{Source: api.GPUClassSource{DevicePlugin: &api.DevicePluginSource{ResourceName: "nvidia.com/gpu"}}}}}
 }
+
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -64,10 +68,14 @@ func TestParse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestReleases(t *testing.T) {
 	c := config()
 	original := config()
-	items := Releases(c, workload.DefaultSources()[1], "tenant-one/apps")
+	items, err := Releases(c, workload.DefaultSources()[1], "tenant-one/apps")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(items) != 8 {
 		t.Fatal(len(items))
 	}
@@ -116,6 +124,7 @@ func TestReleases(t *testing.T) {
 		t.Fatal("Kueue may manage system namespace")
 	}
 }
+
 func TestQuotaBudgetChange(t *testing.T) {
 	for _, n := range []int64{0, 1, 8} {
 		c := config()
@@ -153,6 +162,7 @@ func TestReconcileAndCredentials(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) { testReconcileAndCredentials(t, kind) })
 	}
 }
+
 func testReconcileAndCredentials(t *testing.T, kind workload.Kind) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -340,4 +350,27 @@ func TestCohortFlavorIdentity(t *testing.T) {
 	if _, err := Quotas(c, classes); err == nil {
 		t.Fatal("independent hard budgets for aliases accepted")
 	}
+}
+
+func TestMeterAgentCorporatePolicy(t *testing.T) {
+	t.Setenv("COZYAI_WORKLOAD_HTTPS_PROXY", "http://proxy.bank.internal:3128")
+	t.Setenv("COZYAI_WORKLOAD_CA_FILE", "/configured/bank.pem")
+	t.Setenv("COZYAI_PRIVATE_ONLY", "true")
+	t.Setenv("COZYAI_INTERNAL_INGRESS_CLASS", "bank-internal")
+	t.Setenv("COZYAI_PRIVATE_EGRESS_CIDRS", "10.0.0.0/8")
+	items, err := Releases(config(), workload.DefaultSources()[1], "tenant-one/apps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range items {
+		if o.GetKind() != "HelmRelease" || o.GetName() != "cozyai-meter-agent" {
+			continue
+		}
+		values, _, err := unstructured.NestedMap(o.Object, "spec", "values", "hardening")
+		if err != nil || values["caBundleConfigMap"] != "cozyai-corporate-ca" || values["httpsProxy"] != "http://proxy.bank.internal:3128" || values["privateOnly"] != true {
+			t.Fatal(values, err)
+		}
+		return
+	}
+	t.Fatal("meter-agent HelmRelease missing")
 }

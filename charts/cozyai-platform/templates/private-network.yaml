@@ -1,0 +1,25 @@
+{{- if not (kindIs "bool" .Values.hardening.privateOnly) }}{{ fail "hardening.privateOnly must be a boolean" }}{{ end }}
+{{- if .Values.hardening.privateOnly }}
+{{- include "cozyai.validatePrivateCIDRs" . }}
+{{- $_ := required "privateOnly requires hardening.internalIngressClass" .Values.hardening.internalIngressClass }}
+{{- if .Values.gateway.networkPolicy.egress }}{{ fail "privateOnly: use hardening.privateEgressCIDRs instead of gateway.networkPolicy.egress" }}{{ end }}
+{{- if .Values.guardrails.egress }}{{ fail "privateOnly: use hardening.privateEgressCIDRs instead of guardrails.egress" }}{{ end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cozyai-private-egress
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    {{- range .Values.hardening.privateEgressCIDRs }}
+    - to:
+        - ipBlock: {cidr: {{ . | quote }}}
+    {{- end }}
+{{- end }}
