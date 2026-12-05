@@ -182,3 +182,24 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalQuoteValidation(t *testing.T) {
+	u := TokenUsage{RequestID: "r", Attribution: Attribution{Tenant: "bank", Model: "m", Provider: "azure"}, Endpoint: "external/azure", RateCardSeries: "bank", RatedCost: &Pricing{RateCard: "v1", Currency: "USD", Amount: "0.1"}}
+	if err := u.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*TokenUsage){
+		func(v *TokenUsage) { v.Provider = "unknown" },
+		func(v *TokenUsage) { v.RatedCost = nil },
+		func(v *TokenUsage) { v.RateCardSeries = "" },
+		func(v *TokenUsage) { v.Endpoint = "internal/m" },
+		func(v *TokenUsage) { v.Uncertain = true },
+		func(v *TokenUsage) { v.InputTokens = 10; v.CachedInputTokens = 8; v.CacheWriteInputTokens = 3 },
+	} {
+		bad := u
+		mutate(&bad)
+		if bad.Validate() == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+}

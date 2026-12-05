@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -199,6 +200,15 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	defer j.Close()
+	// Rebuild durable budget history before serving external requests after restart.
+	if cfg.AgentsEnabled {
+		if err = j.Flush(ctx); err != nil {
+			return fmt.Errorf("external usage recovery: %w", err)
+		}
+		if err = journal.Replay(ctx, o.SpoolDir, usageStore); err != nil {
+			return fmt.Errorf("external orphan usage recovery: %w", err)
+		}
+	}
 	go j.Run(runCtx, func(e error) { slog.Error("usage flush failed", "error", e) })
 	go func() {
 		tick := time.NewTicker(30 * time.Second)
@@ -269,7 +279,7 @@ func Run(ctx context.Context, o Options) error {
 		if err != nil {
 			return err
 		}
-		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: agentAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
+		s.Agents = &agents.Service{Reader: direct, Guard: &guardrails.HTTP{URL: cfg.GuardrailsURL}, Audit: agents.AEPAudit{Client: spool}, Limits: agents.RedisLimiter{Client: rd}, Identity: agentAuth, MCP: agents.MCPClient{}, Models: agents.HTTPModels{Reader: direct}, Accounting: s.ExternalAccounting(), Exchange: agents.KubernetesExchange{Reader: direct, Namespace: cfg.Namespace, Secret: cfg.AgentExchangeSecret, URL: cfg.AgentExchangeURL, ClientID: cfg.AgentExchangeClientID}}
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()

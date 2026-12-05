@@ -142,7 +142,33 @@ func (s *Service) Chat(ctx context.Context, k store.APIKey, agent string, r Chat
 		if err = s.record(ctx, e); err != nil {
 			return nil, err
 		}
+		var reservation Reservation
+		if route.Provider != "internal" {
+			if s.Accounting == nil {
+				return nil, ErrUnavailable
+			}
+			reservation, err = s.Accounting.Reserve(ctx, k, route, safe, e.ID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		// Budget/price reads may take time: fence policy revocation again immediately
+		// before dispatch, and release the reservation if authorization changed.
+		fresh, _, policyErr = s.policy(ctx, k, agent)
+		if policyErr != nil || fresh.ResourceVersion != p.ResourceVersion {
+			if reservation != nil {
+				if err = reservation.Complete(ctx, nil, &CallError{Cause: ErrDenied}); err != nil {
+					return nil, err
+				}
+			}
+			return nil, ErrDenied
+		}
 		result, retry, callErr := s.Models.Call(ctx, k.Tenant, route, safe)
+		if reservation != nil {
+			if err = reservation.Complete(ctx, result, callErr); err != nil {
+				return nil, err
+			}
+		}
 		if callErr != nil {
 			if retry {
 				continue
@@ -186,7 +212,17 @@ func validateMessages(body []byte, out *[]Message) error {
 // Call supports the bank's Azure v1 chat endpoint and Bedrock Converse with a
 // short-lived Bedrock API key in a rotated Secret. No SDK credential discovery,
 // caller-supplied endpoints, model names or arbitrary headers are accepted.
-func (h HTTPModels) Call(ctx context.Context, tenant string, route ai.AgentModelRoute, messages []Message) (json.RawMessage, bool, error) {
+func (h HTTPModels) Call(ctx context.Context, tenant string, route ai.AgentModelRoute, messages []Message) (result json.RawMessage, retry bool, callErr error) {
+	dispatched, status := false, 0
+	defer func() {
+		if callErr != nil && route.Provider != "internal" {
+			uncertain := dispatched && (status == 0 || status >= 500 || status == 200)
+			callErr = &CallError{Cause: callErr, Dispatched: dispatched, Uncertain: uncertain, Status: status}
+			if uncertain {
+				retry = false
+			}
+		}
+	}()
 	if h.Reader == nil || secureURL(route.URL) != nil {
 		return nil, false, ErrDenied
 	}
@@ -198,7 +234,7 @@ func (h HTTPModels) Call(ctx context.Context, tenant string, route ai.AgentModel
 	if credential == "" {
 		return nil, false, ErrUnavailable
 	}
-	var payload any = map[string]any{"model": route.Model, "messages": messages, "stream": false, "max_tokens": 2048}
+	var payload any = map[string]any{"model": route.Model, "messages": messages, "stream": false, "max_tokens": MaxOutputTokens}
 	if route.Provider == "bedrock" {
 		var ms []any
 		var system []any
@@ -210,7 +246,7 @@ func (h HTTPModels) Call(ctx context.Context, tenant string, route ai.AgentModel
 				ms = append(ms, map[string]any{"role": m.Role, "content": content})
 			}
 		}
-		payload = map[string]any{"messages": ms, "system": system, "inferenceConfig": map[string]int{"maxTokens": 2048}}
+		payload = map[string]any{"messages": ms, "system": system, "inferenceConfig": map[string]int64{"maxTokens": MaxOutputTokens}}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -232,11 +268,13 @@ func (h HTTPModels) Call(ctx context.Context, tenant string, route ai.AgentModel
 	}
 	copyClient := *c
 	copyClient.CheckRedirect = HTTPClient().CheckRedirect
+	dispatched = true
 	res, err := copyClient.Do(req)
 	if err != nil {
 		return nil, true, ErrUnavailable
 	}
 	defer res.Body.Close()
+	status = res.StatusCode
 	if res.StatusCode != 200 {
 		return nil, res.StatusCode == 429 || res.StatusCode == 502 || res.StatusCode == 503 || res.StatusCode == 504, ErrUnavailable
 	}
@@ -256,17 +294,23 @@ func (h HTTPModels) Call(ctx context.Context, tenant string, route ai.AgentModel
 			} `json:"message"`
 		} `json:"output"`
 		Usage struct {
-			Input  int `json:"inputTokens"`
-			Output int `json:"outputTokens"`
+			Input   *int64 `json:"inputTokens"`
+			Output  *int64 `json:"outputTokens"`
+			Cached  int64  `json:"cacheReadInputTokens"`
+			Written int64  `json:"cacheWriteInputTokens"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(b, &out) != nil || len(out.Output.Message.Content) == 0 {
+	if json.Unmarshal(b, &out) != nil || len(out.Output.Message.Content) == 0 || out.Usage.Input == nil || out.Usage.Output == nil {
 		return nil, false, ErrUnavailable
 	}
 	var text strings.Builder
 	for _, v := range out.Output.Message.Content {
 		text.WriteString(v.Text)
 	}
-	result, err := json.Marshal(map[string]any{"object": "chat.completion", "model": route.Model, "choices": []any{map[string]any{"index": 0, "message": Message{Role: "assistant", Content: text.String()}, "finish_reason": "stop"}}, "usage": map[string]int{"prompt_tokens": out.Usage.Input, "completion_tokens": out.Usage.Output, "total_tokens": out.Usage.Input + out.Usage.Output}})
+	if *out.Usage.Input < 0 || *out.Usage.Output < 0 || out.Usage.Cached < 0 || out.Usage.Written < 0 || *out.Usage.Input > 1<<40 || *out.Usage.Output > 1<<40 || out.Usage.Cached > 1<<40 || out.Usage.Written > 1<<40 {
+		return nil, false, ErrUnavailable
+	}
+	input := *out.Usage.Input + out.Usage.Cached + out.Usage.Written
+	result, err = json.Marshal(map[string]any{"object": "chat.completion", "model": route.Model, "choices": []any{map[string]any{"index": 0, "message": Message{Role: "assistant", Content: text.String()}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": input, "completion_tokens": *out.Usage.Output, "total_tokens": input + *out.Usage.Output, "prompt_tokens_details": map[string]int64{"cached_tokens": out.Usage.Cached, "cache_write_tokens": out.Usage.Written}}})
 	return result, false, err
 }

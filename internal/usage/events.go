@@ -9,6 +9,7 @@ package usage
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -57,7 +58,9 @@ type Attribution struct {
 	// KeyID is the API key id (never the key or its hash).
 	KeyID string `json:"key,omitempty"`
 	// Model is the gateway model name; Revision the endpoint revision.
-	Model    string `json:"model,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Provider is azure or bedrock for externally metered calls; empty is internal.
+	Provider string `json:"provider,omitempty"`
 	Revision string `json:"revision,omitempty"`
 }
 
@@ -82,10 +85,17 @@ type TokenUsage struct {
 	Endpoint string `json:"endpoint"`
 	// Route is the API route: chat.completions, completions, responses,
 	// embeddings, rerank, audio.transcriptions.
-	Route             string `json:"route"`
-	InputTokens       int64  `json:"inputTokens"`
-	OutputTokens      int64  `json:"outputTokens"`
-	CachedInputTokens int64  `json:"cachedInputTokens"`
+	Route                 string `json:"route"`
+	InputTokens           int64  `json:"inputTokens"`
+	OutputTokens          int64  `json:"outputTokens"`
+	CachedInputTokens     int64  `json:"cachedInputTokens"`
+	CacheWriteInputTokens int64  `json:"cacheWriteInputTokens,omitempty"`
+	// Uncertain records an ambiguous dispatch. RatedCost is a budget hold, never an invoice.
+	Uncertain      bool   `json:"uncertain,omitempty"`
+	RateCardSeries string `json:"rateCardSeries,omitempty"`
+	// RatedCost is the immutable trusted gateway quote, retained through journal replay.
+	// Meter export Pricing remains separate. For Uncertain calls this is reserved cost.
+	RatedCost *Pricing `json:"ratedCost,omitempty"`
 	// Estimated is true when tokens were counted by the gateway from the
 	// streamed chunks because the model returned no usage (client abort,
 	// upstream error mid-stream).
@@ -195,6 +205,9 @@ func PodIntervalID(podUID string, restartCount int32) string {
 	return podUID + "/" + strconv.FormatInt(int64(restartCount), 10)
 }
 
+var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+var moneyPattern = regexp.MustCompile(`^[0-9]{1,15}(\.[0-9]{1,9})?$`)
+
 // Validate checks the invariants producers must keep.
 func (u TokenUsage) Validate() error {
 	var errs []error
@@ -207,11 +220,25 @@ func (u TokenUsage) Validate() error {
 	if u.Model == "" {
 		errs = append(errs, errors.New("model is required"))
 	}
-	if u.InputTokens < 0 || u.OutputTokens < 0 || u.CachedInputTokens < 0 {
+	if u.InputTokens < 0 || u.OutputTokens < 0 || u.CachedInputTokens < 0 || u.CacheWriteInputTokens < 0 {
 		errs = append(errs, errors.New("token counts must not be negative"))
 	}
-	if u.CachedInputTokens > u.InputTokens {
+	if u.CachedInputTokens > u.InputTokens || u.CacheWriteInputTokens > u.InputTokens-u.CachedInputTokens {
 		errs = append(errs, errors.New("cachedInputTokens must not exceed inputTokens"))
+	}
+	if u.Provider != "" && u.Provider != "azure" && u.Provider != "bedrock" {
+		errs = append(errs, errors.New("unknown external provider"))
+	}
+	if u.Provider != "" {
+		if u.RateCardSeries == "" || u.RatedCost == nil || u.RatedCost.RateCard == "" || !currencyPattern.MatchString(u.RatedCost.Currency) || !moneyPattern.MatchString(u.RatedCost.Amount) {
+			errs = append(errs, errors.New("external usage requires a trusted rated cost and series"))
+		}
+		if u.Endpoint != "external/"+u.Provider {
+			errs = append(errs, errors.New("external endpoint/provider mismatch"))
+		}
+	}
+	if u.Uncertain && (u.Provider == "" || !u.Estimated) {
+		errs = append(errs, errors.New("uncertain usage requires an estimated external call"))
 	}
 	if u.FinishedAt.Before(u.StartedAt) {
 		errs = append(errs, errors.New("finishedAt is before startedAt"))

@@ -103,11 +103,14 @@ and [Bedrock Converse](https://docs.aws.amazon.com/bedrock/latest/APIReference/A
 Bedrock uses a rotated [short-term API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-reference.html)
 in a Secret; the bank's IAM credential rotation service owns renewal. Azure uses
 `api-key`; internal and Bedrock routes use bearer auth. Responses are buffered.
-Only transport failures, 429, 502, 503 and 504 permit the next route. DLP refusals,
-malformed responses and other HTTP failures stop fallback. A transport failure
-may have incurred provider cost; the caller receives at most one completion.
-External-provider spend must also be limited in the bank account; this agent
-module does not create an external-provider RateCard billing projection.
+Internal transport failures and transient statuses permit the next route. For
+external providers, only a known 429 rejection permits fallback; transport
+failures, 5xx, malformed responses and missing usage retain a budget hold and
+stop retry. DLP refusals and authentication failures stop fallback.
+External routes require provider/model prices in RateCard and shared budget
+admission. Successful usage is charged before result DLP. See
+[external-provider accounting](external-provider-billing.md) for organization
+caps, tariff configuration, uncertain outcomes and AEP showback.
 
 ## Injection and grounding
 

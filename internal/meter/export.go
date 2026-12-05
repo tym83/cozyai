@@ -66,7 +66,7 @@ func (s *Service) Export(ctx context.Context, consumer string, stream store.Expo
 			if err != nil {
 				return out, err
 			}
-			if u.StatusCode >= 400 {
+			if u.StatusCode >= 400 || u.Uncertain {
 				c.Amount.SetInt64(0)
 			}
 			u.Pricing = &usage.Pricing{RateCard: c.Card.Name, Currency: c.Currency, Amount: rating.Format(c.Amount)}
@@ -140,7 +140,18 @@ func AEPFeed(r Report) []AEPRow {
 		if org == "" {
 			org = a.Tenant
 		}
-		out = append(out, AEPRow{Organization: org, Tier: a.Tier, Project: a.Project, Service: a.Component, ResourceID: line.ID, ResourceName: line.ID, Category: "AI", Currency: line.Pricing.Currency, RateCard: line.Pricing.RateCard, Unallocated: a.Component == "", Tags: map[string]string{"ai.aenix.io/product": line.Product}, Cost: json.Number(line.Pricing.Amount)})
+		tags := map[string]string{"ai.aenix.io/product": line.Product}
+		if a.Provider != "" {
+			tags["ai.aenix.io/provider"] = a.Provider
+			tags["ai.aenix.io/model"] = a.Model
+		}
+		if line.Uncertain {
+			tags["ai.aenix.io/accounting-state"] = "uncertain"
+			if line.ReservedCost != nil {
+				tags["ai.aenix.io/reserved-cost"] = line.ReservedCost.Amount
+			}
+		}
+		out = append(out, AEPRow{Organization: org, Tier: a.Tier, Project: a.Project, Service: a.Component, ResourceID: line.ID, ResourceName: line.ID, Category: "AI", Currency: line.Pricing.Currency, RateCard: line.Pricing.RateCard, Unallocated: a.Component == "", Tags: tags, Cost: json.Number(line.Pricing.Amount)})
 	}
 	return out
 }

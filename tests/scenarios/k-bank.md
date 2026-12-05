@@ -245,3 +245,38 @@ The shared gateway/controller behavior is covered without NGC access in CI.
 
 Drivers: `k-training-render.sh`, `k14-metrics.py`. Physical MIG isolation and real
 utilization require the hardware probe; simulated DCGM is only a dashboard test.
+## K16-B — External-provider accounting (agents follow-up)
+
+Owner: agents. Independent of the original K15–K17 governance sections.
+No GPUs, RDMA or NCCL are involved; there is no hardware-only subcase.
+
+- With external prices input=2, output=6, cache-read=0.2, cache-write=2.5 per
+  million, normalized input=1000 (200 cached, 100 written), output=50 must
+  produce exactly USD 0.001990000. Run for Azure and Bedrock; 0 pricing errors.
+- Three gateway replicas, 200 attempts, a provider budget of 1000 nanounits,
+  each reservation/settlement 100: exactly 10 admissions, 0 overspend. A second
+  provider and another organization each retain capacity. Missing Valkey:
+  100% denial, including uncapped external routes.
+- Repeat insertion and meter settlement three times: exactly one charge per
+  attempt ID and unchanged daily totals. Organization scope includes exactly
+  root/prod/nonprod; 0 cross-organization contributions. Token events round-trip
+  provider/model/cache fields and immutable tariff snapshots without loss.
+- DLP before egress: 0 provider requests and 0 external usage events. DLP after
+  successful inference: 1 event and the exact consumed-token charge despite
+  HTTP 403. Missing prices, invalid currency and exhausted provider budgets:
+  0 upstream dispatches. Budget denial preserves HTTP 402.
+- Missing/malformed usage or ambiguous 5xx: 1 uncertain event, 0 invoice charge,
+  0 fallback dispatches, conservative budget hold retained. Known 429 rejection
+  may fall back: only the successful attempt is charged. Failed journal append
+  makes the replica unready and returns 503.
+- AEP showback: 100% external rows carry category AI and provider/model tags;
+  uncertain rows cost zero and retain reserved-cost metadata. Removing the
+  historical RateCard or changing the tenant's series changes 0 persisted charges.
+
+Executable checks: `tests/e2e/external-billing.sh` runs real PostgreSQL/Valkey
+integration against explicitly supplied isolated test services; it never starts
+Docker or requires accelerators. `tests/e2e/external-billing.py` checks deployed
+synthetic provider routes and the meter AEP feed in a dedicated
+`*-agents-e2e` tenant. Prerequisites and variables are in its module docstring.
+CI executes HTTPS provider stubs, real PostgreSQL and real Valkey; this is not
+claimed as evidence of actual Azure/Bedrock account or bank connectivity.

@@ -105,7 +105,7 @@ func fixture(t *testing.T) (*Service, store.APIKey, *ai.AgentPolicy, *mcpFake) {
 	m := &mcpFake{}
 	s := &Service{Reader: c, Guard: guardFunc(func(context.Context, guardrails.Request) (guardrails.Decision, error) {
 		return guardrails.Decision{Action: "allow"}, nil
-	}), Audit: &auditFake{}, Limits: limiterFake{}, Exchange: &exchangeFake{}, MCP: m, Identity: authFake{identity.User{Subject: "alice", Memberships: []identity.Membership{{Tenant: "tenant-bank", Role: identity.RoleUse}}}}, Models: &modelFake{}}
+	}), Audit: &auditFake{}, Limits: limiterFake{}, Exchange: &exchangeFake{}, MCP: m, Identity: authFake{identity.User{Subject: "alice", Memberships: []identity.Membership{{Tenant: "tenant-bank", Role: identity.RoleUse}}}}, Models: &modelFake{}, Accounting: accountingFake{}}
 	return s, store.APIKey{AgentPolicy: "analyst", ID: "key", Tenant: "tenant-bank", Owner: "alice", OwnerKind: "user"}, p, m
 }
 func request(s *Service, k store.APIKey, body, path string) *httptest.ResponseRecorder {
@@ -463,5 +463,49 @@ func TestDelegationIssuerIsolation(t *testing.T) {
 				t.Fatalf("status=%d calls=%d", w.Code, m.calls)
 			}
 		})
+	}
+}
+
+// Service governance tests isolate billing through its mandatory interface.
+type accountingFake struct{}
+
+func (accountingFake) Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message, string) (Reservation, error) {
+	return reservationFake{}, nil
+}
+
+type reservationFake struct{}
+
+func (reservationFake) Complete(context.Context, json.RawMessage, error) error { return nil }
+
+type revokeAccounting struct {
+	revoke    func()
+	cancelled bool
+}
+
+func (a *revokeAccounting) Reserve(context.Context, store.APIKey, ai.AgentModelRoute, []Message, string) (Reservation, error) {
+	a.revoke()
+	return a, nil
+}
+func (a *revokeAccounting) Complete(_ context.Context, _ json.RawMessage, err error) error {
+	var call *CallError
+	a.cancelled = errors.As(err, &call) && !call.Dispatched
+	return nil
+}
+func TestPolicyRevokedDuringBilling(t *testing.T) {
+	s, k, p, _ := fixture(t)
+	p.Spec.Routes = p.Spec.Routes[1:]
+	if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	account := &revokeAccounting{revoke: func() {
+		p.Spec.Suspended = true
+		if err := s.Reader.(client.Client).Update(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	s.Accounting = account
+	w := request(s, k, `{"input":"hello","classification":"internal"}`, "chat/completions")
+	if w.Code != 403 || !account.cancelled || len(s.Models.(*modelFake).routes) != 0 {
+		t.Fatalf("status %d cancelled %v", w.Code, account.cancelled)
 	}
 }

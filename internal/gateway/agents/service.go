@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
@@ -22,14 +23,15 @@ import (
 
 type Service struct {
 	// Reader must be a direct API reader, never an informer cache.
-	Reader   client.Reader
-	Guard    guardrails.Hook
-	Audit    Audit
-	Limits   Limiter
-	Exchange Exchanger
-	MCP      ToolCaller
-	Identity identity.Authenticator
-	Models   ModelCaller
+	Reader     client.Reader
+	Guard      guardrails.Hook
+	Audit      Audit
+	Limits     Limiter
+	Exchange   Exchanger
+	MCP        ToolCaller
+	Identity   identity.Authenticator
+	Models     ModelCaller
+	Accounting Accounting
 }
 
 type ToolRequest struct {
@@ -124,7 +126,8 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k store.APIKey) 
 	e.Outcome = "allowed"
 	if err != nil {
 		e.Outcome = "denied"
-		if errors.Is(err, ErrUnavailable) {
+		var clientErr *apierr.Error
+		if errors.Is(err, ErrUnavailable) || (errors.As(err, &clientErr) && clientErr.Status >= 500) {
 			e.Outcome = "unavailable"
 		}
 	}
@@ -148,6 +151,11 @@ func decodeStrict(b []byte, v any) error {
 	return nil
 }
 func writeFailure(w http.ResponseWriter, err error) {
+	var clientErr *apierr.Error
+	if errors.As(err, &clientErr) {
+		apierr.Write(w, clientErr)
+		return
+	}
 	status, code := 403, "agent_denied"
 	if errors.Is(err, ErrUnavailable) {
 		status, code = 503, "agent_dependency_unavailable"

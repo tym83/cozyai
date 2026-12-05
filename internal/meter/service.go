@@ -102,7 +102,7 @@ func (s *Service) Settle(ctx context.Context) error {
 			return err
 		}
 		for _, u := range rows {
-			if u.StatusCode >= 400 {
+			if u.StatusCode >= 400 || u.Uncertain {
 				continue
 			}
 			p, err := s.Config.Policy(ctx, u.Tenant)
@@ -255,10 +255,12 @@ func (s *Service) Admit(ctx context.Context, r AdmissionRequest, now time.Time) 
 }
 
 type ReportLine struct {
-	ID          string            `json:"id"`
-	Product     string            `json:"product"`
-	Attribution usage.Attribution `json:"attribution"`
-	Pricing     usage.Pricing     `json:"pricing"`
+	ID           string            `json:"id"`
+	Product      string            `json:"product"`
+	Attribution  usage.Attribution `json:"attribution"`
+	Pricing      usage.Pricing     `json:"pricing"`
+	Uncertain    bool              `json:"uncertain,omitempty"`
+	ReservedCost *usage.Pricing    `json:"reservedCost,omitempty"`
 }
 type Report struct {
 	Tenant   string       `json:"tenant"`
@@ -296,7 +298,7 @@ func (s *Service) Report(ctx context.Context, tenant string, from, to time.Time)
 		}
 		out.Currency = c.Currency
 		sum.Add(sum, rating.Round(c.Amount))
-		out.Lines = append(out.Lines, ReportLine{id, product, a, usage.Pricing{RateCard: c.Card.Name, Currency: c.Currency, Amount: rating.Format(c.Amount)}})
+		out.Lines = append(out.Lines, ReportLine{ID: id, Product: product, Attribution: a, Pricing: usage.Pricing{RateCard: c.Card.Name, Currency: c.Currency, Amount: rating.Format(c.Amount)}})
 		return nil
 	}
 	for _, r := range rows {
@@ -335,7 +337,7 @@ func (s *Service) Report(ctx context.Context, tenant string, from, to time.Time)
 		return out, err
 	}
 	for _, u := range tokens {
-		if u.StatusCode >= 400 {
+		if u.StatusCode >= 400 && !u.Uncertain {
 			continue
 		}
 		c, err := b.TokenCost(SeriesOf(p), u)
@@ -344,6 +346,10 @@ func (s *Service) Report(ctx context.Context, tenant string, from, to time.Time)
 		}
 		if err = add(u.RequestID, "tokens", u.Attribution, c); err != nil {
 			return out, err
+		}
+		if u.Uncertain {
+			out.Lines[len(out.Lines)-1].Uncertain = true
+			out.Lines[len(out.Lines)-1].ReservedCost = u.RatedCost
 		}
 	}
 	out.Total = rating.Format(sum)

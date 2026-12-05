@@ -28,6 +28,8 @@ func Money(s string) (int64, error) {
 }
 
 type Limit struct {
+	// RequireShared forbids per-replica fallback even without a monetary cap.
+	RequireShared         bool
 	Entity                string
 	RPM, TPM, Concurrency int64
 	Budget                int64
@@ -144,7 +146,7 @@ func (m *Manager) acquire(ctx context.Context, l Limit, tokens, cost int64) (res
 	}
 	// Local state is maintained across the outage. Budgeted requests fail closed:
 	// an unavailable shared budget cannot be reconstructed safely per replica.
-	if l.Budget > 0 {
+	if l.Budget > 0 || l.RequireShared {
 		return r, apierr.New(503, apierr.CodeUnavailable, "shared budget unavailable")
 	}
 	m.mu.Lock()
