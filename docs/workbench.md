@@ -377,3 +377,6 @@ WORM/SIEM delivery and encryption/key-erasure drills remain acceptance gates;
 unit tests do not establish those infrastructure properties.
 
 Durable source scheduling primitives and their current integration limits are described in [workbench-ingestion.md](workbench-ingestion.md).
+
+For the two-phase read-only MLflow/Model/AEP stand evidence check, see
+[MLflow acceptance](workbench-mlflow-acceptance.md).

@@ -339,3 +339,6 @@ Runtime и восстановление используют одну экскл
 unit-тесты не подтверждают свойства инфраструктуры.
 
 Примитивы очереди источников и текущие ограничения интеграции: [workbench-ingestion.ru.md](workbench-ingestion.ru.md).
+
+Двухфазная read-only проверка MLflow/Model/AEP на стенде:
+[MLflow acceptance](workbench-mlflow-acceptance.ru.md).

@@ -15,7 +15,11 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		_, _ = fmt.Fprintln(os.Stderr, `{"scenario":"S2-S4-parser-stand","passed":false}`)
+		scenario := "S2-S4-parser-stand"
+		if len(os.Args) > 1 && os.Args[1] == "mlflow" {
+			scenario = "J4-MLflow-evidence"
+		}
+		_, _ = fmt.Fprintf(os.Stderr, "{\"scenario\":%q,\"passed\":false}\n", scenario)
 		os.Exit(1)
 	}
 }

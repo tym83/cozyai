@@ -1,4 +1,4 @@
-// Package workbenche2e implements the authorized disposable parser stand driver.
+// Package e2e implements authorized stand acceptance drivers.
 // This driver stages public fixtures and verifies the actual AppCluster sandbox
 // and CNI. It never accepts customer documents, source keys or model weights.
 package e2e
@@ -64,6 +64,9 @@ func validate(c fixtureConfig) error {
 
 // Run executes the authorized parser stand driver with explicit arguments.
 func Run(args []string) error {
+	if len(args) > 0 && args[0] == "mlflow" {
+		return RunMLflow(args[1:])
+	}
 	flags := flag.NewFlagSet("workbench-e2e", flag.ContinueOnError)
 	configFile := flags.String("config", "", "Private fixture JSON file")
 	kubeconfig := flags.String("kubeconfig", "", "Management kubeconfig path (required)")

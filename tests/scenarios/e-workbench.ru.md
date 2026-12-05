@@ -99,3 +99,10 @@ restricted PodSecurity admission шаблона worker.
 Снижение числа готовых ingestion реплик до 1 снимает Ready в этой reconciliation,
 без повторного использования предыдущего True. Проверка:
 `TestIngestionReconciliationOrderAndWithdrawal`; она не заменяет живые probes.
+
+J4 MLflow evidence: `workbench-e2e mlflow` выполняет ноль записей; общий тайм-аут
+30 с, запросы реестра/API — 15 с. Draft требует ноль одобрений, approved — ровно
+одно актуальное одобрение digest и Applied-заявку AEP с другим одобрившим.
+[Процедура стенда](../../docs/workbench-mlflow-acceptance.ru.md). Отрицательные
+fake-тесты: `TestMLflowEvidenceRejectsUnsafeAndStaleApprovals` и
+`TestMLflowDraftHasNoApprovalAuthority`; настоящий запуск обеих фаз выполняется отдельно.

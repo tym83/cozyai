@@ -102,3 +102,11 @@ Controller readiness must remain false after migration and retrieval alone. With
 Ready becomes true. Reducing ingestion ready replicas to 1 must clear Ready on
 that reconciliation, without reusing the previous True condition. Covered by
 `TestIngestionReconciliationOrderAndWithdrawal`; this does not replace live probes.
+
+J4 MLflow evidence driver: `workbench-e2e mlflow` uses zero writes, a 30-second
+whole-check deadline and 15-second registry/API requests. Draft phase requires
+zero matching approvals; approved phase exactly one current matching approval and
+an applied AEP receipt from a distinct human. See
+[stand procedure](../../docs/workbench-mlflow-acceptance.md). Fake-client negative
+checks are `TestMLflowEvidenceRejectsUnsafeAndStaleApprovals` and
+`TestMLflowDraftHasNoApprovalAuthority`; actual two-phase stand run is separate.
