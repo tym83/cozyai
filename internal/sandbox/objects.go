@@ -6,9 +6,10 @@ import (
 	"encoding/hex"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 const (
@@ -43,6 +44,8 @@ func List(kind string) *unstructured.UnstructuredList {
 	return u
 }
 func Name(p *api.SandboxPool) string { return "pool-" + string(p.UID) }
+
+// Hash returns the SHA-256 fingerprint used to identify sandbox tokens.
 func Hash(token string) string { h := sha256.Sum256([]byte(token)); return hex.EncodeToString(h[:]) }
 
 func Durations(p *api.SandboxPool) (time.Duration, time.Duration) {
