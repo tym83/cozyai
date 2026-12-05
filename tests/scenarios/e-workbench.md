@@ -134,3 +134,9 @@ the network. `TestUploadRequiresMatchingProviderBinding` forbids changing a sour
 kind without current provider authorization. The uploader sends zero ACL/tag/group
 headers; downstream S3 permission-probe tests remain mandatory. Live 900-second
 revocation procedure is in the file-upload section of the workbench guide.
+
+J4/S3 MLflow recovery: `tests/e2e/workbench_mlflow_recovery.py` compares one frozen
+tracking run, one numeric registry version and the exact public artifact across
+two distinct HTTPS origins. Six reads, zero writes, total deadline <60 s; any
+metadata/artifact difference fails. Required independent backup provenance and
+RPO/RTO evidence are never inferred. See [procedure](../../docs/workbench-mlflow-recovery.md).

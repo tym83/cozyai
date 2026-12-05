@@ -466,3 +466,7 @@ AIKnowledgeBase Ready, then run the existing E5 revocation driver with an allowe
 and a denied user. Revoke the allowed group's source read access and verify zero
 chunks after at most 900 seconds. A successful upload alone does not pass E5/S3.
 Live upload/ingestion/KMS acceptance is not replaced by the TLS fixture tests.
+
+For read-only comparison of restored MLflow tracking/registry data and artifact
+bytes, use the [recovery evidence procedure](workbench-mlflow-recovery.md).
+It is separate from the model-approval driver and from the complete K18 recovery drill.
