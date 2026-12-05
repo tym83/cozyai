@@ -39,7 +39,7 @@ func TestInventory(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			calls := 0
-			i := Inventory{Tenant: "bank", KnowledgeUID: "kb", Source: "source", Store: f, Resolve: func(context.Context) (InventoryBinding, error) {
+			i := Inventory{Audit: &auditFixture{}, Tenant: "bank", KnowledgeUID: "kb", Source: "source", Store: f, Resolve: func(context.Context) (InventoryBinding, error) {
 				calls++
 				revision := "config"
 				if name == "config-change" && calls > 1 {

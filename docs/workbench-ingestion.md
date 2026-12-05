@@ -3,7 +3,7 @@
 `internal/workbench/ingestion.Queue` stores synchronization metadata in the
 organization's Cozystack Postgres database. It is a foundation for the source
 pipeline. S3 discovery, the processor and Kubernetes parser staging are supplied;
-the worker executable, scheduler, other connectors and controller wiring are pending. `AIKnowledgeBase` must remain `IngestionPending`.
+the worker executable and scheduler are supplied. Other connectors and controller deployment are pending. `AIKnowledgeBase` must remain `IngestionPending`.
 
 Provision a dedicated database/role and a TLS connection with server identity
 verification. A migration Job calls `Migrate` before workers start. An advisory
@@ -30,7 +30,7 @@ becomes failed when claiming resumes. A new synchronization request may requeue
 failed rows. Completion keeps the row so the next periodic source/ACL refresh
 advances its generation. No errors or exception bodies are stored.
 
-This is database fencing, not a distributed transaction with Qdrant. A future
+This is database fencing, not a distributed transaction with Qdrant. The
 worker must cancel before lease expiry, check ownership before external effects,
 revalidate source version/effective ACL after parsing, and preserve the source
 ACL timestamp on every chunk. `Check` cannot retract an already in-flight index
@@ -108,8 +108,7 @@ chunk ACL timestamp. Empty grants revoke without embedding. Processing has a
 270-second deadline measured from before claim acquisition; finishing uses a
 separate bounded context but may not extend the database lease.
 
-This processor is tested with adversarial adapters, but the worker executable, discovery scheduler and controller deployment are
-still missing. It is not yet a deployed ingestion service, and must not set
+This processor is tested with adversarial adapters and used by the worker executable. Controller deployment is still missing. It is not yet a deployed ingestion service, and must not set
 `AIKnowledgeBase.Ready` true.
 
 ## Kubernetes parser staging adapter
@@ -136,8 +135,7 @@ spec is preserved separately from API Create responses when comparing readback.
 Output Close removes and waits for the owned namespace; errors also invoke cleanup
 with an independent 60-second deadline. Existing namespaces are never adopted or
 deleted. Parser operations have their own 240-second deadline. Source credentials
-remain in the trusted worker. The worker executable, scheduling and controller
-wiring still remain before this adapter constitutes a deployed pipeline.
+remain in the trusted worker. Controller wiring remains before the supplied worker constitutes a deployed pipeline.
 
 ## Durable inventory checkpoints
 
@@ -154,7 +152,7 @@ Completion does not delete unseen documents or renew their grants; authoritative
 source checks and the existing 14-minute grant expiry remain necessary. Failed or
 interrupted discovery cannot be interpreted as source deletion. Inventory completion
 also does not mean processing succeeded or that the knowledge base is Ready.
-The executable scheduler and controller integration remain pending.
+The executable scheduler is supplied; controller integration remains pending.
 
 CI Postgres tests cover restart, duplicate/stale-page rejection, configuration
 replacement, transaction rollback after a partial page, database-clock scheduling
@@ -166,7 +164,7 @@ revocation acceptance.
 and database errors are reduced to a fixed diagnostic without response bodies.
 `Queue.KnowledgeUID` confines a per-knowledge worker's claims and mutations to its
 CR identity. This is an additional scope restriction, not a replacement for
-organization database isolation. The executable scheduling loop is still pending.
+organization database isolation. The executable now supplies the scheduling loops.
 
 ## Crash cleanup boundary
 
@@ -179,8 +177,7 @@ Deletion uses UID and resource-version preconditions and is bounded to 100
 namespaces per invocation. Standalone parser plans and stand-test namespaces
 are not marked and are excluded. Finalizers are never forcibly removed.
 
-The reaper is a worker integration primitive; automatic scheduling/deployment is
-still pending. A deletion request is not proof of completed namespace removal,
+The executable schedules the reaper every minute; controller deployment is still pending. A deletion request is not proof of completed namespace removal,
 CSI backend erasure or crypto-destruction. Alert on terminating namespaces and
 validate storage-class reclaim/encryption policy during stand acceptance.
 
@@ -195,10 +192,8 @@ credentials are excluded. A SHA-256 identity binds tenant, knowledge UID, source
 and document; attempt IDs correlate the events. AISystem comes from the trusted
 binding. Errors remain fixed diagnostics.
 
-The executable must supply the shared durable AEP client with its own retained
-spool, exclusive process lock and delivery loop, as already used by the retrieval
-service. This requirement is enforced at the processor boundary; ingestion's
-spool deployment/delivery wiring remains pending. A processed event describes
+The executable supplies the shared durable AEP client with an exclusive process lock and delivery loop, as used by the retrieval service. This requirement is enforced at the processor boundary; ingestion's
+retained-spool deployment remains pending. A processed event describes
 index processing, not successful queue acknowledgement or Ready status.
 
 Index document identities now hash tenant, knowledge CR UID, source name and
@@ -208,3 +203,40 @@ the original source-local key; only trusted processor output receives the scoped
 identity. The audit resource uses the same opaque identity. Experimental callers
 of the earlier unscoped processor must rebuild their index before adoption; no
 production ingestion deployment has yet been supplied by this branch.
+
+## Worker executable (controller deployment pending)
+
+The workbench image now also builds `/workbench-ingest`. It runs only with an
+in-cluster service account; it has no workstation kubeconfig lookup or management
+cluster fallback. The controller must deploy it in the resolved organization
+AppCluster. `--config` points to a provider-approved projected ConfigMap JSON;
+`--credentials` points to workload-local projected Secret files. Configuration
+includes tenant/knowledge UID/name, AISystem, collection, gateway/Qdrant/audit
+HTTPS endpoints, pinned parser/runtime/encrypted storage settings, embedding
+settings and approved S3 sources/groups. Only S3 is currently supported by this
+executable; unsupported connector kinds fail closed.
+
+Credential file names are `database-dsn`, `gateway-token`, `qdrant-key`,
+`audit-token`, `ca.crt`, `tls.crt`, `tls.key`, and `source-<name>.json`. Each source
+Secret contains `reader` and `groups` identities; groups must exactly match the
+provider projection. Sources receive CA trust but no gateway/Qdrant mTLS client
+certificate. Gateway embeddings carry the ingestion service credential and tenant;
+retrieval and notebook requests continue to require user credentials. No source
+credentials enter parser pods.
+
+The database URL must explicitly select `sslmode=verify-full`; every connection
+fallback must also verify TLS. The runtime starts independent bounded per-source inventory pages,
+a single bounded processor and minute-based orphan cleanup. Configuration and all
+credential bytes contribute to an opaque revision. Changes stop the worker so
+Kubernetes can restart it with fresh database/upstream/audit clients. Index schema
+readiness is checked before processing; the worker does not initialize collections.
+A retained audit spool uses an exclusive no-follow process lock, and delivery is
+joined before the lock is released. The AEP endpoint must have public HTTPS trust
+(or the pod's configured system trust bundle), as in the retrieval deployment.
+
+Run the separate `--migrate` Job before starting workers. Migration needs only the
+projected configuration plus `database-dsn` and `ca.crt`, not source/gateway/index
+or audit credentials. Reader pods receive none of these ingestion credentials.
+Controller-generated projection, RBAC, migration ordering, worker StatefulSet,
+retained spool and health/status wiring are still required before deployment or
+`AIKnowledgeBase.Ready`. No worker was launched on the stand during this change.

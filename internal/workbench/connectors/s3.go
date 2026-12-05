@@ -35,9 +35,10 @@ type S3Config struct {
 	Groups map[string]Credential
 }
 type S3 struct {
-	config S3Config
-	reader *minio.Client
-	groups map[string]*minio.Client
+	config    S3Config
+	reader    *minio.Client
+	groups    map[string]*minio.Client
+	transport *http.Transport
 }
 type Snapshot struct {
 	Revision, SHA256, Format string
@@ -83,7 +84,7 @@ func NewS3(c S3Config, transport *http.Transport) (*S3, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &S3{config: c, reader: reader, groups: map[string]*minio.Client{}}
+	s := &S3{transport: transport, config: c, reader: reader, groups: map[string]*minio.Client{}}
 	for group, cred := range c.Groups {
 		if group == "" || len(group) > 512 || cred.AccessKey == c.Reader.AccessKey {
 			return nil, errors.New("source groups require separate scoped identities")
@@ -260,4 +261,11 @@ func (s *S3) Discover(ctx context.Context, after string, limit int) (refs []Refe
 		return nil, "", ErrSourceUnavailable
 	}
 	return refs, "", nil
+}
+
+// Close releases idle source connections when a credential/configuration snapshot ends.
+func (s *S3) Close() {
+	if s.transport != nil {
+		s.transport.CloseIdleConnections()
+	}
 }

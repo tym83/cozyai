@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 )
@@ -17,6 +18,7 @@ type InventoryStore interface {
 	CommitDiscovery(context.Context, DiscoveryCheckpoint, []connectors.Reference, string, int) error
 }
 type InventoryBinding struct {
+	AISystem        string
 	Revision        string
 	IntervalSeconds int
 	Source          Discoverer
@@ -25,6 +27,7 @@ type InventoryBinding struct {
 // Inventory resolves provider-approved current source settings before and after
 // fetching each page. A worker invokes Once repeatedly; progress survives restart.
 type Inventory struct {
+	Audit                        AuditSink
 	Tenant, KnowledgeUID, Source string
 	Store                        InventoryStore
 	Resolve                      func(context.Context) (InventoryBinding, error)
@@ -33,7 +36,7 @@ type Inventory struct {
 var ErrInventory = errors.New("source inventory failed")
 
 func (i Inventory) Once(ctx context.Context) (bool, error) {
-	if i.Tenant == "" || i.KnowledgeUID == "" || i.Source == "" || i.Store == nil || i.Resolve == nil {
+	if i.Tenant == "" || i.KnowledgeUID == "" || i.Source == "" || i.Store == nil || i.Resolve == nil || i.Audit == nil {
 		return false, ErrInventory
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -48,6 +51,14 @@ func (i Inventory) Once(ctx context.Context) (bool, error) {
 	}
 	if err != nil || c.Tenant != i.Tenant || c.KnowledgeUID != i.KnowledgeUID || c.Source != i.Source || c.Revision != b.Revision {
 		return false, ErrInventory
+	}
+	record := ingestionAudit{sink: i.Audit, aiSystem: b.AISystem, job: Job{Tenant: i.Tenant, Key: Key{KnowledgeUID: i.KnowledgeUID, Source: i.Source, Document: "inventory"}, Attempt: uuid.NewString()}}
+	if record.append("inventory") != nil || ctx.Err() != nil {
+		return true, ErrInventory
+	}
+	currentBefore, e := i.Resolve(ctx)
+	if e != nil || currentBefore.Revision != b.Revision {
+		return true, ErrInventory
 	}
 	refs, next, err := b.Source.Discover(ctx, c.Cursor, 1000)
 	if err != nil {
