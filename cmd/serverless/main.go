@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	platformhealth "github.com/tym83/cozyai/internal/health"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -24,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/serverless"

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	platformhealth "github.com/tym83/cozyai/internal/health"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/meter"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/version"
@@ -141,7 +141,7 @@ func run() error {
 	probeMux.HandleFunc("GET /healthz", platformhealth.Identity("meter"))
 	probeMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if err := pool.Ping(r.Context()); err != nil {
-			http.Error(w, "database unavailable", 503)
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		platformhealth.Identity("meter")(w, r)

@@ -109,9 +109,9 @@ func run() error {
 	defer sshListener.Close()
 	group.Go(func() error { return s.ServeSSH(ctx, sshListener, host) })
 	if tlsCfg != nil {
-		tcpListener, err := net.Listen("tcp", tcpAddress)
+		tcpListener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", tcpAddress)
 		if err != nil {
-			return err
+			return fmt.Errorf("listen for TCP access: %w", err)
 		}
 		defer tcpListener.Close()
 		group.Go(func() error { return s.ServeTCP(ctx, tcpListener, tlsCfg) })
@@ -150,10 +150,13 @@ func tcpConfig(address, domain, certFile, keyFile string) (*tls.Config, error) {
 		return nil, errors.New("valid tcp-domain is required when TCP is enabled")
 	}
 	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load TCP certificate: %w", err)
 	}
 	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-		return &cert, err
+		if err != nil {
+			return nil, fmt.Errorf("reload TCP certificate: %w", err)
+		}
+		return &cert, nil
 	}}, nil
 }

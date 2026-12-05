@@ -19,7 +19,8 @@ func TestChartApprovalFlagAndPrivateEnvironment(t *testing.T) {
 	}
 	for _, mode := range []string{string(match) + "=false", string(match) + "=true", "--help"} {
 		t.Run(mode, func(t *testing.T) {
-			command := exec.Command(os.Args[0], "-test.run=^TestControllerFlagHelper$")
+			// #nosec G204 -- relaunch only this Go test executable with a fixed helper test selector.
+			command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestControllerFlagHelper$")
 			command.Env = append(os.Environ(), "COZYAI_FLAG_HELPER="+mode, "VALKEY_URL=redis://:private-flag-sentinel@localhost:6379")
 			output, err := command.CombinedOutput()
 			if strings.Contains(string(output), "private-flag-sentinel") {
@@ -32,7 +33,7 @@ func TestChartApprovalFlagAndPrivateEnvironment(t *testing.T) {
 	}
 }
 
-func TestControllerFlagHelper(t *testing.T) {
+func TestControllerFlagHelper(_ *testing.T) {
 	mode := os.Getenv("COZYAI_FLAG_HELPER")
 	if mode == "" {
 		return
