@@ -30,3 +30,11 @@ Unit-тесты не заменяют уничтожение ключей S3 и�
 разбор открытого Unicode-fixture <=185 с, подтверждённое удаление namespace
 <=60 с. Валидация конфигурации покрыта unit-тестами; реальный стендовый запуск
 ещё необходим. Границы доступа описаны в `docs/workbench-parser.ru.md`.
+
+Unit/race gate ограниченного доступа: `go test -race ./internal/workbench/parser
+./internal/workbench/ingestion` принимает 0 чужих/пересозданных UID namespace,
+чужих RBAC owners и расширенных admission grants. Ошибка проверки namespace
+после grant оставляет 0 новых RoleBindings. Добавление allow-egress policy при
+admission stage Pod даёт 0 input exec; при admission result Pod — 0 output exec.
+Отзыв не удаляет данные namespace. Fake-client проверки не заменяют live
+RBAC/admission/CNI acceptance.

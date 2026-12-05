@@ -34,10 +34,8 @@ type completingParserClient struct {
 
 func (c *completingParserClient) Create(ctx context.Context, o client.Object, opts ...client.CreateOption) error {
 	if p, ok := o.(*corev1.Pod); ok {
-		c.pods = append(c.pods, p.DeepCopy())
-		p.Status.Phase = corev1.PodRunning
-		if c.mutate == "stage" && p.Name == "stage" {
-			p.Spec.Containers[0].EnvFrom = []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "injected-secret"}}}}
+		if err := c.preparePod(ctx, p); err != nil {
+			return err
 		}
 	}
 	if j, ok := o.(*batchv1.Job); ok {
@@ -53,6 +51,19 @@ func (c *completingParserClient) Create(ctx context.Context, o client.Object, op
 	return c.Client.Create(ctx, o, opts...)
 }
 
+func (c *completingParserClient) preparePod(ctx context.Context, p *corev1.Pod) error {
+	c.pods = append(c.pods, p.DeepCopy())
+	p.Status.Phase = corev1.PodRunning
+	if c.mutate == "stage" && p.Name == "stage" {
+		p.Spec.Containers[0].EnvFrom = []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "injected-secret"}}}}
+	}
+	if c.mutate != p.Name+"-egress" {
+		return nil
+	}
+	policy := &netv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "injected-egress", Namespace: p.Namespace}, Spec: netv1.NetworkPolicySpec{PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeEgress}, Egress: []netv1.NetworkPolicyEgressRule{{}}}}
+	return c.Client.Create(ctx, policy)
+}
+
 type parserExecFunc func(context.Context, *rest.Config, ParserExec) error
 
 func (f parserExecFunc) Exec(c context.Context, r *rest.Config, transfer ParserExec) error {
@@ -60,7 +71,7 @@ func (f parserExecFunc) Exec(c context.Context, r *rest.Config, transfer ParserE
 }
 
 func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
-	for _, mode := range []string{"success", "stage-failed", "job-failed", "read-failed", "oversized-output", "existing-namespace", "compute-plane", "bad-digest", "stage-mutated", "job-mutated"} {
+	for _, mode := range []string{"success", "stage-failed", "job-failed", "read-failed", "oversized-output", "existing-namespace", "compute-plane", "bad-digest", "stage-mutated", "job-mutated", "stage-egress", "result-egress"} {
 		t.Run(mode, func(t *testing.T) {
 			scheme := runtime.NewScheme()
 			_ = corev1.AddToScheme(scheme)
@@ -68,6 +79,9 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 			_ = netv1.AddToScheme(scheme)
 			_ = nodev1.AddToScheme(scheme)
 			cl := &completingParserClient{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(&nodev1.RuntimeClass{ObjectMeta: metav1.ObjectMeta{Name: "sandbox"}, Handler: "runsc"}).Build(), failJob: mode == "job-failed"}
+			if mode == "stage-egress" || mode == "result-egress" {
+				cl.mutate = mode
+			}
 			if mode == "stage-mutated" {
 				cl.mutate = "stage"
 			}
@@ -134,8 +148,11 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 			} else if err == nil || output != nil {
 				t.Fatal("failed sandbox accepted", mode)
 			}
-			if (mode == "stage-mutated" || mode == "existing-namespace" || mode == "compute-plane" || mode == "bad-digest") && calls != 0 {
+			if (mode == "stage-egress" || mode == "stage-mutated" || mode == "existing-namespace" || mode == "compute-plane" || mode == "bad-digest") && calls != 0 {
 				t.Fatal("rejected sandbox received document bytes")
+			}
+			if mode == "result-egress" && calls != 1 {
+				t.Fatal("output escaped after isolation drift")
 			}
 			var namespaces corev1.NamespaceList
 			if err = cl.List(t.Context(), &namespaces); err != nil {

@@ -64,6 +64,7 @@ func (r Runner) Prepare(ctx context.Context, c Config) (string, error) {
 		return "", err
 	}
 	objects := append([]client.Object{p.Namespace}, p.Prepare...)
+	missing := make([]client.Object, 0, len(objects))
 	for _, obj := range objects {
 		current, ok := obj.DeepCopyObject().(client.Object)
 		if !ok {
@@ -76,9 +77,13 @@ func (r Runner) Prepare(ctx context.Context, c Config) (string, error) {
 		if err != nil && !apierrors.IsNotFound(err) {
 			return "", err
 		}
+		if apierrors.IsNotFound(err) {
+			missing = append(missing, obj)
+		}
 	}
-	// Never adopt or silently modify an existing isolation policy.
-	for _, obj := range objects {
+	// Existing provisioned objects require only read permission. Start and
+	// transfer boundaries validate their live isolation before using them.
+	for _, obj := range missing {
 		if err := cl.Create(ctx, obj); err != nil && !apierrors.IsAlreadyExists(err) {
 			return "", err
 		}
@@ -92,41 +97,8 @@ func (r Runner) Start(ctx context.Context, c Config) (*batchv1.Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Fail closed on isolation drift. NetworkPolicy is additive: a second policy
-	// could open egress, so this per-attempt namespace must have exactly our deny.
-	var ns corev1.Namespace
-	if err := cl.Get(ctx, client.ObjectKeyFromObject(p.Namespace), &ns); err != nil {
+	if err := validateIsolation(ctx, cl, c, p); err != nil {
 		return nil, err
-	}
-	if ns.Labels[OwnerLabel] != p.Namespace.Labels[OwnerLabel] || ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
-		return nil, errors.New("parser namespace isolation changed")
-	}
-	var policies netv1.NetworkPolicyList
-	if err := cl.List(ctx, &policies, client.InNamespace(ns.Name)); err != nil {
-		return nil, err
-	}
-	expectedPolicy, ok := p.Prepare[0].(*netv1.NetworkPolicy)
-	if !ok {
-		return nil, errors.New("invalid parser isolation plan")
-	}
-	if len(policies.Items) != 1 || policies.Items[0].Labels[OwnerLabel] != ns.Labels[OwnerLabel] || !reflect.DeepEqual(policies.Items[0].Spec, expectedPolicy.Spec) {
-		return nil, errors.New("parser network isolation changed")
-	}
-	var sa corev1.ServiceAccount
-	if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: parserName}, &sa); err != nil {
-		return nil, err
-	}
-	if sa.Labels[OwnerLabel] != ns.Labels[OwnerLabel] || sa.AutomountServiceAccountToken == nil || *sa.AutomountServiceAccountToken || len(sa.Secrets) > 0 || len(sa.ImagePullSecrets) > 0 {
-		return nil, errors.New("parser service account changed")
-	}
-	for _, name := range []string{inputVolumeName, outputVolumeName} {
-		var pvc corev1.PersistentVolumeClaim
-		if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: name}, &pvc); err != nil {
-			return nil, err
-		}
-		if pvc.Labels[OwnerLabel] != ns.Labels[OwnerLabel] || pvc.Labels[AttemptLabel] != c.Attempt || pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != c.EncryptedStorageClass || !pvc.DeletionTimestamp.IsZero() {
-			return nil, errors.New("parser staging claim changed")
-		}
 	}
 	// Attempts are immutable. An existing Job is never overwritten or retried
 	// against a reused output claim; the orchestrator observes it or uses a new ID.
@@ -134,6 +106,57 @@ func (r Runner) Start(ctx context.Context, c Config) (*batchv1.Job, error) {
 		return nil, err
 	}
 	return p.Job, nil
+}
+
+// ValidateIsolation verifies live runtime, namespace, network, service-account
+// and staging-volume boundaries without creating a Job. Transfer callers must
+// check these boundaries before delivering or returning document bytes.
+func (r Runner) ValidateIsolation(ctx context.Context, c Config) error {
+	cl, p, err := r.destination(ctx, c)
+	if err != nil {
+		return err
+	}
+	return validateIsolation(ctx, cl, c, p)
+}
+
+func validateIsolation(ctx context.Context, cl client.Client, c Config, p Plan) error {
+	// Fail closed on isolation drift. NetworkPolicy is additive: a second policy
+	// could open egress, so this per-attempt namespace must have exactly our deny.
+	var ns corev1.Namespace
+	if err := cl.Get(ctx, client.ObjectKeyFromObject(p.Namespace), &ns); err != nil {
+		return err
+	}
+	if ns.Labels[OwnerLabel] != p.Namespace.Labels[OwnerLabel] || ns.Labels["pod-security.kubernetes.io/enforce"] != restrictedPolicy {
+		return errors.New("parser namespace isolation changed")
+	}
+	var policies netv1.NetworkPolicyList
+	if err := cl.List(ctx, &policies, client.InNamespace(ns.Name)); err != nil {
+		return err
+	}
+	expectedPolicy, ok := p.Prepare[0].(*netv1.NetworkPolicy)
+	if !ok {
+		return errors.New("invalid parser isolation plan")
+	}
+	if len(policies.Items) != 1 || policies.Items[0].Labels[OwnerLabel] != ns.Labels[OwnerLabel] || !reflect.DeepEqual(policies.Items[0].Spec, expectedPolicy.Spec) {
+		return errors.New("parser network isolation changed")
+	}
+	var sa corev1.ServiceAccount
+	if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: parserName}, &sa); err != nil {
+		return err
+	}
+	if sa.Labels[OwnerLabel] != ns.Labels[OwnerLabel] || sa.AutomountServiceAccountToken == nil || *sa.AutomountServiceAccountToken || len(sa.Secrets) > 0 || len(sa.ImagePullSecrets) > 0 {
+		return errors.New("parser service account changed")
+	}
+	for _, name := range []string{inputVolumeName, outputVolumeName} {
+		var pvc corev1.PersistentVolumeClaim
+		if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: name}, &pvc); err != nil {
+			return err
+		}
+		if pvc.Labels[OwnerLabel] != ns.Labels[OwnerLabel] || pvc.Labels[AttemptLabel] != c.Attempt || pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != c.EncryptedStorageClass || !pvc.DeletionTimestamp.IsZero() {
+			return errors.New("parser staging claim changed")
+		}
+	}
+	return nil
 }
 
 // Result refuses outputs from incomplete/failed attempts, even if a partial or

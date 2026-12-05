@@ -30,3 +30,11 @@ The executable stand driver is `go run ./cmd/workbench-e2e --config ... --kubeco
 connections, successful public Unicode parse <=185 s, verified disposable
 namespace cleanup <=60 s. Fixture validation is unit-tested; actual stand
 execution remains required. See `docs/workbench-parser.md` for explicit scope.
+
+Scoped-access unit/race gate: `go test -race ./internal/workbench/parser
+./internal/workbench/ingestion` must accept zero foreign/recreated namespace UIDs,
+foreign RBAC owners or admission-expanded grants. A failed post-grant namespace
+read leaves zero new RoleBindings. Injecting an allow-egress policy during stage
+Pod admission causes zero input exec calls; injecting it during result Pod
+admission causes zero output exec calls. Revocation deletes no namespace data.
+These fake-client checks do not replace live RBAC/admission/CNI acceptance.

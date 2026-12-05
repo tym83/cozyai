@@ -197,7 +197,7 @@ func (a parserAttempt) stage(ctx context.Context, data []byte) error {
 	stage := transferPod(a.plan, "stage", transferInput)
 	cl := a.cluster.Client
 	// Preserve the desired spec separately from admission-mutated Create responses.
-	if cl.Create(ctx, stage.DeepCopy()) != nil || waitTransfer(ctx, cl, stage) != nil {
+	if a.runner.ValidateIsolation(ctx, a.config) != nil || cl.Create(ctx, stage.DeepCopy()) != nil || waitTransfer(ctx, cl, stage) != nil || a.runner.ValidateIsolation(ctx, a.config) != nil {
 		return ErrProcessing
 	}
 	transfer := ParserExec{Namespace: stage.Namespace, Pod: stage.Name, Command: []string{parserPython, "/transfer.py", "stage", "--format=" + a.config.Format, "--sha256=" + a.config.InputSHA256}, Stdin: bytes.NewReader(data), Stdout: io.Discard}
@@ -238,7 +238,7 @@ func (a parserAttempt) waitJob(ctx context.Context) error {
 func (a parserAttempt) read(ctx context.Context) ([]byte, error) {
 	reader := transferPod(a.plan, "result", transferOutput)
 	cl := a.cluster.Client
-	if cl.Create(ctx, reader.DeepCopy()) != nil || waitTransfer(ctx, cl, reader) != nil {
+	if a.runner.ValidateIsolation(ctx, a.config) != nil || cl.Create(ctx, reader.DeepCopy()) != nil || waitTransfer(ctx, cl, reader) != nil || a.runner.ValidateIsolation(ctx, a.config) != nil {
 		return nil, ErrProcessing
 	}
 	var result boundedBuffer

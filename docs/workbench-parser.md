@@ -144,3 +144,30 @@ parser Job completion is limited to 185 s including termination allowance.
 Failures perform best-effort owned-namespace cleanup and exit nonzero. Permission
 to run this fixture must be supplied explicitly; no default stand or customer
 namespace is selected. This driver has not been run against the stand yet.
+
+### Scoped staging access
+
+`parser.AccessGrant` is the trusted provisioner's RBAC primitive. It validates the
+API UID and live ownership/isolation of an already prepared private namespace,
+then creates a Role and RoleBinding there for one configured organization worker
+service account. Existing foreign or changed RBAC is rejected. Admission-mutated
+permissions/subjects are compared against an untouched desired plan. Failed
+post-grant verification rolls back the exact binding UID/resourceVersion, with a
+separate five-second cleanup context. Revocation retains namespace data.
+
+The Role permits creation of parser Jobs/transfer Pods, reads of the `parse` Job,
+get/delete/exec of `stage` and `result`, and reads of the prepared PVCs, parser
+service account and NetworkPolicies. It grants no Secret, RBAC, namespace,
+Pod-log, Pod-list, policy-write or cluster-wide access. The Runner can reuse fully
+prepared isolation without create permission on those existing resources.
+
+This primitive is not yet an executable namespace broker or a deployed worker.
+The trusted AppCluster provisioner, its admission boundary, namespace lifecycle
+handoff and controller deployment remain required. Do not replace them with
+cluster-wide worker Pod/exec permissions.
+
+Input and output exec transfers now validate live isolation both before creating
+the transfer Pod and immediately before streaming bytes. An additive egress policy
+introduced while admitting the Pod therefore prevents the transfer. These checks
+complement enforced network policy; they do not make concurrent administrator
+policy changes atomic with a stream already in progress.

@@ -72,7 +72,7 @@ func Build(c Config) (Plan, error) {
 		return metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels()}
 	}
 	nsLabels := labels()
-	nsLabels["pod-security.kubernetes.io/enforce"] = "restricted"
+	nsLabels["pod-security.kubernetes.io/enforce"] = restrictedPolicy
 	nsLabels["pod-security.kubernetes.io/enforce-version"] = "latest"
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace, Labels: nsLabels}}
 	policy := &netv1.NetworkPolicy{ObjectMeta: meta("isolation"), Spec: netv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{}, PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeIngress, netv1.PolicyTypeEgress}}}

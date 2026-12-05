@@ -118,3 +118,30 @@ TCP-адреса gateway/источников/DNS; URL, loopback, multicast и u
 При ошибке выполняется попытка очистки собственного namespace и возвращается
 ненулевой код. Kubeconfig, context и разрешённый fixture задаются явно.
 На реальном стенде драйвер пока не запускался.
+
+### Ограниченный доступ к staging
+
+`parser.AccessGrant` — RBAC-примитив доверенного provisioner. Он проверяет API UID,
+владение и live isolation уже подготовленного отдельного namespace, затем
+создаёт в нём Role и RoleBinding для заданного service account worker организации.
+Чужие или изменённые RBAC-объекты отклоняются. Изменения permissions/subjects
+при admission сравниваются с неизменённым планом. Если проверка после выдачи
+доступа не проходит, удаляется только точная UID/resourceVersion binding через
+отдельный cleanup context на пять секунд. Отзыв сохраняет данные namespace.
+
+Role разрешает создание parser Jobs/transfer Pods, чтение Job `parse`,
+get/delete/exec для `stage` и `result`, чтение подготовленных PVC, parser service
+account и NetworkPolicies. Нет прав на Secrets, RBAC, namespaces, Pod logs/list,
+изменение policies или cluster-wide доступ. Runner использует готовые isolation
+ресурсы без права create на них.
+
+Это ещё не исполняемый namespace broker и не развёрнутый worker. Нужны доверенный
+AppCluster provisioner, его admission boundary, передача управления lifecycle
+namespace и deployment контроллера. Cluster-wide Pod/exec права worker не являются
+заменой этим частям.
+
+Передачу input/output через exec теперь предваряет проверка live isolation как
+до создания transfer Pod, так и непосредственно перед потоком байтов. Добавленная
+при admission Pod разрешающая egress policy блокирует передачу. Проверки дополняют
+сетевую изоляцию, но не делают изменения policies администратором атомарными
+с уже выполняющимся потоком.
