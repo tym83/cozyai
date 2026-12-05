@@ -138,3 +138,32 @@ with an independent 60-second deadline. Existing namespaces are never adopted or
 deleted. Parser operations have their own 240-second deadline. Source credentials
 remain in the trusted worker. The worker executable, scheduling and controller
 wiring still remain before this adapter constitutes a deployed pipeline.
+
+## Durable inventory checkpoints
+
+`BeginDiscovery` resumes a source's lexical cursor after restart. `CommitDiscovery`
+enqueues up to 1,000 references and advances that cursor in one PostgreSQL
+transaction. Any failed insert rolls back the whole page. Competing discoveries
+can fetch the same page, but only one can commit the expected cursor/generation.
+Configuration revision changes invalidate outstanding pages and restart the scan.
+The revision must include source scope and credential/config versions; it is not
+an ACL grant. No credentials, document bytes or permissions enter checkpoints.
+
+A completed inventory schedules the next pass using database time (30–600 seconds).
+Completion does not delete unseen documents or renew their grants; authoritative
+source checks and the existing 14-minute grant expiry remain necessary. Failed or
+interrupted discovery cannot be interpreted as source deletion. Inventory completion
+also does not mean processing succeeded or that the knowledge base is Ready.
+The executable scheduler and controller integration remain pending.
+
+CI Postgres tests cover restart, duplicate/stale-page rejection, configuration
+replacement, transaction rollback after a partial page, database-clock scheduling
+and cross-tenant rejection. These are implementation tests, not live source
+revocation acceptance.
+
+`Inventory.Once` connects these checkpoints to the S3 discovery interface with a
+60-second page deadline and a second configuration check before committing. Source
+and database errors are reduced to a fixed diagnostic without response bodies.
+`Queue.KnowledgeUID` confines a per-knowledge worker's claims and mutations to its
+CR identity. This is an additional scope restriction, not a replacement for
+organization database isolation. The executable scheduling loop is still pending.

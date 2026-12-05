@@ -165,4 +165,5 @@ func TestPostgresDurableQueue(t *testing.T) {
 	if state != "failed" {
 		t.Fatal("crashed final attempt not failed", state)
 	}
+	t.Run("discovery", func(t *testing.T) { testDiscoveryPostgres(t, q) })
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,6 +35,8 @@ type Job struct {
 type Queue struct {
 	Pool   *pgxpool.Pool
 	Tenant string
+	// KnowledgeUID optionally confines a per-knowledge worker to its CR identity.
+	KnowledgeUID string
 }
 
 func (q Queue) valid(k Key, revision string) bool {
@@ -42,7 +45,7 @@ func (q Queue) valid(k Key, revision string) bool {
 			return false
 		}
 	}
-	return q.Pool != nil && len(q.Tenant) <= 253 && len(k.KnowledgeUID) <= 128 && len(k.Source) <= 63 && len(k.Document) <= 2048 && len(revision) <= 512
+	return q.Pool != nil && (q.KnowledgeUID == "" || q.KnowledgeUID == k.KnowledgeUID) && len(q.Tenant) <= 253 && len(k.KnowledgeUID) <= 128 && len(k.Source) <= 63 && len(k.Document) <= 2048 && len(revision) <= 512
 }
 
 // Migrate is run by an explicit organization migration Job, not by reader pods.
@@ -74,6 +77,9 @@ func (q Queue) Migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if _, err = tx.Exec(ctx, discoverySchema); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -85,7 +91,15 @@ func (q Queue) Enqueue(ctx context.Context, k Key, revision string) error {
 	if !q.valid(k, revision) {
 		return errors.New("invalid ingestion identity")
 	}
-	_, err := q.Pool.Exec(ctx, `INSERT INTO workbench_ingestion (tenant,knowledge_uid,source,document,revision)
+	return q.enqueue(ctx, q.Pool, k, revision)
+}
+
+type executor interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func (q Queue) enqueue(ctx context.Context, db executor, k Key, revision string) error {
+	_, err := db.Exec(ctx, `INSERT INTO workbench_ingestion (tenant,knowledge_uid,source,document,revision)
  VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant,knowledge_uid,source,document) DO UPDATE SET
  generation=CASE WHEN workbench_ingestion.revision=EXCLUDED.revision AND workbench_ingestion.state='pending' THEN workbench_ingestion.generation ELSE workbench_ingestion.generation+1 END,
  attempts=CASE WHEN workbench_ingestion.revision=EXCLUDED.revision AND workbench_ingestion.state='pending' THEN workbench_ingestion.attempts ELSE 0 END,
@@ -103,17 +117,17 @@ func (q Queue) Claim(ctx context.Context) (Job, error) {
 	}
 	err := q.Pool.QueryRow(ctx, `WITH exhausted AS (
  UPDATE workbench_ingestion SET state='failed',attempt=NULL,lease_until=NULL,updated_at=clock_timestamp()
- WHERE tenant=$1 AND state='pending' AND attempts>=8 AND lease_until<=clock_timestamp()
+ WHERE tenant=$1 AND ($3='' OR knowledge_uid=$3) AND state='pending' AND attempts>=8 AND lease_until<=clock_timestamp()
  RETURNING document
  ), candidate AS (
  SELECT tenant,knowledge_uid,source,document FROM workbench_ingestion
- WHERE tenant=$1 AND state='pending' AND attempts<8 AND available_at<=clock_timestamp()
+ WHERE tenant=$1 AND ($3='' OR knowledge_uid=$3) AND state='pending' AND attempts<8 AND available_at<=clock_timestamp()
  AND (lease_until IS NULL OR lease_until<=clock_timestamp())
  ORDER BY available_at,knowledge_uid,source,document FOR UPDATE SKIP LOCKED LIMIT 1
  ) UPDATE workbench_ingestion AS w SET attempt=$2,lease_until=clock_timestamp()+interval '5 minutes',
  attempts=w.attempts+1,updated_at=clock_timestamp() FROM candidate c
  WHERE (w.tenant,w.knowledge_uid,w.source,w.document)=(c.tenant,c.knowledge_uid,c.source,c.document)
- RETURNING w.tenant,w.knowledge_uid,w.source,w.document,w.revision,w.generation,w.attempt::text,w.attempts`, q.Tenant, uuid.NewString()).Scan(&j.Tenant, &j.KnowledgeUID, &j.Source, &j.Document, &j.Revision, &j.Generation, &j.Attempt, &j.Attempts)
+ RETURNING w.tenant,w.knowledge_uid,w.source,w.document,w.revision,w.generation,w.attempt::text,w.attempts`, q.Tenant, uuid.NewString(), q.KnowledgeUID).Scan(&j.Tenant, &j.KnowledgeUID, &j.Source, &j.Document, &j.Revision, &j.Generation, &j.Attempt, &j.Attempts)
 	return j, err
 }
 

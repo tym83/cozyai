@@ -54,3 +54,11 @@ accepted: **0**; lease ceiling **300 seconds** measured by database time; retry
 backoff at most **300 seconds** and **8** attempts before retaining failed state.
 Restart must preserve the pending source revision and issue a different attempt
 UUID. These queue tests do not replace source/pipeline revocation acceptance.
+
+Durable inventory gate: at most 1,000 references per transaction and a 60-second
+page deadline; a failed page persists zero partial queue rows and does not advance
+the cursor. Two commits for the same checkpoint produce exactly one accepted
+commit. A configuration change rejects all old-generation pages. Completed scans
+wait 30–600 seconds using database time. Inventory completion alone never deletes
+unseen documents or marks ingestion Ready. CI exercises transaction rollback,
+restart, stale pages and knowledge/tenant confinement against real Postgres.
