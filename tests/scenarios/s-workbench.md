@@ -63,3 +63,13 @@ of `session` is allowed, and exec is denied after revocation. Replacing the Pod 
 or adding allow-egress after staging must produce zero parser/result exec calls.
 Injected credentials, mounts, runtime/image changes, removed deadline and terminal
 Pod state must be rejected. Direct provider-admin Job checks remain separate.
+
+### S3/E5 Qdrant recovery data integrity
+
+`tests/e2e/workbench_qdrant_recovery.py` reads a frozen public collection of **1–100**
+points before/after independent restore: **100%** UUID/vector-coordinate/payload
+agreement, **5/5** ACL indexes, **3** replicas, write consistency **2**, **0** writes,
+**0** source changes, and a **60-second** process deadline. Expired ACL timestamps
+must not be refreshed by restore. Missing backup/storage/RPO/RTO/key-rotation
+receipts are not covered by this data comparison. Procedure and required fixture:
+[Qdrant recovery](../../docs/workbench-qdrant-recovery.md).

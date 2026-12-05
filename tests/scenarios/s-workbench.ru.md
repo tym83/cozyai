@@ -63,3 +63,12 @@ create/update/patch/delete/list для Pod, создание Job и exec в `sta
 egress после staging дают ноль parser/result exec. Инъекции credentials/томов,
 подмена runtime/образа, отсутствие deadline и завершённый Pod отклоняются.
 Прямой путь через Job для администратора провайдера проверяется отдельно.
+
+### S3/E5: целостность восстановления Qdrant
+
+Драйвер `tests/e2e/workbench_qdrant_recovery.py`: **1–100** публичных точек,
+**100%** совпадение UUID/координат/полного payload, **5/5** ACL-индексов,
+**3** реплики, write consistency **2**, **0** записей и изменений источника,
+предел процесса **60 секунд**. Истёкшие ACL не продлеваются восстановлением.
+Backup/storage/RPO/RTO/rotation receipts проверяются отдельно.
+[Fixture и процедура](../../docs/workbench-qdrant-recovery.ru.md).
