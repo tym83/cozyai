@@ -6,9 +6,10 @@ out=${1:?output directory required}
 shift
 mkdir -p "$out"
 export GOFLAGS=${GOFLAGS:--p=2}
-go test -count=1 -json ./internal/security ./internal/posture ./internal/controller/core ./internal/controller/bootstrap > "$out/policy-tests.jsonl" || { cat "$out/policy-tests.jsonl"; exit 1; }
+go test -count=1 -json ./internal/security ./internal/posture ./internal/controller/core ./internal/controller/bootstrap ./internal/controller/aisystem > "$out/policy-tests.jsonl" || { cat "$out/policy-tests.jsonl"; exit 1; }
 python3 -m unittest discover -s tools -p 'test_*.py' > "$out/evidence-tests.log" 2>&1
 for chart in charts/*; do
+  [ -f "$chart/Chart.yaml" ] || continue
   name=$(basename "$chart")
   if helm template bank "$chart" --set-string hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal >/dev/null 2>&1; then
     echo "malformed privateOnly accepted: $chart" >&2; exit 1

@@ -15,8 +15,8 @@ class ReleaseRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "subjects").mkdir()
-            for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai"):
-                for variant in ("standard", "fips"):
+            for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise", "evaluation", "redteam"):
+                for variant in (("standard",) if name in ("evaluation", "redteam") else ("standard", "fips")):
                     name_variant = name + "-" + variant
                     (root / "subjects" / (name_variant + ".json")).write_text(json.dumps({"name": name_variant, "image": "test", "digest": "sha256:" + "a" * 64}))
                     d = root / "materials" / ("materials-" + name_variant)
@@ -32,8 +32,8 @@ class CompleteRunTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
         self.commit = "a" * 40
-        for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai"):
-            for variant in ("standard", "fips"):
+        for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise", "evaluation", "redteam"):
+            for variant in (("standard",) if name in ("evaluation", "redteam") else ("standard", "fips")):
                 identity = name + "-" + variant
                 image = "ghcr.io/tym83/" + name
                 digest = "sha256:" + "b" * 64
@@ -52,11 +52,11 @@ class CompleteRunTests(unittest.TestCase):
         for name in ("probe-cis.json", "cozyai-platform-audit.json", "cozyai-meter-agent-audit.json", "openbao-audit.json"):
             self.write("e2e/" + name, {"findings": [], "podTemplates": 3})
         events = [{"Action": "pass", "Package": "github.com/tym83/cozyai/internal/" + name} for name in
-                  ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact", "podaccess", "sandboxapi", "identity", "pam")]
-        events += [{"Action": "pass", "Test": name} for name in ("TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation")]
+                  ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise")]
+        events += [{"Action": "pass", "Test": name} for name in ("TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation", "TestRedisDistributedLimit")]
         self.write("fips/fips-tests.jsonl", "\n".join(json.dumps(e) for e in events))
         self.write("fips/startup-checks.log", "\n".join("bin/" + name + ": downgrade refused" for name in
-                   ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "model-artifact", "pod-access", "cozyai")))
+                   ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "model-artifact", "pod-access", "cozyai", "cozyai-enterprise")))
         self.write("e2e/evidence-tests.log", "Ran 8 tests\nOK\n")
 
     def write(self, name, value):

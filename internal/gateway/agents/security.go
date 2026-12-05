@@ -51,7 +51,7 @@ type RedisLimiter struct{ Client redis.UniversalClient }
 
 // Redis TIME makes windows consistent across gateway replicas. Hash the complete
 // tenant/agent tuple to prevent Redis key or hash-tag injection.
-var rateScript = redis.NewScript(`
+var rateScript = redis.NewScriptServerSHA(`
 local t=redis.call('TIME')
 local window=math.floor(tonumber(t[1])/60)
 local key=KEYS[1]..':'..window

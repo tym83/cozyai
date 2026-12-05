@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"github.com/tym83/cozyai/internal/security"
 	"os"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("enterprise")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)

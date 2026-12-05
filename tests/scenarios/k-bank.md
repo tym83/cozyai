@@ -410,3 +410,11 @@ releases (Kueue, agent-sandbox, meter-agent, Spegel), preserve image/args/creden
 override conflicting corporate env, and retain original resource names (0 misses).
 The pinned Spegel configuration init container receives the same trust/proxy.
 Node-runtime trust and Helm cleanup hooks are separate node-administration controls.
+
+Hardening integration with agents/AISystem: the release inventory must contain
+22 image subjects (20 Go standard/FIPS variants and 2 Python engine images),
+10/10 startup downgrade refusals, a passed real-Valkey agent quota test (exactly
+10 admitted requests out of 100 concurrent attempts), and corporate CA/proxy
+projection into all three evaluation engine Job paths. Python engine images
+must pass real amd64/arm64 runtime checks with read-only rootfs and non-root UID;
+their cryptographic libraries are explicitly outside the Go FIPS certificate.

@@ -13,6 +13,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 
+	"github.com/tym83/cozyai/internal/controller/core"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -227,17 +228,7 @@ func contains(a []string, s string) bool {
 }
 
 func apply(ctx context.Context, c client.Client, obj client.Object) error {
-	u, _, err := c.Scheme().ObjectKinds(obj)
-	if err != nil {
-		return err
-	}
-	raw, err := toMap(obj)
-	if err != nil {
-		return err
-	}
-	v := &unstructured.Unstructured{Object: raw}
-	v.SetGroupVersionKind(u[0])
-	return c.Patch(ctx, v, client.Apply, client.FieldOwner(api.FieldManagerController), client.ForceOwnership)
+	return core.Apply(ctx, c, obj)
 }
 
 func toMap(v any) (map[string]any, error) {

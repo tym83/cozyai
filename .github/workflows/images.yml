@@ -6,7 +6,7 @@ on:
         description: "Component to publish, or all for complete release evidence"
         default: all
         type: choice
-        options: [all, controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader, pod-access, cozyai, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
+        options: [all, controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader, pod-access, cozyai, enterprise, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
   push:
     branches: [main, feat/hardening]
     tags: ["v*"]
@@ -25,7 +25,7 @@ jobs:
     strategy:
       max-parallel: 4
       matrix:
-        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","cozyai","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","cozyai","enterprise","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
         variant: [standard, fips]
         exclude:
           - {name: evaluation, variant: fips}
@@ -85,6 +85,15 @@ jobs:
           VARIANT: ${{ matrix.variant }}
         run: |
           for arch in amd64 arm64; do
+            if [ "$COMPONENT" = evaluation ]; then
+              docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
+              docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/garak "$IMAGE" --help
+              continue
+            fi
+            if [ "$COMPONENT" = redteam ]; then
+              docker run --rm -i --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --workdir /opt/cozyai --entrypoint /opt/pyrit/bin/python "$IMAGE" - < images/redteam/smoke.py
+              continue
+            fi
             binary="/$COMPONENT"
             if [ "$COMPONENT" = downloader ]; then
               binary=/usr/local/bin/model-artifact
@@ -274,9 +283,10 @@ jobs:
           GOFIPS140: v1.0.0
           GODEBUG: fips140=only
           COZYAI_TEST_VALKEY_ADDR: localhost:6379
+          COZYAI_TEST_REDIS: localhost:6379
         run: |
           mkdir -p artifacts
-          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
       - name: Every shipped Go binary rejects FIPS downgrade
         env:
           GOFIPS140: v1.0.0

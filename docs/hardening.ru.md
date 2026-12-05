@@ -108,3 +108,19 @@ Debian 13: ModelScan пока требует Python <3.13. Системный Py
 native extensions и реальный signing CLI. ORAS 1.4.0 и Python signing stack
 включены в SBOM/scan; это сторонние компоненты вне инвентаря startup-проверок
 собственных Go-команд платформы.
+
+## Enterprise и evaluation
+
+Инвентарь включает десять собственных Go-команд (20 standard/FIPS образов)
+и два Python-образа evaluation/red-team. Для Python действуют distroless/non-root,
+read-only rootfs, corporate CA/proxy, SBOM/VEX и provenance, но alias `-fips`
+не создаётся: флаг Go не валидирует Python/ML-движки. Enterprise CLI выполняет
+проверку Go policy до создания Kubernetes/DB клиентов.
+
+Evaluation, garak и PyRIT Jobs используют `core.Apply`, включая проекцию CA
+ConfigMap и private egress policy. Этот путь проверяется unit/render-тестами и
+envtest с реальным API server. Квоты agents используют SHA скрипта, вычисленный
+Redis; проверка распределённой конкуренции выполняется на реальном Valkey в
+strict FIPS. Python-зависимости закреплены на исправленных совместимых версиях;
+amd64/arm64 CI запускает реальные движки без GPU и скачивания моделей. Native
+библиотеки переносятся в distroless вместе с точными Debian package metadata.

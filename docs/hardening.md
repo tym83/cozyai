@@ -170,3 +170,20 @@ The base system Python is retained but the entrypoint explicitly selects 3.12.
 Both architectures exercise native-extension imports and the real signing CLI.
 ORAS 1.4.0 and the Python signing stack are included in the image SBOM/scan;
 they remain upstream components, outside the platform startup-check inventory.
+
+## Enterprise and evaluation integration
+
+The inventory now covers ten platform Go commands (20 standard/FIPS image
+variants) plus the evaluation and red-team Python images. The Python images
+receive the same distroless/non-root/rootfs, corporate trust/proxy and release
+SBOM/VEX/provenance controls, but have no `-fips` alias: their Python/ML engines
+are not made FIPS validated by a Go build flag. The enterprise CLI checks the
+Go policy before creating Kubernetes or database clients.
+
+Evaluation, garak and PyRIT Jobs use `core.Apply`, including corporate ConfigMap
+projection and private egress policy; unit/render and real API-server envtest
+checks cover this path. Agent quotas use Redis-generated script SHA values and
+run their distributed concurrency check against real Valkey under strict FIPS.
+The Python engine stack is pinned to patched compatible releases and exercised
+on amd64/arm64 without model downloads or GPUs. Selected native libraries carry
+their actual Debian package metadata into the distroless image for scanning.

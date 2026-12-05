@@ -10,7 +10,7 @@ import sys
 def generate(root, commit, run_id):
     root = pathlib.Path(root)
     subjects = [json.loads(p.read_text()) for p in sorted((root / "subjects").glob("*.json"))]
-    expected = {f"{name}-{variant}" for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai") for variant in ("standard", "fips")}
+    expected = {f"{name}-{variant}" for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise") for variant in ("standard", "fips")} | {"evaluation-standard", "redteam-standard"}
     if {s["name"] for s in subjects} != expected or len(subjects) != len(expected):
         raise ValueError("incomplete or duplicated image inventory")
     for subject in subjects:
@@ -59,14 +59,16 @@ def generate(root, commit, run_id):
         raise ValueError("FIPS tests did not pass")
     passed_packages = {e.get("Package") for e in events if e.get("Action") == "pass" and not e.get("Test")}
     required_packages = {"github.com/tym83/cozyai/internal/" + name for name in
-                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "modelartifact", "podaccess", "sandboxapi", "identity", "pam")}
+                         ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise")}
     if not required_packages.issubset(passed_packages):
         raise ValueError("FIPS key-path package coverage is incomplete")
     passed_tests = {e.get("Test") for e in events if e.get("Action") == "pass"}
-    if not {"TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation"}.issubset(passed_tests):
+    if not {"TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation", "TestRedisDistributedLimit"}.issubset(passed_tests):
         raise ValueError("required cryptographic policy tests did not run")
     checks = (root / "fips/startup-checks.log").read_text().splitlines()
-    if len(checks) != 9 or any(not line.endswith(": downgrade refused") for line in checks):
+    expected_checks = {"bin/" + name + ": downgrade refused" for name in
+                       ("controller", "cozyai", "cozyai-enterprise", "gateway", "meter", "meter-agent", "model-artifact", "pod-access", "sandbox-api", "serverless")}
+    if len(checks) != len(expected_checks) or set(checks) != expected_checks:
         raise ValueError("missing binary startup downgrade check")
     if "OK" not in (root / "e2e/evidence-tests.log").read_text():
         raise ValueError("evidence generator tests did not pass")

@@ -4,6 +4,8 @@ import (
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"os"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -18,6 +20,7 @@ func TestRemoteJobEnvtest(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("envtest runs in CI")
 	}
+	configureCorporateTest(t)
 	env := &envtest.Environment{}
 	cfg, err := env.Start()
 	if err != nil {
@@ -50,6 +53,21 @@ func TestRemoteJobEnvtest(t *testing.T) {
 	}
 	if len(jobs.Items) != 1 {
 		t.Fatalf("%d remote jobs", len(jobs.Items))
+	}
+	envVars := map[string]string{}
+	for _, v := range jobs.Items[0].Spec.Template.Spec.Containers[0].Env {
+		envVars[v.Name] = v.Value
+	}
+	if envVars["SSL_CERT_FILE"] != "/etc/cozyai/corporate-ca/ca-bundle.crt" || envVars["HTTPS_PROXY"] != "http://proxy.bank.internal:3128" {
+		t.Fatal(envVars)
+	}
+	var roots corev1.ConfigMap
+	if err = remote.Get(t.Context(), client.ObjectKey{Namespace: e.Namespace, Name: "cozyai-corporate-ca"}, &roots); err != nil {
+		t.Fatal(err)
+	}
+	var network networkingv1.NetworkPolicy
+	if err = remote.Get(t.Context(), client.ObjectKey{Namespace: e.Namespace, Name: "cozyai-private-egress"}, &network); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = r.Reconcile(t.Context(), request); err != nil {
 		t.Fatal(err)
