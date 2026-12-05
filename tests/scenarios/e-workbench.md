@@ -140,3 +140,10 @@ tracking run, one numeric registry version and the exact public artifact across
 two distinct HTTPS origins. Six reads, zero writes, total deadline <60 s; any
 metadata/artifact difference fails. Required independent backup provenance and
 RPO/RTO evidence are never inferred. See [procedure](../../docs/workbench-mlflow-recovery.md).
+
+J4 migration safety: the rendered chart must contain the exact tested migration
+script. Lock and child upgrade limits are 180 s each; outer deadline 380 s,
+connect timeout 10 s, lock statement timeout 10 s. Child failure/timeout and SQL
+exceptions produce one fixed error with zero URI/password bytes. Tests prove the
+advisory session remains open during upgrade and no upgrade starts after lock
+exhaustion. Actual N-1 schema/rollback acceptance remains a separate live drill.

@@ -33,23 +33,7 @@ spec:
           command: [python, -c]
           args:
             - |
-              import os, urllib.parse, subprocess, time
-              import sqlalchemy
-              u = urllib.parse.urlsplit(os.environ["MLFLOW_BACKEND_STORE_URI"])
-              q = urllib.parse.parse_qs(u.query)
-              if u.scheme not in ("postgresql", "postgresql+psycopg2") or not u.hostname or q.get("sslmode") != ["verify-full"]:
-                  raise SystemExit("Cozystack Postgres with sslmode=verify-full is required")
-              # Keep a dedicated session lock while the migration CLI uses its
-              # own connection. Concurrent replicas/rollouts serialize here.
-              engine = sqlalchemy.create_engine(os.environ["MLFLOW_BACKEND_STORE_URI"], connect_args={"connect_timeout": 10})
-              with engine.connect() as connection:
-                  deadline = time.monotonic() + 180
-                  while not connection.execute(sqlalchemy.text("SELECT pg_try_advisory_lock(721843091)")).scalar():
-                      if time.monotonic() >= deadline:
-                          raise SystemExit("MLflow migration lock deadline exceeded")
-                      time.sleep(2)
-                  subprocess.run(["mlflow", "db", "upgrade", os.environ["MLFLOW_BACKEND_STORE_URI"]], check=True, timeout=180)
-
+{{ .Files.Get "files/mlflow-migrate.py" | indent 14 }}
           env:
             - name: MLFLOW_BACKEND_STORE_URI
               valueFrom: {secretKeyRef: {name: {{ $m.connectionSecret }}, key: backend-uri}}

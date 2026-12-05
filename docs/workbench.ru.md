@@ -427,3 +427,9 @@ PUT. Retry/redirect не повторяют неопределённую зап�
 Для read-only сравнения восстановленных tracking/registry данных MLflow и байтов
 артефакта есть [процедура свидетельства восстановления](workbench-mlflow-recovery.ru.md).
 Она выполняется отдельно от model-approval driver и полного сценария K18.
+
+Диагностика миграции MLflow не содержит URI базы: wrapper подавляет вывод CLI и
+текст исключений. Ожидание lock и upgrade ограничены по 180 с, внешний deadline
+процесса — 380 с; connect timeout Postgres — 10 с, statement timeout запроса lock
+на сервере — 10 с. Ошибка оставляет init незавершённым; использовать одобренные
+свидетельства эксплуатации базы, не включать traceback с credentials.

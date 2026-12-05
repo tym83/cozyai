@@ -136,3 +136,9 @@ J4/S3 восстановление MLflow: `tests/e2e/workbench_mlflow_recovery.
 между двумя HTTPS origin. Шесть чтений, ноль записей, общий deadline <60 с;
 любое различие означает отказ. Происхождение backup и RPO/RTO подтверждаются
 отдельно. [Процедура](../../docs/workbench-mlflow-recovery.ru.md).
+
+J4 миграции: chart должен рендерить точный проверенный скрипт. Лимиты lock/upgrade
+по 180 с, общий deadline 380 с, connect timeout и statement timeout lock по 10 с.
+Ошибка/timeout дочернего процесса и SQL-ошибки выводят одно фиксированное сообщение
+с нулём байтов URI/пароля. Тесты проверяют удержание session lock во время upgrade
+и отсутствие upgrade при истечении ожидания lock. Реальный N-1/rollback — отдельный drill.

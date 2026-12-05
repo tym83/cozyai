@@ -470,3 +470,10 @@ Live upload/ingestion/KMS acceptance is not replaced by the TLS fixture tests.
 For read-only comparison of restored MLflow tracking/registry data and artifact
 bytes, use the [recovery evidence procedure](workbench-mlflow-recovery.md).
 It is separate from the model-approval driver and from the complete K18 recovery drill.
+
+MLflow migration diagnostics are content-free: the wrapper discards CLI output
+and never prints exceptions containing the backend URI. Lock acquisition and
+upgrade each have 180-second limits, with a 380-second outer process deadline;
+Postgres connect timeout is 10 seconds and the lock query has a 10-second server
+statement timeout. A migration failure keeps init incomplete; inspect the
+approved database operational evidence rather than enabling URI-bearing tracebacks.
