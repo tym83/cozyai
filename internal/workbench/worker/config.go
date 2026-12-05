@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -28,6 +29,7 @@ type Source struct {
 	Bucket   string   `json:"bucket"`
 	Prefix   string   `json:"prefix"`
 	SpaceID  string   `json:"spaceID,omitempty"`
+	ListID   string   `json:"listID,omitempty"`
 	Groups   []string `json:"groups"`
 }
 
@@ -206,11 +208,14 @@ func LoadMigration(path, credentials string) (Snapshot, error) {
 func validSourceLocation(s Source) bool {
 	switch s.Kind {
 	case "s3", "upload":
-		return s.Region != "" && s.Bucket != "" && s.SpaceID == ""
+		return s.Region != "" && s.Bucket != "" && s.SpaceID == "" && s.ListID == ""
 	case "confluence":
 		id, err := strconv.ParseInt(s.SpaceID, 10, 64)
 		endpoint, e := url.Parse(s.Endpoint)
-		return err == nil && e == nil && id > 0 && strconv.FormatInt(id, 10) == s.SpaceID && endpoint.Path == "" && s.Region == "" && s.Bucket == "" && s.Prefix == ""
+		return err == nil && e == nil && id > 0 && strconv.FormatInt(id, 10) == s.SpaceID && endpoint.Path == "" && s.Region == "" && s.Bucket == "" && s.Prefix == "" && s.ListID == ""
+	case "sharepoint":
+		id, err := uuid.Parse(s.ListID)
+		return err == nil && id.String() == s.ListID && s.SpaceID == "" && s.Region == "" && s.Bucket == "" && s.Prefix == ""
 	default:
 		return false
 	}

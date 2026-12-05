@@ -147,3 +147,14 @@ func TestMigrationCredentialsAreMinimal(t *testing.T) {
 		t.Fatal("runtime accepted missing credentials")
 	}
 }
+
+func TestSharePointLibraryConfig(t *testing.T) {
+	for _, id := range []string{"00000000-0000-4000-8000-000000000003", "", "../library", "{00000000-0000-4000-8000-000000000003}"} {
+		c := fixtureConfig()
+		c.Sources[0] = Source{Name: "policies", Kind: "sharepoint", Endpoint: "https://sharepoint.example/sites/fixture", ListID: id, Groups: []string{"/bank/risk"}}
+		_, err := Decode(configJSON(t, c))
+		if (err == nil) != (id == "00000000-0000-4000-8000-000000000003") {
+			t.Fatal("invalid library validation", err)
+		}
+	}
+}

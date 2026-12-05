@@ -94,6 +94,9 @@ func approvedSource(declared api.KnowledgeSource, approved []IngestionSource) (w
 	if found.Source.Kind == "confluence" {
 		expected = found.Source.Endpoint + "/wiki/api/v2/spaces/" + found.Source.SpaceID
 	}
+	if found.Source.Kind == "sharepoint" {
+		expected = found.Source.Endpoint + "/_api/web/lists(guid'" + found.Source.ListID + "')"
+	}
 	if declared.URI != expected {
 		return worker.Source{}, errors.New("source location is not authorized")
 	}

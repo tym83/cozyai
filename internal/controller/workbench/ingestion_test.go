@@ -385,3 +385,19 @@ func testKnowledgeSynchronizationReadiness(t *testing.T, remote, management clie
 		}
 	}
 }
+
+func TestSharePointRequiresExactLibraryBinding(t *testing.T) {
+	k, c := ingestionFixture()
+	source := &c.Ingestion[0].Sources[0].Source
+	source.Kind, source.Endpoint, source.ListID = "sharepoint", "https://sharepoint.example/sites/fixture", "00000000-0000-4000-8000-000000000003"
+	source.Bucket, source.Region, source.Prefix = "", "", ""
+	k.Spec.Sources[0].Kind = "sharepoint"
+	k.Spec.Sources[0].URI = source.Endpoint + "/_api/web/lists(guid'" + source.ListID + "')"
+	if _, err := ingestionConfig(k, c); err != nil {
+		t.Fatal(err)
+	}
+	source.ListID = "00000000-0000-4000-8000-000000000004"
+	if _, err := ingestionConfig(k, c); err == nil {
+		t.Fatal("unapproved library accepted")
+	}
+}

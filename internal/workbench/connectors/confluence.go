@@ -22,6 +22,9 @@ import (
 const (
 	confluenceCurrent = "current"
 	htmlFormat        = "html"
+	docxFormat        = "docx"
+	pdfFormat         = "pdf"
+	markdownFormat    = "md"
 )
 
 // ConfluenceConfig binds a Cloud v2 space to provider-managed effective group identities.

@@ -761,3 +761,12 @@ raw storage HTML are supported. Pagination is bounded, durable and generation
 fenced; expired remote cursors restart scanning without deleting committed work
 or renewing ACLs. See `docs/workbench-confluence.md` for provisioning prerequisites
 and limits; attachments and Data Center are outside this connector's protocol.
+
+Workbench SharePoint sources bind a canonical library `listID` and HTTPS site
+`endpoint` to the exact declared URI `<endpoint>/_api/web/lists(guid'<listID>')`.
+Only delegated read-only source users may probe effective groups; app-only tokens
+cannot stand in for user permissions. Actual file reads, including source download
+restrictions, govern ACLs. Numeric item-ID discovery uses durable checkpoints and
+never follows remote continuation/download URLs. Provider identity integration
+must rotate projected delegated tokens before expiry and maintain exact effective
+group-user equivalence. See `docs/workbench-sharepoint.md`.

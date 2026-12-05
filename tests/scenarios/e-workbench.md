@@ -158,3 +158,13 @@ response and **60 seconds** per operation. Real Postgres restart tests preserve
 **100%** of already queued documents. Run the E5 retrieval driver above against a
 real source-group restriction change and require revocation within **900 seconds**;
 no direct index deletion. Fixture provisioning: [Confluence runbook](../../docs/workbench-confluence.md).
+
+### E5 SharePoint source boundary
+
+Require **0** grants for metadata-only users whose actual file download is denied;
+**0** app-only or expired-token probes; **0** redirect/foreign-origin downloads;
+**0** grants renewed on partial probe failure. Discovery is bounded to **250**
+items/response; response bodies **16 MiB**, requests **15 seconds**, operations
+**60 seconds**. Reader metadata must retain the exact file ETag through probes
+and fetch. Execute the E5 retrieval driver against actual source revocation with
+a **900-second** ceiling; [fixture setup](../../docs/workbench-sharepoint.md).

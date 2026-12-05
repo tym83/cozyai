@@ -105,6 +105,8 @@ func (s Snapshot) sources(transport *http.Transport) (map[string]sourceClient, e
 			c, e = connectors.NewS3(connectors.S3Config{Endpoint: source.Endpoint, Region: source.Region, Bucket: source.Bucket, Prefix: source.Prefix, Tenant: s.Config.Tenant, KnowledgeBase: s.Config.KnowledgeName, Reader: credentials.Reader, Groups: groups}, transport)
 		case "confluence":
 			c, e = connectors.NewConfluence(connectors.ConfluenceConfig{Endpoint: source.Endpoint, SpaceID: source.SpaceID, Tenant: s.Config.Tenant, KnowledgeBase: s.Config.KnowledgeName, Reader: credentials.Reader, Groups: groups}, transport)
+		case "sharepoint":
+			c, e = connectors.NewSharePoint(connectors.SharePointConfig{Endpoint: source.Endpoint, ListID: source.ListID, Tenant: s.Config.Tenant, KnowledgeBase: s.Config.KnowledgeName, Reader: credentials.Reader, Groups: groups}, transport)
 		default:
 			return nil, ErrConfig
 		}
