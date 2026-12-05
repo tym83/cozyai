@@ -198,8 +198,13 @@ jobs:
           export COZYAI_AUDIT_CONTRACT_FIXTURE="$RUNNER_TEMP/guardrails-audit.json"
           set -o pipefail
           tests/contracts/guardrails-aep-audit.sh "$PWD/.aep-contract" | tee -a guardrails-lifecycle.txt
+      - name: Object Lock backend diagnostics
+        if: failure()
+        run: docker logs guardrails-worm > guardrails-worm.log 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: guardrails-lifecycle
-          path: guardrails-lifecycle.txt
+          path: |
+            guardrails-lifecycle.txt
+            guardrails-worm.log
