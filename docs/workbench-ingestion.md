@@ -42,3 +42,45 @@ requires `COZYAI_TEST_PG_DSN`; CI's existing Postgres job supplies it. Tests use
 unique disposable schema and cover competing claims, restart, tenant isolation,
 stale generations, lease expiration, retry delay/exhaustion and periodic refresh.
 No local database/container is required for the validation-only tests.
+
+## S3 source adapter
+
+`connectors.S3` now provides bounded discovery, immutable-version fetch and fresh
+source authorization. Runtime/controller wiring is still pending. It uses the
+existing Apache-2.0 S3 client library; no MinIO server is deployed or required.
+
+The provider supplies a fixed HTTPS endpoint/region/bucket/prefix, a reader
+credential and a mapping from fully qualified Keycloak groups to **separate,
+source-scoped S3 identities representing those groups' effective rights**. These
+identities must carry the corresponding S3/KMS policies; do not map a broad
+administrator/ingestion credential to a group. The adapter rejects using the
+reader access key as a group identity. Source owners must maintain the mapping
+through their identity provisioning process. Arbitrary client-supplied mappings,
+object tags and `x-amz-meta-*` values are never authority. Source grants come from
+successful reads as the mapped source identity, including explicit IAM/bucket
+policy denies and KMS decrypt checks, rather than approximating policy JSON.
+
+Authorization performs a one-byte GET of the exact version for each mapped group,
+not just HEAD (HEAD does not establish KMS decrypt permission). AccessDenied and
+missing versions deny that group. Transient/authentication failures invalidate
+the snapshot; they do not renew old grants. The ACL timestamp precedes all probes.
+A group identity's credentials are never returned in snapshots or sent to Docling.
+The fixed destination transport rejects cross-host/protocol redirects and disables
+proxy inheritance. Server certificate verification is mandatory.
+
+Objects must have a non-null immutable version ID. Discovery streams at most
+1,000 names per call using a lexical cursor; persist the cursor only after queueing
+all references. An incomplete inventory must never be used to infer deletions.
+Fetch supports PDF/DOCX/HTML/Markdown, bounds input to 16 MiB, computes SHA-256, and
+checks that the current version is unchanged after download. Permissions must be
+read again after parsing before indexing. Empty grants or empty objects return
+no content and represent revocation. Source authorization is bounded to 60 seconds
+and at most 128 mapped groups per adapter; partition larger sources explicitly.
+These restrictions are deliberate supported-source constraints, not evidence of
+compatibility with every S3 policy or identity deployment.
+
+HTTP tests use actual signed S3 client requests against a TLS fixture: positive
+access, group revocation, spoofed metadata, changed/null versions, size limits,
+source timeout, credential/destination isolation and discovery cursor completion.
+Live IAM/KMS and source provisioning acceptance remains not run. SharePoint,
+Confluence and uploads are not implemented by this adapter.
