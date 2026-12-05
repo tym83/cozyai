@@ -110,3 +110,19 @@ an applied AEP receipt from a distinct human. See
 [stand procedure](../../docs/workbench-mlflow-acceptance.md). Fake-client negative
 checks are `TestMLflowEvidenceRejectsUnsafeAndStaleApprovals` and
 `TestMLflowDraftHasNoApprovalAuthority`; actual two-phase stand run is separate.
+
+E6 notebook renewal: `tests/notebook/test_gateway.py` runs against JupyterHub 5.4.1,
+OAuthenticator 17.3.0 and OpenAI 2.3.0. Ten concurrent refreshes for one user must
+have maximum concurrency 1. Token responses contain zero refresh tokens/auth_state;
+foreign-user scope and withdrawn groups are denied. Expired access causes the real
+OAuthenticator refresh path (old userinfo rejection, refresh grant, new userinfo).
+A 401 gateway response produces exactly one inference request, with the renewed
+user access token and configured X-Tenant even if caller headers conflict. Hub
+refresh deadline 10 s, auth-state read 5 s, client credential socket timeout 30 s.
+Mocked IdP/API tests do not replace a live notebook/Keycloak/per-user-metering run.
+
+Run `tests/e2e/workbench_notebook.py` inside each of two disposable notebook
+servers. Each must complete two distinct gateway requests across initial token
+expiry in less than 900 seconds, preserving subject and tenant and reporting
+positive usage. Compare both request IDs with the actual meter export separately;
+the driver does not infer persisted metering from a gateway usage response.

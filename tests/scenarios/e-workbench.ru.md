@@ -106,3 +106,19 @@ J4 MLflow evidence: `workbench-e2e mlflow` выполняет ноль запи�
 [Процедура стенда](../../docs/workbench-mlflow-acceptance.ru.md). Отрицательные
 fake-тесты: `TestMLflowEvidenceRejectsUnsafeAndStaleApprovals` и
 `TestMLflowDraftHasNoApprovalAuthority`; настоящий запуск обеих фаз выполняется отдельно.
+
+E6 обновление токена: `tests/notebook/test_gateway.py` использует JupyterHub 5.4.1,
+OAuthenticator 17.3.0 и OpenAI 2.3.0. Для 10 параллельных refresh одного пользователя
+максимальная одновременность — 1. В ответе ноль refresh token/auth_state; чужая
+scope и отозванные группы отклоняются. Просроченный access проходит настоящий
+refresh-путь OAuthenticator (отказ userinfo, refresh grant, новое userinfo).
+Ответ gateway 401 даёт ровно один inference-запрос с обновлённым токеном и
+настроенным X-Tenant даже при конфликтующих заголовках вызывающего кода.
+Тайм-ауты: refresh 10 с, auth state 5 с, socket timeout credentials 30 с.
+Mock IdP/API не заменяет живую проверку notebook/Keycloak/per-user metering.
+
+Запустить `tests/e2e/workbench_notebook.py` внутри двух отдельных тестовых
+notebook-серверов. Каждый должен выполнить два различных gateway-запроса до и
+после истечения исходного токена менее чем за 900 с, сохранив subject и tenant
+и получив положительный usage. Оба request ID отдельно сверить с реальной
+выгрузкой meter: usage в ответе gateway не доказывает сохранение учёта.

@@ -734,3 +734,11 @@ revoke request authority and drain old Pods before replacement. Withdrawal revok
 request authority before worker/parser cleanup and retains customer PVCs/Secrets.
 `IngestionRuntimeReady` reflects current worker progress only; overall `Ready`
 remains false pending durable source-synchronization verification.
+
+Notebook credentials: the managed Hub exposes a POST-only, own-user scoped gateway
+access-token endpoint. It refreshes IdP state and rechecks subject/allowed groups;
+refresh tokens and full auth_state never leave Hub. No gateway token is put into
+Pod environment. The mounted synchronous notebook helper fetches credentials per
+request, fixes X-Tenant and gateway origin, rejects redirects and disables automatic
+inference retries. Existing servers require one restart to receive the new scope
+and helper. Scope is `custom:cozyai:gateway-token!user`, not `admin:auth_state`.

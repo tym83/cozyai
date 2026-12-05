@@ -158,17 +158,7 @@ func notebookValues(n *api.AINotebooks, profiles []any) map[string]any {
 	if size == "" {
 		size = "10Gi"
 	}
-	// No refresh token is placed in the user pod. Expired access tokens fail closed
-	// at the gateway; refresh_pre_spawn refreshes on a subsequent server start.
-	hook := fmt.Sprintf(`async def gateway_credentials(spawner):
-    state = await spawner.user.get_auth_state()
-    if not state or not state.get("access_token"):
-        raise RuntimeError("Fresh Keycloak authentication is required")
-    spawner.environment["OPENAI_API_KEY"] = state["access_token"]
-    spawner.environment["OPENAI_BASE_URL"] = %q
-    spawner.environment["COZYAI_TENANT"] = %q
-c.Spawner.pre_spawn_hook = gateway_credentials
-`, s.GatewayURL, n.Namespace)
+	hook := notebookGatewayHook(n.Namespace, s.GatewayURL, s.Host, s.OIDC.AllowedGroups)
 	return map[string]any{
 		"hub": map[string]any{
 			"networkPolicy": notebookNetwork(s.HubEgress), imageField: image(s.HubImage), "extraEnv": map[string]any{"OAUTH_CLIENT_SECRET": secret("client-secret"), "JUPYTERHUB_CRYPT_KEY": secret("crypt-key")},
@@ -181,7 +171,7 @@ c.Spawner.pre_spawn_hook = gateway_credentials
 			"extraConfig": map[string]any{"gateway": hook},
 		},
 		"proxy":      map[string]any{"chp": map[string]any{imageField: image(s.ProxyImage)}, "service": map[string]any{"type": "ClusterIP"}},
-		"singleuser": map[string]any{"networkPolicy": notebookNetwork(s.UserEgress), "cloudMetadata": map[string]any{"blockWithIptables": false}, "profileList": profiles, "extraLabels": map[string]any{"ai.aenix.io/managed": labelTrue, "ai.aenix.io/tenant": n.Namespace, "ai.aenix.io/product": "gpupod", "ai.aenix.io/billable": labelTrue}, "storage": map[string]any{"capacity": size, "dynamic": map[string]any{"storageClass": s.EncryptedStorageClass}}, "extraPodConfig": map[string]any{"automountServiceAccountToken": false}, "cpu": map[string]any{"guarantee": int64(1), "limit": int64(4)}, "memory": map[string]any{"guarantee": "4G", "limit": "8G"}},
+		"singleuser": map[string]any{"extraFiles": map[string]any{"cozyai-notebook": map[string]any{"mountPath": "/opt/cozyai/cozyai_notebook.py", "stringData": notebookClient}}, "networkPolicy": notebookNetwork(s.UserEgress), "cloudMetadata": map[string]any{"blockWithIptables": false}, "profileList": profiles, "extraLabels": map[string]any{"ai.aenix.io/managed": labelTrue, "ai.aenix.io/tenant": n.Namespace, "ai.aenix.io/product": "gpupod", "ai.aenix.io/billable": labelTrue}, "storage": map[string]any{"capacity": size, "dynamic": map[string]any{"storageClass": s.EncryptedStorageClass}}, "extraPodConfig": map[string]any{"automountServiceAccountToken": false}, "cpu": map[string]any{"guarantee": int64(1), "limit": int64(4)}, "memory": map[string]any{"guarantee": "4G", "limit": "8G"}},
 		"cull":       map[string]any{enabledField: true, "timeout": int64(idle), "every": int64(60), "concurrency": int64(10)},
 		"prePuller":  map[string]any{"hook": map[string]any{enabledField: false}, "continuous": map[string]any{enabledField: false}},
 		"scheduling": map[string]any{"userScheduler": map[string]any{enabledField: false}, "userPlaceholder": map[string]any{enabledField: false}},

@@ -26,11 +26,32 @@ proxy и ноутбуков закреплены SHA-256; фиктивные д�
 и при необходимости учётные данные реестра. Keycloak должен отдавать полные,
 транзитивно раскрытые группы и access token с аудиторией gateway. Используются
 стабильный subject, PKCE, шифрование auth state и обновление перед запуском.
-Только access token попадает в `OPENAI_API_KEY`; refresh token остаётся в hub.
-Задаются `OPENAI_BASE_URL` и `COZYAI_TENANT`. Для пользователя нескольких
-организаций SDK должен явно передавать `X-Tenant`: OpenAI SDK сам эту переменную
-не читает. Обновление токена внутри уже работающего ноутбука **не реализовано**;
-после истечения нужен повторный вход/запуск. Gateway учитывает вызовы по subject.
+Access/refresh token остаются в зашифрованном auth state Hub и не попадают в
+окружение Pod. Узкий token-only endpoint выдаёт только access token текущего
+пользователя после refresh у IdP и проверки subject/разрешённых групп. Роли user
+и server получают `custom:cozyai:gateway-token!user`, без `admin:auth_state`.
+Параллельные ротации refresh token одного пользователя сериализуются. Cookie,
+service-token, чужое имя, Origin браузера, query и тело запроса отклоняются;
+ответ запрещает кэширование.
+
+В работающем ноутбуке используйте автоматически смонтированный helper:
+
+```python
+from cozyai_notebook import openai_client
+client = openai_client()
+client.models.list()
+```
+
+Синхронный клиент получает access token для каждого запроса и сам задаёт
+`X-Tenant`, заменяя конфликтующие заголовки. Он привязан к HTTPS gateway,
+не следует redirects и не повторяет inference автоматически. Ошибка refresh
+не приводит к использованию старого токена. Лимиты: refresh 10 с, чтение auth state
+5 с, socket timeout соединения/чтения credentials 30 с. Уже работающие серверы нужно один раз
+перезапустить для новой scope, helper и окружения. Образ ноутбука должен включать
+OpenAI/httpx (проверен OpenAI 2.3.0); пакеты при запуске не скачиваются.
+Управляемый PYTHONPATH включает `/opt/cozyai`. Корпоративные CA нужны в trust store
+Hub и ноутбука. Проверены JupyterHub 5.4.1/OAuthenticator 17.3.0 из chart 4.3.1;
+живой Keycloak-стенд ещё не пройден. Gateway учитывает вызовы по subject.
 
 По умолчанию простой — 900 секунд, проверка — каждые 60 секунд. Приостановка
 удаляет HelmRelease, а не только выключает Flux reconciliation; пользовательские
@@ -342,3 +363,15 @@ unit-тесты не подтверждают свойства инфрастр�
 
 Двухфазная read-only проверка MLflow/Model/AEP на стенде:
 [MLflow acceptance](workbench-mlflow-acceptance.ru.md).
+
+Для E6 запустите `python3 tests/e2e/workbench_notebook.py --model workbench-e2e-model`
+**внутри каждого из двух работающих тестовых notebook server** со смонтированным
+helper и одобренной публичной моделью. Tenant начинается с `tenant-workbench-e2e-`;
+до истечения access token должно оставаться 30–840 с. Драйвер вызывает gateway,
+ждёт истечения токена и повторяет вызов без рестарта/login. Нужны обновлённые
+credentials того же subject/tenant, положительный usage и два разных request ID
+за 900 с. Вывод содержит хэш subject, request ID и usage, без токенов/ответа модели.
+Отдельно сопоставьте ID и usage обоих пользователей с meter export: успешное
+обновление не доказывает сохранение учёта. Fake-тесты отклоняют старые/чужие токены,
+отсутствующий usage и повторяющиеся ID. Живой E6 ещё не запускался.
+`UserEgress` должен разрешать HTTPS к публичному notebook ingress и gateway.

@@ -31,11 +31,33 @@ Required workload Secrets:
 Keycloak must supply fully qualified, transitively expanded group membership and
 an access token whose audience is accepted by the gateway. JupyterHub uses the
 stable subject as username, PKCE, encrypted auth state and pre-spawn refresh.
-Only the access token enters `OPENAI_API_KEY`; refresh tokens stay at the hub.
-`OPENAI_BASE_URL` and `COZYAI_TENANT` are set. Multi-organization SDK callers must
-send `X-Tenant` explicitly; `COZYAI_TENANT` is not automatically read by the OpenAI
-SDK. A running notebook's access token expires normally; automatic in-session
-refresh has **not** been implemented. Restart/login obtains a fresh token.
+The Hub retains access/refresh tokens in encrypted auth state; neither enters the
+notebook Pod environment. A scoped, token-only Hub endpoint returns only the
+current user's access token after forced IdP refresh and allowed-group/subject
+checks. User and server roles receive only `custom:cozyai:gateway-token!user`,
+never `admin:auth_state`. Concurrent refresh-token rotations are serialized per user.
+The endpoint rejects cookie/service authentication, foreign user names, browser
+Origin, query strings and request bodies, and sends `Cache-Control: no-store`.
+
+Use the mounted helper in a running notebook (OpenAI Python 2.3.0 is tested):
+
+```python
+from cozyai_notebook import openai_client
+client = openai_client()
+client.models.list()
+```
+
+The synchronous client obtains an access token per request and sets `X-Tenant`
+itself, overriding conflicting caller headers. It is bound to the configured HTTPS
+gateway, rejects redirects, and disables automatic inference replay. Refresh failure
+requires login or dependency recovery, never fallback to an old token. Hub refresh
+calls have a 10-second deadline; auth-state reads five seconds; client credential
+connections/reads have a 30-second socket timeout. Existing notebook servers must be restarted once to obtain the
+new Hub token scope, helper mount and environment. The approved single-user image
+must include the OpenAI/httpx packages; no runtime package download is performed.
+`/opt/cozyai` is added through the managed PYTHONPATH. Corporate CAs must be present
+in both Hub and notebook trust stores. This integration is tested against JupyterHub
+5.4.1/OAuthenticator 17.3.0 from chart 4.3.1; it does not claim a live Keycloak stand run.
 Gateway accounting uses the user's subject rather than a shared API key.
 
 Default idle timeout is 900 seconds; culling checks every 60 seconds. Suspension
@@ -380,3 +402,16 @@ Durable source scheduling primitives and their current integration limits are de
 
 For the two-phase read-only MLflow/Model/AEP stand evidence check, see
 [MLflow acceptance](workbench-mlflow-acceptance.md).
+
+For E6, run `python3 tests/e2e/workbench_notebook.py --model workbench-e2e-model`
+**inside each of two disposable running notebook servers**, with the mounted helper
+and an already approved public test model. Tenant names must begin
+`tenant-workbench-e2e-`; configure access-token lifetime so 30–840 seconds remain.
+The driver calls the gateway, waits beyond that token's expiry, then calls again
+without restarting or logging in. It requires changed credentials for the same
+subject/tenant, positive usage and two distinct request IDs within 900 seconds.
+Output contains a subject hash, request IDs and usage, never tokens or model output.
+Compare both users' request IDs and counts against the meter export separately;
+renewal success is not evidence that accounting persisted. Fake-driver tests cover
+stale/foreign tokens, missing usage and duplicate request IDs. Live E6 remains not run.
+`UserEgress` must allow HTTPS to the public notebook ingress and gateway.

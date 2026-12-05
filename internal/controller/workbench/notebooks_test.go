@@ -89,7 +89,7 @@ func TestNotebookValues(t *testing.T) {
 		t.Fatal("image is not pinned")
 	}
 	hook := hub["extraConfig"].(map[string]any)["gateway"].(string)
-	if !strings.Contains(hook, `state["access_token"]`) || strings.Contains(hook, "refresh_token") {
+	if !strings.Contains(hook, `state.get("access_token")`) || strings.Contains(hook, "admin:auth_state") {
 		t.Fatal(hook)
 	}
 	config := hub["config"].(map[string]any)["GenericOAuthenticator"].(map[string]any)
