@@ -45,3 +45,12 @@ stand credentials or destructive source URLs are supplied.
 Automated boundary/restart tests: `go test ./internal/workbench/service
 ./internal/controller/workbench ./cmd/workbench-api`. These use HTTP/fake clients;
 the actual 180-second outage, PVC restart and SIEM/WORM checks remain stand gates.
+
+### E5 durable scheduling boundary
+
+`TestPostgresDurableQueue` in CI's Postgres job: **10** competing claimers obtain
+at most **1** live lease per document; foreign-tenant and superseded acknowledgements
+accepted: **0**; lease ceiling **300 seconds** measured by database time; retry
+backoff at most **300 seconds** and **8** attempts before retaining failed state.
+Restart must preserve the pending source revision and issue a different attempt
+UUID. These queue tests do not replace source/pipeline revocation acceptance.

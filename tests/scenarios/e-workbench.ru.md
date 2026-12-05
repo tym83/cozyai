@@ -46,3 +46,11 @@ JSON содержит `fixture` с префиксом `workbench-e2e-`, `search_
 Автотесты границы и рестарта: `go test ./internal/workbench/service
 ./internal/controller/workbench ./cmd/workbench-api` (HTTP/fake clients).
 Реальный простой 180 секунд, рестарт PVC и SIEM/WORM остаются стендовыми проверками.
+
+### E5: durable scheduling
+
+`TestPostgresDurableQueue` в Postgres job CI: из **10** конкурирующих workers
+не более **1** получает активный lease документа; чужих/устаревших подтверждений
+принято **0**. Lease — **300 секунд** по часам БД, backoff не более **300 секунд**,
+после **8** попыток сохраняется failed. После рестарта revision не теряется,
+UUID попытки меняется. Проверка очереди не заменяет приёмку отзыва прав источника.

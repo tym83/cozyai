@@ -373,3 +373,5 @@ Do not delete retained volumes until the receiver confirms ingestion and the
 organization retention policy permits it. Live disk-loss/restart/recovery,
 WORM/SIEM delivery and encryption/key-erasure drills remain acceptance gates;
 unit tests do not establish those infrastructure properties.
+
+Durable source scheduling primitives and their current integration limits are described in [workbench-ingestion.md](workbench-ingestion.md).
