@@ -1,8 +1,9 @@
 package sandbox
 
 import (
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestAgentSandboxAPIGroups(t *testing.T) {

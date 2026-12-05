@@ -17,10 +17,14 @@ func TestChartApprovalFlagAndPrivateEnvironment(t *testing.T) {
 	if len(match) == 0 {
 		t.Fatal("chart approval flag missing")
 	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []string{string(match) + "=false", string(match) + "=true", "--help"} {
 		t.Run(mode, func(t *testing.T) {
 			// #nosec G204 -- relaunch only this Go test executable with a fixed helper test selector.
-			command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestControllerFlagHelper$")
+			command := exec.CommandContext(t.Context(), executable, "-test.run=^TestControllerFlagHelper$")
 			command.Env = append(os.Environ(), "COZYAI_FLAG_HELPER="+mode, "VALKEY_URL=redis://:private-flag-sentinel@localhost:6379")
 			output, err := command.CombinedOutput()
 			if strings.Contains(string(output), "private-flag-sentinel") {
