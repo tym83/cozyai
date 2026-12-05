@@ -20,6 +20,8 @@ import (
 	"github.com/tym83/cozyai/internal/workload"
 )
 
+var errSynchronizationPending = errors.New("source synchronization pending")
+
 type sourceCredentials struct {
 	Reader connectors.Credential            `json:"reader"`
 	Groups map[string]connectors.Credential `json:"groups"`
@@ -168,6 +170,7 @@ func (r Runtime) Run(ctx context.Context) error {
 		tasks = tasks[:1]
 	}
 	tasks = append(tasks, r.inventoryTasks(sources, queue, current)...)
+	tasks = append(tasks, synchronizationTask(queue, s))
 	return runTasks(ctx, current, r.Diagnostic, r.Health, tasks)
 }
 
@@ -193,7 +196,7 @@ func runTasks(ctx context.Context, current func() error, diagnostic func(string)
 				err := work.run(taskCtx)
 				stopTask()
 				health.finish(index, time.Now(), err)
-				if err != nil && diagnostic != nil {
+				if err != nil && !errors.Is(err, errSynchronizationPending) && diagnostic != nil {
 					diagnostic(work.name)
 				}
 				if !pause(ctx, work.interval) {
@@ -293,4 +296,23 @@ func (r Runtime) inventoryTasks(sources map[string]*connectors.S3, queue ingesti
 		}})
 	}
 	return tasks
+}
+
+// Inventory completion alone cannot assert indexing completion. This independent
+// bounded database check also fails closed on configuration or credential changes.
+func synchronizationTask(queue ingestion.Queue, snapshot Snapshot) task {
+	sources := make([]string, 0, len(snapshot.Config.Sources))
+	for _, source := range snapshot.Config.Sources {
+		sources = append(sources, source.Name)
+	}
+	return task{name: "synchronization", interval: time.Second, run: func(ctx context.Context) error {
+		ready, err := queue.Synchronized(ctx, snapshot.Revision, sources)
+		if err != nil {
+			return fmt.Errorf("worker: synchronization progress: %w", err)
+		}
+		if !ready {
+			return errSynchronizationPending
+		}
+		return nil
+	}}
 }

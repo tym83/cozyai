@@ -325,3 +325,16 @@ StatefulSet revision. `Ready` remains false pending durable source-progress
 verification. Real envtest checks API acceptance of all rendered resources and
 restricted PodSecurity acceptance of the worker template; it does not execute
 StatefulSet controllers, mount Secrets/PVCs or connect to real sources.
+
+### Durable synchronization proof
+
+Worker readiness additionally queries the organization database every second with
+an independent five-second deadline. A single statement requires a completed,
+unexpired inventory for every configured source at the exact configuration and
+credential revision, plus zero pending or failed document rows for those sources.
+The predicates always include tenant and knowledge UID. Missing, partial, stale,
+foreign or superseded inventory fails closed; a running claim is still pending.
+The query exposes only a boolean and cannot renew an ACL grant. Expected pending
+work clears readiness without emitting a diagnostic every second. Database errors
+also clear readiness. Overall CR readiness remains conservative until controller
+acceptance of this synchronization proof is separately verified.

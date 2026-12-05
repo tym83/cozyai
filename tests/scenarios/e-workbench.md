@@ -90,3 +90,9 @@ new workers while old Pods remain. Withdrawal removes owned workers while
 preserving Secrets/PVCs and foreign objects. `IngestionRuntimeReady` requires
 current-generation updated/ready replica counts of two; this is not overall
 source synchronization readiness. Envtest validates restricted Pod admission.
+
+Durable ingestion readiness: query period 1 s, database deadline 5 s. All configured
+sources must have completed, unexpired inventories at the exact active revision;
+zero pending/in-flight/failed rows is required. Missing sources, changed revision,
+foreign tenant/knowledge UID and expired inventories must produce false. Exercise
+`TestPostgresDurableQueue/synchronization` against the isolated CI Postgres schema.
