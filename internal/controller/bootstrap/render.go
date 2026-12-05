@@ -76,11 +76,13 @@ func Releases(c Config, source workload.Source, cluster string) []*unstructured.
 			values["meterURL"] = c.MeterURL
 			values["tokenSecret"] = "cozyai-meter-agent"
 		}
-		spec := map[string]any{"interval": "5m", "timeout": "10m", "releaseName": release, "targetNamespace": SystemNamespace, "storageNamespace": SystemNamespace,
+		spec := map[string]any{
+			"interval": "5m", "timeout": "10m", "releaseName": release, "targetNamespace": SystemNamespace, "storageNamespace": SystemNamespace,
 			"kubeConfig": map[string]any{"secretRef": map[string]any{"name": source.SecretName, "key": source.Key}},
 			"chart":      map[string]any{"spec": map[string]any{"chart": ch.Path, "version": ch.Version, "reconcileStrategy": "Revision", "sourceRef": map[string]any{"kind": "GitRepository", "name": release}}},
 			"install":    map[string]any{"createNamespace": true, "crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}},
-			"upgrade":    map[string]any{"crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}}, "values": values}
+			"upgrade":    map[string]any{"crds": "CreateReplace", "remediation": map[string]any{"retries": int64(-1)}}, "values": values,
+		}
 		if name == "agent-sandbox" {
 			// This upstream chart uses Chart.Version verbatim as a label. Flux
 			// Revision reconciliation adds +<sha>, which is illegal in labels.
@@ -173,6 +175,7 @@ func Quotas(c Config, classes map[string]api.GPUClass) ([]client.Object, error) 
 	}
 	return out, nil
 }
+
 func namespace(name string, tenant string) *corev1.Namespace {
 	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels(tenant)}}
 }

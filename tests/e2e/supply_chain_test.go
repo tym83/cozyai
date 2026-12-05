@@ -31,6 +31,7 @@ func assetAction(t *testing.T, r *result, config map[string]any, action string) 
 	}
 	return result
 }
+
 func clonedModel(t *testing.T, r *result, tenant string, pickle bool, remoteCode string) (*crFixture, map[string]any) {
 	t.Helper()
 	api := resourceClient(t, managementConfig(t), "", "clustermodels")
@@ -58,9 +59,11 @@ func clonedModel(t *testing.T, r *result, tenant string, pickle bool, remoteCode
 	model := createCR(t, tenant, "models", "Model", map[string]any{"format": "safetensors", "trustRemoteCode": remoteCode != "", "source": map[string]any{"s3": map[string]any{"url": fmt.Sprintf("s3://%s/%s", cfg["bucket"], cfg["prefix"]), "endpoint": cfg["endpoint"], "credentialsSecretName": secret}}})
 	return model, cfg
 }
+
 func modelEndpoint(t *testing.T, model *crFixture) *crFixture {
 	return createCR(t, model.tenant, "inferenceendpoints", "InferenceEndpoint", map[string]any{"backend": "vllm", "cpu": map[string]any{"cpu": "1", "memory": "8Gi"}, "engine": map[string]any{"maxModelLen": int64(512)}, "revisions": []any{map[string]any{"name": "base", "model": map[string]any{"kind": "Model", "name": model.name}, "weight": int64(100)}}, "scaling": map[string]any{"minReplicas": int64(1), "maxReplicas": int64(1), "idleTimeout": "30s"}, "publish": map[string]any{"name": model.name, "visibility": "tenant"}})
 }
+
 func unapprovedEndpoint(t *testing.T, model *crFixture) *crFixture {
 	f := modelEndpoint(t, model)
 	poll(t, "unapproved model denied", 3*time.Minute, func() bool {
@@ -97,6 +100,7 @@ func unapprovedEndpoint(t *testing.T, model *crFixture) *crFixture {
 	}
 	return f
 }
+
 func supplyChain(t *testing.T, r *result) {
 	t.Run("pickle", func(t *testing.T) {
 		model, _ := clonedModel(t, r, "tenant-aicust1", true, "")

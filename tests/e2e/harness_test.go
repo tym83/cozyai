@@ -52,7 +52,7 @@ var suite = struct {
 func TestMain(m *testing.M) {
 	if os.Getenv("COZYAI_E2E") == "1" {
 		suite.dir = filepath.Join("out", time.Now().UTC().Format("20060102T150405.000000000Z"))
-		if err := os.MkdirAll(suite.dir, 0700); err != nil {
+		if err := os.MkdirAll(suite.dir, 0o700); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -72,7 +72,7 @@ func TestMain(m *testing.M) {
 			if err != nil {
 				panic(err)
 			}
-			if err = os.WriteFile(filepath.Join(suite.dir, id+".json"), append(b, '\n'), 0600); err != nil {
+			if err = os.WriteFile(filepath.Join(suite.dir, id+".json"), append(b, '\n'), 0o600); err != nil {
 				panic(err)
 			}
 			summary += fmt.Sprintf("| %s | %s | %s | %s | [%s.json](%s.json) |\n", id, r.Status, cell(r.Reason), cell(r.Threshold), id, id)
@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 		if len(ids) == 0 {
 			code = 1
 		}
-		if err := os.WriteFile(filepath.Join(suite.dir, "SUMMARY.md"), []byte(summary), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(suite.dir, "SUMMARY.md"), []byte(summary), 0o600); err != nil {
 			panic(err)
 		}
 	}
@@ -97,6 +97,7 @@ func catalog() []scenario {
 	}
 	return scenarios
 }
+
 func runScenario(t *testing.T, id string) {
 	t.Helper()
 	if os.Getenv("COZYAI_E2E") != "1" {
@@ -128,7 +129,7 @@ func runScenario(t *testing.T, id string) {
 		// Preserve completed evidence even if a later scenario times out.
 		data, err := json.MarshalIndent(r, "", "  ")
 		if err == nil {
-			err = os.WriteFile(filepath.Join(suite.dir, id+".json"), append(data, '\n'), 0600)
+			err = os.WriteFile(filepath.Join(suite.dir, id+".json"), append(data, '\n'), 0o600)
 		}
 		if err != nil {
 			t.Error("persist scenario result", err)
@@ -163,6 +164,7 @@ func runScenario(t *testing.T, id string) {
 	}
 	driver(t, r)
 }
+
 func componentState(component string) string {
 	if state, ok := suite.components[component]; ok {
 		return state
@@ -222,6 +224,7 @@ func deploymentState(component string) string {
 	}
 	return state
 }
+
 func kube(namespace string, args ...string) ([]byte, error) {
 	switch namespace {
 	case "cozy-ai", "tenant-aiprov", "tenant-aicust1", "tenant-aicust2":

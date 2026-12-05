@@ -21,6 +21,7 @@ import (
 func inferenceFixture(t *testing.T, label string, mutate func(map[string]any)) (dynamic.ResourceInterface, string) {
 	return inferenceFixtureForTenant(t, "tenant-aiprov", label, mutate)
 }
+
 func inferenceFixtureForTenant(t *testing.T, tenant, label string, mutate func(map[string]any)) (dynamic.ResourceInterface, string) {
 	t.Helper()
 	api := resourceClient(t, managementConfig(t), "tenant-aiprov", "inferenceendpoints")
@@ -49,6 +50,7 @@ func inferenceFixtureForTenant(t *testing.T, tenant, label string, mutate func(m
 	t.Cleanup(func() { (&crFixture{api: api, name: name, tenant: tenant, t: t}).remove() })
 	return api, name
 }
+
 func endpointState(t *testing.T, api dynamic.ResourceInterface, name, state string, timeout time.Duration) {
 	t.Helper()
 	poll(t, "endpoint "+state, timeout, func() bool {
@@ -65,6 +67,7 @@ func endpointState(t *testing.T, api dynamic.ResourceInterface, name, state stri
 		return value == state
 	})
 }
+
 func singleActivation(t *testing.T, r *result) {
 	api, name := inferenceFixture(t, "a3", nil)
 	endpointState(t, api, name, "Idle", 5*time.Minute)
@@ -167,6 +170,7 @@ func singleActivation(t *testing.T, r *result) {
 		})
 	}
 }
+
 func zeroGPUQuota(t *testing.T) {
 	t.Helper()
 	k, err := kubernetes.NewForConfig(managementConfig(t))
@@ -188,6 +192,7 @@ func zeroGPUQuota(t *testing.T) {
 		}
 	})
 }
+
 func canary(t *testing.T, r *result) {
 	api, name := inferenceFixture(t, "a9", func(spec map[string]any) {
 		spec["scaling"].(map[string]any)["minReplicas"] = int64(1)

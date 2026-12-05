@@ -32,13 +32,16 @@ func config() Config {
 	}
 	return c
 }
+
 func cm(c Config) *corev1.ConfigMap {
 	b, _ := json.Marshal(c)
 	return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: c.Tenant, Namespace: "cozy-ai", Labels: map[string]string{Label: "true"}}, Data: map[string]string{"config.json": string(b)}}
 }
+
 func catalog() map[string]api.GPUClass {
 	return map[string]api.GPUClass{"h100": {ObjectMeta: metav1.ObjectMeta{Name: "h100"}, Spec: api.GPUClassSpec{Source: api.GPUClassSource{DevicePlugin: &api.DevicePluginSource{ResourceName: "nvidia.com/gpu"}}}}}
 }
+
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -64,6 +67,7 @@ func TestParse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestReleases(t *testing.T) {
 	c := config()
 	original := config()
@@ -123,6 +127,7 @@ func TestReleases(t *testing.T) {
 		t.Fatal("Kueue may manage system namespace")
 	}
 }
+
 func TestQuotaBudgetChange(t *testing.T) {
 	for _, n := range []int64{0, 1, 8} {
 		c := config()
@@ -160,6 +165,7 @@ func TestReconcileAndCredentials(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) { testReconcileAndCredentials(t, kind) })
 	}
 }
+
 func testReconcileAndCredentials(t *testing.T, kind workload.Kind) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()

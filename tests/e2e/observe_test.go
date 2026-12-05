@@ -53,6 +53,7 @@ func usageDB(t *testing.T) *pgxpool.Pool {
 	}
 	return pool
 }
+
 func forward(t *testing.T, namespace, target string, remote int) int {
 	t.Helper()
 	switch namespace {
@@ -88,6 +89,7 @@ func forward(t *testing.T, namespace, target string, remote int) int {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
 func poll(t *testing.T, label string, timeout time.Duration, check func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -100,5 +102,4 @@ func poll(t *testing.T, label string, timeout time.Duration, check func() bool) 
 		}
 		time.Sleep(time.Second)
 	}
-
 }

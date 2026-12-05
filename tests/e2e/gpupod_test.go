@@ -40,6 +40,7 @@ func createCR(t *testing.T, tenant, resource, kind string, spec map[string]any) 
 	t.Cleanup(func() { f.remove() })
 	return f
 }
+
 func (f *crFixture) remove() {
 	f.t.Helper()
 	ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -76,6 +77,7 @@ func (f *crFixture) get() *unstructured.Unstructured {
 	}
 	return obj
 }
+
 func (f *crFixture) phase(phase string) *unstructured.Unstructured {
 	f.t.Helper()
 	var obj *unstructured.Unstructured
@@ -86,6 +88,7 @@ func (f *crFixture) phase(phase string) *unstructured.Unstructured {
 	})
 	return obj
 }
+
 func (f *crFixture) patch(spec map[string]any) {
 	f.t.Helper()
 	raw, _ := json.Marshal(map[string]any{"spec": spec})
@@ -95,6 +98,7 @@ func (f *crFixture) patch(spec map[string]any) {
 		f.t.Fatal(err)
 	}
 }
+
 func (f *crFixture) exec(args ...string) []byte {
 	f.t.Helper()
 	obj := f.get()
@@ -121,6 +125,7 @@ func gpuFixture(t *testing.T, tenant, volume string, requested ...int64) *crFixt
 	}
 	return createCR(t, tenant, "gpupods", "GPUPod", spec)
 }
+
 func placement(t *testing.T, r *result) {
 	rawLock, err := os.ReadFile("fixtures/workers.lock.json")
 	if err != nil {
@@ -173,6 +178,7 @@ func placement(t *testing.T, r *result) {
 		}
 	}
 }
+
 func volumePersistence(t *testing.T, r *result) {
 	volume := createCR(t, "tenant-aicust1", "networkvolumes", "NetworkVolume", map[string]any{"size": "1Gi"})
 	f := gpuFixture(t, "tenant-aicust1", volume.name)
@@ -218,6 +224,7 @@ func volumePersistence(t *testing.T, r *result) {
 		t.Error("persistent marker changed after resume")
 	}
 }
+
 func tenantIsolation(t *testing.T, r *result) {
 	for _, source := range []string{"tenant-aicust1", "tenant-aicust2"} {
 		t.Run(source, func(t *testing.T) {
@@ -251,6 +258,7 @@ func tenantIsolation(t *testing.T, r *result) {
 		})
 	}
 }
+
 func init() {
 	drivers["C1"] = placement
 	drivers["C3"] = volumePersistence

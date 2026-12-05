@@ -41,6 +41,7 @@ func bucketConfig(t *testing.T) map[string]any {
 	}
 	return map[string]any{"endpoint": endpoint, "bucket": string(secret.Data["bucketName"]), "accessKey": string(secret.Data["accessKey"]), "secretKey": string(secret.Data["secretKey"]), "prefix": fmt.Sprintf("e2e-fixtures/%d", time.Now().UnixNano())}
 }
+
 func bucketSourceSecret(t *testing.T, tenant string, cfg map[string]any) string {
 	t.Helper()
 	k, err := kubernetes.NewForConfig(managementConfig(t))
@@ -63,6 +64,7 @@ func bucketSourceSecret(t *testing.T, tenant string, cfg map[string]any) string 
 	})
 	return name
 }
+
 func approveModel(t *testing.T, f *crFixture, remote bool) string {
 	t.Helper()
 	digest := ""
@@ -75,6 +77,7 @@ func approveModel(t *testing.T, f *crFixture, remote bool) string {
 	f.phase("Ready")
 	return digest
 }
+
 func lora(t *testing.T, r *result) {
 	cfg := bucketConfig(t)
 	raw, err := os.ReadFile("fixtures/adapters.lock.json")

@@ -119,6 +119,7 @@ func keyRevocation(t *testing.T, r *result) {
 		})
 	}
 }
+
 func databaseReadProbe(port int, token string, timeout time.Duration) (int, error) {
 	ctx, c := context.WithTimeout(context.Background(), timeout)
 	defer c()
@@ -136,6 +137,7 @@ func databaseReadProbe(port int, token string, timeout time.Duration) (int, erro
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<20))
 	return response.StatusCode, nil
 }
+
 func denyGatewayDatabase(t *testing.T) {
 	t.Helper()
 	d, err := dynamic.NewForConfig(managementConfig(t))
@@ -158,6 +160,7 @@ func denyGatewayDatabase(t *testing.T) {
 		}
 	})
 }
+
 func modelIsolation(t *testing.T, r *result) {
 	private := map[string]string{}
 	for _, tenant := range []string{"tenant-aicust1", "tenant-aicust2"} {

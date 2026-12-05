@@ -101,6 +101,7 @@ func decimal(t *testing.T, s string) *big.Rat {
 	}
 	return v
 }
+
 func exportParity(t *testing.T, r *result) {
 	token := billingToken(t)
 	tenant := "tenant-aicust1"

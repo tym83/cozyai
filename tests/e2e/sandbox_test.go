@@ -27,6 +27,7 @@ func sandboxFixture(t *testing.T, warm int64) *crFixture {
 	}
 	return createCR(t, "tenant-aicust1", "sandboxpools", "SandboxPool", map[string]any{"image": images["sandbox"], "resources": map[string]any{"cpu": "100m", "memory": "128Mi"}, "warmPool": map[string]any{"size": warm, "replenishPerMinute": int64(20)}, "runtime": "runc", "idleTimeout": "10m", "maxLifetime": "30m"})
 }
+
 func sandboxWarm(t *testing.T, f *crFixture, count int64) {
 	poll(t, "sandbox warm capacity", 5*time.Minute, func() bool {
 		obj := f.get()
@@ -61,6 +62,7 @@ func claimSandbox(t *testing.T, f *crFixture, key string) sandboxSession {
 	})
 	return session
 }
+
 func (s sandboxSession) ready(t *testing.T) {
 	poll(t, "claimed sandbox ready", 2*time.Minute, func() bool {
 		ctx, c := context.WithTimeout(context.Background(), 10*time.Second)
@@ -75,6 +77,7 @@ func (s sandboxSession) ready(t *testing.T) {
 		return code == 200
 	})
 }
+
 func (s sandboxSession) exec(t *testing.T, command ...string) string {
 	t.Helper()
 	ctx, c := context.WithTimeout(context.Background(), time.Minute)
@@ -109,6 +112,7 @@ func (s sandboxSession) exec(t *testing.T, command ...string) string {
 	}
 	return out.String()
 }
+
 func sandboxIsolation(t *testing.T, r *result) {
 	f := sandboxFixture(t, 2)
 	f.patch(map[string]any{"egress": map[string]any{"allowedDomains": []any{"example.org"}}})
@@ -166,6 +170,7 @@ print(json.dumps({'access':result,'errors':errors}))`
 		t.Error("foreign sandbox token did not fail authorization")
 	}
 }
+
 func sandboxQuota(t *testing.T, r *result) {
 	f := sandboxFixture(t, 0)
 	var ns string

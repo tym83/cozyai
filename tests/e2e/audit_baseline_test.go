@@ -13,14 +13,16 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-type auditSpan struct{ Start, End time.Time }
-type auditRecord struct {
-	APIVersion, Stage, Verb, AuditID string
-	StageTimestamp                   time.Time
-	ObjectRef                        struct{ Resource, Namespace, UID string }
-	ResponseObject                   json.RawMessage
-	ResponseStatus                   struct{ Code int }
-}
+type (
+	auditSpan   struct{ Start, End time.Time }
+	auditRecord struct {
+		APIVersion, Stage, Verb, AuditID string
+		StageTimestamp                   time.Time
+		ObjectRef                        struct{ Resource, Namespace, UID string }
+		ResponseObject                   json.RawMessage
+		ResponseStatus                   struct{ Code int }
+	}
+)
 
 // Only independent API-server response objects supply runtime timestamps.
 // Container restarts retain separate spans; node reservations can reopen.

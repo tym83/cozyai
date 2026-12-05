@@ -116,6 +116,7 @@ func independentLifetimes(t *testing.T, tenant string, from, to time.Time) map[s
 	}
 	return observed
 }
+
 func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, strict bool) {
 	baseline := independentLifetimes(t, tenant, from, to)
 	// The privileged guest Job records its restored wall clock immediately before
@@ -222,6 +223,7 @@ func auditDrift(t *testing.T, r *result, tenant string, from, to time.Time, stri
 		}
 	}
 }
+
 func dailyReconciliation(t *testing.T, r *result) {
 	to := time.Now().UTC().Truncate(24 * time.Hour)
 	from := to.Add(-24 * time.Hour)

@@ -25,6 +25,7 @@ func configuredLoad(t *testing.T, r *result, key string, config map[string]any) 
 	r.Measured["load"] = result
 	return result
 }
+
 func distributedLimits(t *testing.T, r *result) {
 	k, err := kubernetes.NewForConfig(managementConfig(t))
 	if err != nil {
@@ -136,6 +137,7 @@ func distributedLimits(t *testing.T, r *result) {
 		})
 	}
 }
+
 func tokenPrices(t *testing.T, model string) (*big.Rat, *big.Rat) {
 	t.Helper()
 	api := resourceClient(t, managementConfig(t), "tenant-aiprov", "ratecards")

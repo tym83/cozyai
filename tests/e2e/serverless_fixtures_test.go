@@ -84,6 +84,7 @@ func serverlessFixture(t *testing.T, tenant, sdk string, stream bool, min, max i
 	}
 	return f
 }
+
 func (f *slsFixture) call(t *testing.T, method, path string, body any) map[string]any {
 	t.Helper()
 	ctx, c := context.WithTimeout(context.Background(), 150*time.Second)
@@ -98,6 +99,7 @@ func (f *slsFixture) call(t *testing.T, method, path string, body any) map[strin
 	}
 	return v
 }
+
 func (f *slsFixture) submit(t *testing.T, input map[string]any, extra map[string]any) string {
 	t.Helper()
 	body := map[string]any{"input": input}
@@ -111,6 +113,7 @@ func (f *slsFixture) submit(t *testing.T, input map[string]any, extra map[string
 	}
 	return id
 }
+
 func (f *slsFixture) state(t *testing.T, id, state string, timeout time.Duration) map[string]any {
 	t.Helper()
 	var v map[string]any
@@ -131,6 +134,7 @@ func (f *slsFixture) state(t *testing.T, id, state string, timeout time.Duration
 	})
 	return v
 }
+
 func (f *slsFixture) pods(t *testing.T) []corev1.Pod {
 	t.Helper()
 	ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
@@ -141,6 +145,7 @@ func (f *slsFixture) pods(t *testing.T) []corev1.Pod {
 	}
 	return pods.Items
 }
+
 func runSDKMatrix(t *testing.T, r *result) {
 	for _, sdk := range []string{"2.2.1", "2.3.0", "2.4.1"} {
 		t.Run(sdk, func(t *testing.T) {

@@ -22,8 +22,10 @@ type roleCell struct {
 	Allow    bool   `json:"expectedAllow"`
 }
 
-var tenantWritable = map[string]bool{"models": true, "inferenceendpoints": true, "serverlessendpoints": true, "gpupods": true, "networkvolumes": true, "sandboxpools": true, "apikeys": true}
-var publicCatalog = map[string]bool{"clustermodels": true, "gpuclasses": true, "gpupodtemplates": true, "ratecards": true}
+var (
+	tenantWritable = map[string]bool{"models": true, "inferenceendpoints": true, "serverlessendpoints": true, "gpupods": true, "networkvolumes": true, "sandboxpools": true, "apikeys": true}
+	publicCatalog  = map[string]bool{"clustermodels": true, "gpuclasses": true, "gpupodtemplates": true, "ratecards": true}
+)
 
 func roleMatrix() []roleCell {
 	var cells []roleCell
@@ -49,6 +51,7 @@ func roleMatrix() []roleCell {
 	}
 	return cells
 }
+
 func TestLocalRoleMatrix(t *testing.T) {
 	cells := roleMatrix()
 	if len(cells) != 1120 {
@@ -68,6 +71,7 @@ func TestLocalRoleMatrix(t *testing.T) {
 		}
 	}
 }
+
 func TestR_RoleMatrix(t *testing.T) {
 	if suite.dir == "" {
 		t.Skip("stand access disabled")
@@ -84,7 +88,7 @@ func TestR_RoleMatrix(t *testing.T) {
 	})
 	cells := roleMatrix()
 	b, _ := json.MarshalIndent(cells, "", "  ")
-	if err := os.WriteFile(filepath.Join(suite.dir, "R-matrix.json"), b, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(suite.dir, "R-matrix.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	identities := map[string]*rest.Config{}
@@ -101,7 +105,7 @@ func TestR_RoleMatrix(t *testing.T) {
 	observed := []observation{}
 	t.Cleanup(func() {
 		b, _ := json.MarshalIndent(observed, "", "  ")
-		if err := os.WriteFile(filepath.Join(suite.dir, "R-observed.json"), b, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(suite.dir, "R-observed.json"), b, 0o600); err != nil {
 			t.Error(err)
 		}
 	})

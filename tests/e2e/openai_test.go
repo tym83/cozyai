@@ -47,6 +47,7 @@ func tenantRequest(ctx context.Context, tenant, token, method, path string, body
 	}
 	return resp.StatusCode, raw, err
 }
+
 func issueKey(t *testing.T, tenant string, allowed []string, limits map[string]any) (string, string, string) {
 	t.Helper()
 	identity := realIdentity(t, tenant, "tenant-admin")
@@ -78,9 +79,11 @@ func issueKey(t *testing.T, tenant string, allowed []string, limits map[string]a
 	})
 	return key.Key, key.ID, identity.BearerToken
 }
+
 func sdkClient(key string) openai.Client {
 	return openai.NewClient(option.WithAPIKey(key), option.WithBaseURL(publicBase+"/v1"), option.WithMaxRetries(0), option.WithHTTPClient(&http.Client{Timeout: 150 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}))
 }
+
 func openAICompatibility(t *testing.T, r *result) {
 	key, _, _ := issueKey(t, "tenant-aicust1", nil, nil)
 	client := sdkClient(key)

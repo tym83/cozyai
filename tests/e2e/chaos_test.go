@@ -78,6 +78,7 @@ func disposableNode(t *testing.T) (string, corev1.Node) {
 	}
 	return pool, node
 }
+
 func containsPool(name, pool string) bool {
 	for i := 0; i+len(pool) <= len(name); i++ {
 		if name[i:i+len(pool)] == pool {
@@ -116,6 +117,7 @@ func scopedChaosToken(t *testing.T, k kubernetes.Interface, namespace, name stri
 	}
 	return token.Status.Token
 }
+
 func encodedCA(t *testing.T, cfg *rest.Config) string {
 	t.Helper()
 	data := cfg.CAData
@@ -154,8 +156,10 @@ func meterChaos(t *testing.T, r *result) {
 	automount := false
 	probe, err := probeClient.CoreV1().Pods(probeNS).Create(probeCtx, &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "audit-probe"},
-		Spec: corev1.PodSpec{NodeName: "cozyai-e2e-nonexistent-audit-node", AutomountServiceAccountToken: &automount,
-			Containers: []corev1.Container{{Name: "probe", Image: "registry.k8s.io/pause:3.10"}}},
+		Spec: corev1.PodSpec{
+			NodeName: "cozyai-e2e-nonexistent-audit-node", AutomountServiceAccountToken: &automount,
+			Containers: []corev1.Container{{Name: "probe", Image: "registry.k8s.io/pause:3.10"}},
+		},
 	}, metav1.CreateOptions{})
 	if err != nil {
 		t.Fatal(err)

@@ -1,8 +1,9 @@
 package main
 
 import (
-	coordinationv1 "k8s.io/api/coordination/v1"
 	"testing"
+
+	coordinationv1 "k8s.io/api/coordination/v1"
 )
 
 func TestControllerLeaseCacheScope(t *testing.T) {

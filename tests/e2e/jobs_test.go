@@ -154,6 +154,7 @@ func pythonJob(t *testing.T, r *result, script string, config any, key string, d
 	t.Fatal("Job failed without a structured result; credentials and raw logs redacted")
 	return nil
 }
+
 func loadJob(t *testing.T, r *result, key, model string, n, concurrency int, simultaneous bool, during ...func()) loadResult {
 	config := map[string]any{"url": publicBase + "/v1/chat/completions", "requests": n, "concurrency": concurrency, "simultaneous": simultaneous, "timeout": 135, "body": map[string]any{"model": model, "messages": []any{map[string]any{"role": "user", "content": "Say hello."}}, "max_tokens": 16, "stream": true, "stream_options": map[string]any{"include_usage": true}}}
 	raw := pythonJob(t, r, loadScript, config, key, 25*time.Minute, during...)

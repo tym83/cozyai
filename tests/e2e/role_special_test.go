@@ -25,9 +25,11 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 )
 
-var roleRoot *testing.T
-var execAttempts = map[string]bool{}
-var execTargets = map[string]*rest.Config{}
+var (
+	roleRoot     *testing.T
+	execAttempts = map[string]bool{}
+	execTargets  = map[string]*rest.Config{}
+)
 
 func execTarget(t *testing.T, tenant string) *rest.Config {
 	t.Helper()
@@ -65,6 +67,7 @@ func execTarget(t *testing.T, tenant string) *rest.Config {
 	execTargets[tenant] = cfg
 	return cfg
 }
+
 func specialRoleProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

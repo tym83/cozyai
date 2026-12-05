@@ -74,6 +74,7 @@ func cancelRetry(t *testing.T, r *result) {
 	r.Measured["queuedCancelled"] = true
 	r.Measured["retryCompleted"] = true
 }
+
 func leaseRecovery(t *testing.T, r *result) {
 	f := serverlessFixture(t, "tenant-aicust1", "2.4.1", false, 0, 1)
 	id := f.submit(t, map[string]any{"sleep": 20}, nil)
@@ -98,6 +99,7 @@ func leaseRecovery(t *testing.T, r *result) {
 		t.Errorf("attempts=%d completed=%d", attempts, completed)
 	}
 }
+
 func busyWorkerDrain(t *testing.T, r *result) {
 	f := serverlessFixture(t, "tenant-aicust1", "2.4.1", false, 0, 2)
 	busy := f.submit(t, map[string]any{"sleep": 30}, nil)
@@ -143,6 +145,7 @@ func busyWorkerDrain(t *testing.T, r *result) {
 	}
 	poll(t, "workers scale to zero", time.Minute, func() bool { return len(f.pods(t)) == 0 })
 }
+
 func restartPersistence(t *testing.T, r *result) {
 	f := serverlessFixture(t, "tenant-aicust1", "2.4.1", false, 0, 2)
 	ids := []string{}
@@ -175,6 +178,7 @@ func restartPersistence(t *testing.T, r *result) {
 		t.Error("restart lost or duplicated jobs")
 	}
 }
+
 func init() {
 	drivers["B2"] = cancelRetry
 	drivers["B3"] = leaseRecovery

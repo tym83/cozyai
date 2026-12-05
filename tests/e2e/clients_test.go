@@ -35,6 +35,7 @@ func managementConfig(t *testing.T) *rest.Config {
 	cfg.Timeout = 20 * time.Second
 	return cfg
 }
+
 func realIdentity(t *testing.T, ns, role string) *rest.Config {
 	t.Helper()
 	admin := managementConfig(t)
@@ -141,6 +142,7 @@ func resourceClient(t *testing.T, cfg *rest.Config, ns, resource string) dynamic
 	}
 	return c.Resource(gvr).Namespace(ns)
 }
+
 func roleFixture(resource, name, ns string) *unstructured.Unstructured {
 	kinds := map[string]string{"models": "Model", "clustermodels": "ClusterModel", "modelapprovals": "ModelApproval", "inferenceendpoints": "InferenceEndpoint", "serverlessendpoints": "ServerlessEndpoint", "gpupods": "GPUPod", "networkvolumes": "NetworkVolume", "sandboxpools": "SandboxPool", "apikeys": "APIKey", "usagepolicies": "UsagePolicy", "ratecards": "RateCard", "gpuclasses": "GPUClass", "gpupodtemplates": "GPUPodTemplate"}
 	model := map[string]any{"name": "e2e-absent", "kind": "Model"}
@@ -172,6 +174,7 @@ func roleFixture(resource, name, ns string) *unstructured.Unstructured {
 	_ = json.Unmarshal(b, &obj)
 	return &obj
 }
+
 func crudProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, error) {
 	t.Helper()
 	name := fmt.Sprintf("e2e-r-%d", time.Now().UnixNano())

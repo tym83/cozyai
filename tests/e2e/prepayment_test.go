@@ -33,6 +33,7 @@ func setBalance(t *testing.T, token, tenant, target string) {
 	}
 	billingCall(t, token, "POST", "/v1/billing/balance-updates", map[string]any{"idempotencyKey": fmt.Sprintf("e2e-adjust-%d", time.Now().UnixNano()), "tenant": tenant, "kind": "adjustment", "amount": difference.FloatString(9), "currency": "USD", "source": "e2e-acceptance"})
 }
+
 func prepaidFixture(t *testing.T, tenant string) (*crFixture, string) {
 	t.Helper()
 	token := billingToken(t)
@@ -82,6 +83,7 @@ func prepaidFixture(t *testing.T, tenant string) (*crFixture, string) {
 	}
 	return &crFixture{api: api, name: "default", tenant: tenant, t: t}, token
 }
+
 func prepayment(t *testing.T, r *result) {
 	tenant := "tenant-aicust1"
 	policy, token := prepaidFixture(t, tenant)
@@ -141,6 +143,7 @@ func prepayment(t *testing.T, r *result) {
 	setBalance(t, token, tenant, "3")
 	f.phase("Running")
 }
+
 func policyThreshold(t *testing.T, p *crFixture, suspend bool) {
 	t.Helper()
 	var thresholds any = []any{}

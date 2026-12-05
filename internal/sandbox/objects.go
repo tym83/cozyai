@@ -28,6 +28,7 @@ func GVK(kind string) schema.GroupVersionKind {
 	}
 	return schema.GroupVersionKind{Group: group, Version: "v1beta1", Kind: kind}
 }
+
 func Object(kind, ns, name string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{Object: map[string]any{}}
 	u.SetGroupVersionKind(GVK(kind))
@@ -35,13 +36,15 @@ func Object(kind, ns, name string) *unstructured.Unstructured {
 	u.SetName(name)
 	return u
 }
+
 func List(kind string) *unstructured.UnstructuredList {
 	u := &unstructured.UnstructuredList{}
 	u.SetGroupVersionKind(GVK(kind + "List"))
 	return u
 }
 func Name(p *api.SandboxPool) string { return "pool-" + string(p.UID) }
-func Hash(token string) string       { h := sha256.Sum256([]byte(token)); return hex.EncodeToString(h[:]) }
+func Hash(token string) string { h := sha256.Sum256([]byte(token)); return hex.EncodeToString(h[:]) }
+
 func Durations(p *api.SandboxPool) (time.Duration, time.Duration) {
 	idle, life := p.Spec.IdleTimeout.Duration, p.Spec.MaxLifetime.Duration
 	if idle <= 0 {

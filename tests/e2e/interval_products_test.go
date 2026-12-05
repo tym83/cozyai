@@ -39,6 +39,7 @@ func virtualMachineFixture(t *testing.T) string {
 	})
 	return name
 }
+
 func intervalLifecycle(t *testing.T, r *result, product string, start time.Time, stop func()) {
 	t.Helper()
 	db := usageDB(t)
@@ -106,6 +107,7 @@ func intervalLifecycle(t *testing.T, r *result, product string, start time.Time,
 	}
 	r.Measured[product] = closed
 }
+
 func intervalProducts(t *testing.T, r *result) {
 	t.Run("gpu-pod", func(t *testing.T) {
 		start := time.Now()

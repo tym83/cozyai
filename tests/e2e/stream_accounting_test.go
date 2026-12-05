@@ -63,6 +63,7 @@ func streamDrain(t *testing.T, r *result) {
 	}
 	endpointState(t, api, name, "Idle", time.Minute)
 }
+
 func tokenAccounting(t *testing.T, r *result) {
 	db := usageDB(t)
 	key, id, _ := issueKey(t, "tenant-aicust1", nil, map[string]any{"tokensPerMinute": 1000000})

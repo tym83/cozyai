@@ -91,6 +91,7 @@ func fluxFixture(t *testing.T, path string, remote bool) {
 		return false
 	})
 }
+
 func consumerKey(t *testing.T, namespace string) string {
 	t.Helper()
 	var key string
@@ -109,6 +110,7 @@ func consumerKey(t *testing.T, namespace string) string {
 	})
 	return key
 }
+
 func keyHTTP(t *testing.T, key string) int {
 	t.Helper()
 	ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
@@ -119,6 +121,7 @@ func keyHTTP(t *testing.T, key string) int {
 	}
 	return code
 }
+
 func gitopsRebuild(t *testing.T, r *result) {
 	fluxFixture(t, "workload", true)
 	fluxFixture(t, "rebuild", false)
@@ -175,6 +178,7 @@ func gitopsRebuild(t *testing.T, r *result) {
 	r.Measured["oldKeyFingerprint"] = hex.EncodeToString(first[:])
 	r.Measured["newKeyFingerprint"] = hex.EncodeToString(second[:])
 }
+
 func gitopsOwnership(t *testing.T, r *result) {
 	token := realIdentity(t, "tenant-aicust1", "tenant-admin").BearerToken
 	ctx, c := context.WithTimeout(context.Background(), 30*time.Second)

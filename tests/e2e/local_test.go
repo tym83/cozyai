@@ -26,6 +26,7 @@ func TestLocalCatalog(t *testing.T) {
 		}
 	}
 }
+
 func TestLocalNamespaceGuard(t *testing.T) {
 	for _, ns := range []string{"default", "tenant-root", "tenant-acme", "kube-system", ""} {
 		if _, err := kube(ns, "get", "pods"); err == nil {
@@ -33,6 +34,7 @@ func TestLocalNamespaceGuard(t *testing.T) {
 		}
 	}
 }
+
 func TestLocalHTTPRedirectDoesNotLeakKey(t *testing.T) {
 	reached := false
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
@@ -44,6 +46,7 @@ func TestLocalHTTPRedirectDoesNotLeakKey(t *testing.T) {
 		t.Fatalf("redirect leaked credentials: code=%d error=%v reached=%v", code, err, reached)
 	}
 }
+
 func TestLocalHTTPBoundedBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(strings.Repeat("x", (4<<20)+1))) }))
 	defer server.Close()

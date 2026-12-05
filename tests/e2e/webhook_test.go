@@ -104,6 +104,7 @@ func webhookReceiver(t *testing.T, tenant string) (string, func() map[string]web
 	poll(t, "public webhook receiver positive control", 2*time.Minute, func() bool { return evidence() != nil })
 	return publicBase + path, evidence
 }
+
 func webhookRetry(t *testing.T, r *result) {
 	f := serverlessFixture(t, "tenant-aicust1", "2.4.1", false, 0, 1)
 	url, observe := webhookReceiver(t, f.tenant)

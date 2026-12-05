@@ -72,6 +72,7 @@ func serverlessJourney(t *testing.T, r *result) {
 	r.Measured["scale"] = []int{0, maxPods, 0}
 	r.Measured["closedWorkerIntervals"] = intervals
 }
+
 func tokenJourney(t *testing.T, r *result) {
 	key, id, _ := issueKey(t, "tenant-aicust1", []string{"e2e-qwen"}, map[string]any{"requestsPerMinute": 60, "tokensPerMinute": 10000})
 	client := sdkClient(key)
