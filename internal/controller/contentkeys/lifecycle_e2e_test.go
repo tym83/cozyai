@@ -12,9 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tym83/cozyai/internal/contentlog"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/store/pgtest"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +20,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	"github.com/tym83/cozyai/internal/contentlog"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/store/pgtest"
 )
 
 type outageTransport struct {
@@ -45,7 +46,7 @@ func TestKubernetesContentLifecycle(t *testing.T) {
 	}
 	pool := pgtest.Pool(t)
 	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte(os.Getenv("COZYAI_TEST_OPENBAO_TOKEN")), 0600); err != nil {
+	if err := os.WriteFile(token, []byte(os.Getenv("COZYAI_TEST_OPENBAO_TOKEN")), 0o600); err != nil { // #nosec G703 -- Path is supplied by the isolated test runner, never an HTTP caller.
 		t.Fatal(err)
 	}
 	transport := &outageTransport{base: http.DefaultTransport}
@@ -78,12 +79,18 @@ func TestKubernetesContentLifecycle(t *testing.T) {
 	})
 	wait := func(label string, condition func() bool) {
 		t.Helper()
+		ticker := time.NewTicker(200 * time.Millisecond)
+		defer ticker.Stop()
 		deadline := time.Now().Add(60 * time.Second)
 		for time.Now().Before(deadline) {
 			if condition() {
 				return
 			}
-			time.Sleep(200 * time.Millisecond)
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
 		t.Fatalf("%s did not converge within 60s", label)
 	}

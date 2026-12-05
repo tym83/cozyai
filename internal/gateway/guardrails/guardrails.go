@@ -97,6 +97,7 @@ func (h *HTTP) failure(ctx context.Context, r Request, err error) (Decision, err
 	return Decision{}, err
 }
 
+// StreamBudget returns the sensitive-response buffering deadline.
 func (h *HTTP) StreamBudget(ctx context.Context, tenant, model string) (time.Duration, error) {
 	d, err := h.Check(ctx, Request{Phase: "policy", Tenant: tenant, Model: model, Body: json.RawMessage(`{}`)})
 	if err != nil {

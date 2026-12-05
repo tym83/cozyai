@@ -18,7 +18,7 @@ func TestContentRejectsUnstructuredAuditReferences(t *testing.T) {
 	} {
 		// Nil dependencies prove validation precedes identity, DB and audit access.
 		handler := ContentHandler{}
-		req := httptest.NewRequest("GET", "/", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		req.SetPathValue("tenant", tc.tenant)
 		req.SetPathValue("id", tc.id)
 		response := httptest.NewRecorder()

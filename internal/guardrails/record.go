@@ -3,19 +3,23 @@ package guardrails
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
 
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/contentlog"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/contentlog"
 )
 
+// ContentFinalizer prevents deletion before content keys are fenced and destroyed.
 const ContentFinalizer = "ai.aenix.io/content-key"
 
+// SystemGVK identifies the authoritative content logging policy object.
 var SystemGVK = schema.GroupVersionKind{Group: "ai.aenix.io", Version: "v1alpha1", Kind: "AISystem"}
 
 // ContentRecorder reads logging policy from the authoritative AISystem on every
@@ -25,6 +29,7 @@ type ContentRecorder struct {
 	Store  *contentlog.Store
 }
 
+// Record applies the current system logging and retention policy.
 func (r ContentRecorder) Record(ctx context.Context, req Request, p ai.AIGuardrails, action string) error {
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(SystemGVK)
@@ -58,5 +63,9 @@ func (r ContentRecorder) Record(ctx context.Context, req Request, p ai.AIGuardra
 	if mode == "" {
 		mode = "hashed"
 	}
-	return r.Store.Write(ctx, contentlog.System{UID: string(obj.GetUID()), Tenant: req.Tenant, Name: obj.GetName(), Mode: mode, Retention: time.Duration(days) * 24 * time.Hour}, req.Phase, action, req.Body)
+	err = r.Store.Write(ctx, contentlog.System{UID: string(obj.GetUID()), Tenant: req.Tenant, Name: obj.GetName(), Mode: mode, Retention: time.Duration(days) * 24 * time.Hour}, req.Phase, action, req.Body)
+	if err != nil {
+		return fmt.Errorf("record content policy: %w", err)
+	}
+	return nil
 }

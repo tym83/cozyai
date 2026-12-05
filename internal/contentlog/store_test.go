@@ -20,7 +20,9 @@ func (f *fakeCrypto) Create(context.Context, string) error { f.creates++; return
 func (f *fakeCrypto) Encrypt(_ context.Context, _ string, b []byte) (string, error) {
 	return "cipher:" + base64.StdEncoding.EncodeToString(b), nil
 }
+
 func (f *fakeCrypto) Hash(context.Context, string, []byte) (string, error) { return "hmac:opaque", nil }
+
 func (f *fakeCrypto) Decrypt(_ context.Context, _ string, b string) ([]byte, error) {
 	if f.destroyed {
 		return nil, errors.New("key gone")
@@ -32,6 +34,7 @@ func (f *fakeCrypto) Destroy(context.Context, string) error { f.destroyed = true
 type grantFunc func(context.Context, string, string, string) (Grant, error)
 
 func (f grantFunc) Authorize(c context.Context, a, b, d string) (Grant, error) { return f(c, a, b, d) }
+
 func TestPostgresContentModesAndDeletion(t *testing.T) {
 	pool := pgtest.Pool(t)
 	crypto := &fakeCrypto{}

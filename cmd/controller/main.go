@@ -140,7 +140,7 @@ func run() error {
 	if *baoURL != "" {
 		keys, err := contentlog.Open(context.Background(), *contentDB, *baoURL, *baoToken)
 		if err != nil {
-			return err
+			return fmt.Errorf("open content key journal: %w", err)
 		}
 		defer keys.Pool.Close()
 		opts.ContentKeys = keys

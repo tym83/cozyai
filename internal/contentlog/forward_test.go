@@ -14,7 +14,7 @@ import (
 func TestPostgresOutboxRetriesStableIDs(t *testing.T) {
 	s := &Store{Pool: pgtest.Pool(t)}
 	ctx := t.Context()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		if err := s.Audit(ctx, "filter.failure.open", "gateway", "tenant", "model"); err != nil {
 			t.Fatal(err)
 		}
@@ -32,17 +32,17 @@ func TestPostgresOutboxRetriesStableIDs(t *testing.T) {
 		}
 		if fail {
 			first = events
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		for _, e := range events {
 			seen[e.ID] = true
 		}
-		w.WriteHeader(204)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 	token := filepath.Join(t.TempDir(), "token")
-	_ = os.WriteFile(token, []byte("test-token"), 0600)
+	_ = os.WriteFile(token, []byte("test-token"), 0o600) // #nosec G703 -- Path is supplied by the isolated test runner, never an HTTP caller.
 	f := Forwarder{Store: s, URL: server.URL, TokenFile: token, Client: HTTPClient()}
 	if err := f.Forward(ctx); err == nil {
 		t.Fatal("collector outage ignored")
@@ -64,7 +64,7 @@ func TestPostgresOutboxRetriesStableIDs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = os.WriteFile(fixture, payload, 0600); err != nil {
+		if err = os.WriteFile(fixture, payload, 0o600); err != nil { // #nosec G703 -- Path is supplied by the isolated test runner, never an HTTP caller.
 			t.Fatal(err)
 		}
 	}

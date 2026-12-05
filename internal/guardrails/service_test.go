@@ -9,11 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	gatewayrails "github.com/tym83/cozyai/internal/gateway/guardrails"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	gatewayrails "github.com/tym83/cozyai/internal/gateway/guardrails"
 )
 
 type inspectorFunc func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error)
@@ -31,6 +32,7 @@ func (r *recorder) Record(_ context.Context, _ Request, _ ai.AIGuardrails, a str
 	r.actions = append(r.actions, a)
 	return r.err
 }
+
 func policies(t *testing.T, tier string, extra ...*ai.AIGuardrails) KubernetesPolicies {
 	t.Helper()
 	s := runtime.NewScheme()
@@ -41,6 +43,7 @@ func policies(t *testing.T, tier string, extra ...*ai.AIGuardrails) KubernetesPo
 	}
 	return KubernetesPolicies{Reader: b.Build()}
 }
+
 func TestPolicyIsolationAndAmbiguity(t *testing.T) {
 	p := policies(t, "prod")
 	if _, err := p.Resolve(t.Context(), "tenant-b", "model"); err == nil {
@@ -54,6 +57,7 @@ func TestPolicyIsolationAndAmbiguity(t *testing.T) {
 		t.Fatal("ambiguous policy")
 	}
 }
+
 func TestFailureModesRequireAudit(t *testing.T) {
 	for _, tc := range []struct {
 		tier                          string
@@ -83,19 +87,20 @@ func TestFailureModesRequireAudit(t *testing.T) {
 		})
 	}
 }
+
 func TestHTTPValidationAndDecisions(t *testing.T) {
 	s := Service{Policies: policies(t, "prod"), Recorder: &recorder{}, Inspector: inspectorFunc(func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error) {
 		return Decision{Action: "mask", Body: json.RawMessage(`{"text":"[REDACTED]"}`)}, nil
 	})}
 	for _, body := range []string{`{}`, `{"phase":"pre","tenant":"tenant-a","model":"model","body":{}} {}`, `{"phase":"pre","tenant":"tenant-a","model":"model","body":{},"tier":"nonprod"}`} {
 		w := httptest.NewRecorder()
-		s.ServeHTTP(w, httptest.NewRequest("POST", "/internal/guardrails/v1/check", strings.NewReader(body)))
+		s.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/guardrails/v1/check", strings.NewReader(body)))
 		if w.Code == 200 {
 			t.Fatalf("accepted %s", body)
 		}
 	}
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequest("POST", "/internal/guardrails/v1/check", strings.NewReader(`{"phase":"pre","tenant":"tenant-a","model":"model","body":{"text":"sensitive"}}`)))
+	s.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/guardrails/v1/check", strings.NewReader(`{"phase":"pre","tenant":"tenant-a","model":"model","body":{"text":"sensitive"}}`)))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "REDACTED") {
 		t.Fatal(w.Code, w.Body.String())
 	}

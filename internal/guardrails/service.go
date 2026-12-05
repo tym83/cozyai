@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -21,23 +22,32 @@ type Request struct {
 	Model  string          `json:"model"`
 	Body   json.RawMessage `json:"body"`
 }
+
+// Decision returns the inspection action and optional masked body.
 type Decision struct {
 	Action       string          `json:"action"`
 	Body         json.RawMessage `json:"body,omitempty"`
 	StreamMillis int             `json:"streamMillis,omitempty"`
 }
+
+// Inspector inspects structured content under a resolved policy.
 type Inspector interface {
 	Inspect(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error)
 }
+
+// Recorder durably records policy decisions without leaking content to audit.
 type Recorder interface {
 	Record(context.Context, Request, ai.AIGuardrails, string) error
 }
+
+// Service combines tenant policy, inspection and durable content recording.
 type Service struct {
 	Policies  PolicySource
 	Inspector Inspector
 	Recorder  Recorder
 }
 
+// Check applies inspection and tier failure policy before recording the decision.
 func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	inspection := r
 	switch r.Phase {
@@ -59,10 +69,10 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	}
 	p, err := s.Policies.Resolve(ctx, r.Tenant, r.Model)
 	if err != nil {
-		return Decision{}, err
+		return Decision{}, fmt.Errorf("service operation: %w", err)
 	}
 	if r.Phase == "policy" {
-		return Decision{Action: "allow", StreamMillis: p.Spec.StreamMillis}, nil
+		return Decision{Action: actionAllow, StreamMillis: p.Spec.StreamMillis}, nil
 	}
 	ms := p.Spec.TimeoutMillis
 	if ms < 50 || ms > 2000 {
@@ -72,23 +82,23 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	d, err := s.Inspector.Inspect(inspectCtx, inspection, p.Spec)
 	cancel()
 	action := d.Action
-	if err == nil && (action != "allow" && action != "mask" && action != "block" || action == "mask" && !json.Valid(d.Body)) {
+	if err == nil && (action != actionAllow && action != "mask" && action != "block" || action == "mask" && !json.Valid(d.Body)) {
 		err = errors.New("invalid inspector decision")
 	}
 	if err != nil {
 		action = "filter.failure.closed"
-		if p.Spec.Tier == "nonprod" && !r.Strict {
+		if p.Spec.Tier == tierNonprod && !r.Strict {
 			action = "filter.failure.open"
-			d = Decision{Action: "allow"}
+			d = Decision{Action: actionAllow}
 		}
 	}
 	// Audit/log persistence is mandatory, including failure paths. Its failure
 	// never inherits nonprod's inspection fail-open policy.
 	if recordErr := s.Recorder.Record(ctx, r, p, action); recordErr != nil {
-		return Decision{}, recordErr
+		return Decision{}, fmt.Errorf("service operation: %w", recordErr)
 	}
-	if err != nil && (p.Spec.Tier != "nonprod" || r.Strict) {
-		return Decision{}, err
+	if err != nil && (p.Spec.Tier != tierNonprod || r.Strict) {
+		return Decision{}, fmt.Errorf("service operation: %w", err)
 	}
 	return d, nil
 }
@@ -103,12 +113,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
-		http.Error(w, "invalid request", 400)
+		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 	d, err := s.Check(r.Context(), input)
 	if err != nil {
-		http.Error(w, "guardrails unavailable", 503)
+		http.Error(w, "guardrails unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -122,28 +132,32 @@ type Worker struct {
 	Client *http.Client
 }
 
+// Inspect calls the bounded local inspection worker.
 func (w Worker) Inspect(ctx context.Context, r Request, p ai.AIGuardrailsSpec) (Decision, error) {
 	b, err := json.Marshal(struct {
 		Request Request             `json:"request"`
 		Policy  ai.AIGuardrailsSpec `json:"policy"`
 	}{r, p})
 	if err != nil {
-		return Decision{}, err
+		return Decision{}, fmt.Errorf("service operation: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", w.URL, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(b))
 	if err != nil {
-		return Decision{}, err
+		return Decision{}, fmt.Errorf("service operation: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := w.Client.Do(req)
 	if err != nil {
-		return Decision{}, err
+		return Decision{}, fmt.Errorf("service operation: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		return Decision{}, errors.New("inspection unavailable")
 	}
 	var d Decision
 	err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&d)
-	return d, err
+	if err != nil {
+		return Decision{}, fmt.Errorf("decode worker decision: %w", err)
+	}
+	return d, nil
 }

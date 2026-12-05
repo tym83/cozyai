@@ -32,6 +32,7 @@ func TestDecisions(t *testing.T) {
 		})
 	}
 }
+
 func TestTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -47,7 +48,7 @@ func TestTimeout(t *testing.T) {
 }
 
 func TestStrictRequestsNeverUseFailureFallback(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
 	defer server.Close()
 	fallback := 0
 	hook := HTTP{URL: server.URL, Failure: func(context.Context, Request, error) (Decision, error) {

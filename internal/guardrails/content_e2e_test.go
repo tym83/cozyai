@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tym83/cozyai/internal/contentlog"
-	"github.com/tym83/cozyai/internal/store/pgtest"
 	authv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,6 +27,9 @@ import (
 	ktesting "k8s.io/client-go/testing"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/contentlog"
+	"github.com/tym83/cozyai/internal/store/pgtest"
 )
 
 // The human identity provider is a TokenReview fixture. TLS, ChangeRequest
@@ -39,7 +40,7 @@ func TestKubernetesContentHTTP(t *testing.T) {
 	}
 	pool := pgtest.Pool(t)
 	token := filepath.Join(t.TempDir(), "bao-token")
-	if err := os.WriteFile(token, []byte(os.Getenv("COZYAI_TEST_OPENBAO_TOKEN")), 0600); err != nil {
+	if err := os.WriteFile(token, []byte(os.Getenv("COZYAI_TEST_OPENBAO_TOKEN")), 0o600); err != nil { // #nosec G703 -- Path is controlled by the isolated test runner, not an HTTP caller.
 		t.Fatal(err)
 	}
 	store := &contentlog.Store{Pool: pool, Crypto: &contentlog.Transit{URL: os.Getenv("COZYAI_TEST_OPENBAO_URL"), TokenFile: token, Client: contentlog.HTTPClient()}}
@@ -138,13 +139,14 @@ func TestKubernetesContentHTTP(t *testing.T) {
 	httpClient = &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	defer transport.CloseIdleConnections()
 	path := server.URL + "/internal/guardrails/v1/content/" + sys.Tenant + "/" + id + "?request=" + url.QueryEscape(ns.Name+"/read")
-	if response, err := server.Client().Get(path); err == nil {
-		response.Body.Close()
+	anonymousRequest, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	if response, err := server.Client().Do(anonymousRequest); err == nil {
+		_ = response.Body.Close()
 		t.Fatal("missing mTLS accepted")
 	}
 	read := func(bearer string, want int) {
 		t.Helper()
-		req, _ := http.NewRequest("GET", path, nil)
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}

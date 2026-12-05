@@ -11,7 +11,7 @@ import (
 
 func TestTransitTokenRotationAndStatus(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("first"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("first"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	want := "first"
@@ -29,7 +29,7 @@ func TestTransitTokenRotationAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = "second"
-	_ = os.WriteFile(path, []byte(want), 0600)
+	_ = os.WriteFile(path, []byte(want), 0o600)
 	if _, err := c.Encrypt(t.Context(), "key", nil); err != nil {
 		t.Fatal(err)
 	}

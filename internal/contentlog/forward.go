@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Forwarder delivers committed audit events with stable retry identifiers.
 type Forwarder struct {
 	Store          *Store
 	URL, TokenFile string
@@ -23,23 +24,27 @@ type Forwarder struct {
 func (f Forwarder) Forward(ctx context.Context) error {
 	tx, err := f.Store.Pool.Begin(ctx)
 	if err != nil {
-		return err
+		return operationError("content Forward", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, "SELECT id::text,event FROM guardrail_audit_outbox WHERE delivered_at IS NULL ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED")
 	if err != nil {
-		return err
+		return operationError("content Forward", err)
 	}
 	type record struct {
 		ID   string
 		Body []byte
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (record, error) { var r record; e := row.Scan(&r.ID, &r.Body); return r, e })
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (record, error) {
+		var r record
+		e := row.Scan(&r.ID, &r.Body)
+		return r, operationError("decode audit row", e)
+	})
 	if err != nil {
-		return err
+		return operationError("content Forward", err)
 	}
 	if len(items) == 0 {
-		return tx.Commit(ctx)
+		return operationError("commit content transaction", tx.Commit(ctx))
 	}
 	var body bytes.Buffer
 	body.WriteByte('[')
@@ -52,29 +57,31 @@ func (f Forwarder) Forward(ctx context.Context) error {
 	body.WriteByte(']')
 	token, err := os.ReadFile(f.TokenFile)
 	if err != nil {
-		return err
+		return operationError("content Forward", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", f.URL, &body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.URL, &body)
 	if err != nil {
-		return err
+		return operationError("content Forward", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	resp, err := f.Client.Do(req)
 	if err != nil {
-		return err
+		return operationError("content Forward", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return errors.New("audit collector rejected batch")
 	}
 	for _, item := range items {
 		if _, err = tx.Exec(ctx, "UPDATE guardrail_audit_outbox SET delivered_at=now() WHERE id=$1", item.ID); err != nil {
-			return err
+			return operationError("content Forward", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return operationError("commit content transaction", tx.Commit(ctx))
 }
+
+// Run retries audit delivery and expires retained content until cancellation.
 func (f Forwarder) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()

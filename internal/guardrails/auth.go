@@ -8,20 +8,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tym83/cozyai/internal/contentlog"
 	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/contentlog"
 )
 
+// Auth validates callers through Kubernetes TokenReview.
 type Auth struct {
 	Kubernetes  kubernetes.Interface
 	GatewayUser string
 }
 
+// Identity returns the authenticated token subject.
 func (a Auth) Identity(r *http.Request) (string, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || token == "" {
@@ -33,19 +36,23 @@ func (a Auth) Identity(r *http.Request) (string, error) {
 	}
 	return res.Status.User.Username, nil
 }
+
+// Protect requires the exact configured gateway service account.
 func (a Auth) Protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, err := a.Identity(r)
 		if err != nil || user != a.GatewayUser {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
+// ChangeRequests reads approved AEP requests from authoritative storage.
 type ChangeRequests struct{ Reader client.Reader }
 
+// Authorize requires a time-bound request and two distinct eligible human approvers.
 func (a ChangeRequests) Authorize(ctx context.Context, actor, tenant, id string) (contentlog.Grant, error) {
 	deny := errors.New("approved content-log-access request required")
 	obj := &unstructured.Unstructured{}
@@ -74,6 +81,17 @@ func (a ChangeRequests) Authorize(ctx context.Context, actor, tenant, id string)
 	if e1 != nil || e2 != nil || time.Now().Before(start) || !time.Now().Before(end) || end.Sub(start) > 24*time.Hour {
 		return contentlog.Grant{}, deny
 	}
+	if !hasContentApprovers(obj, actor, org) {
+		return contentlog.Grant{}, deny
+	}
+	uid := get("spec", "desired", "systemUID")
+	if uid == "" {
+		return contentlog.Grant{}, deny
+	}
+	return contentlog.Grant{RequestID: id, Actor: actor, Tenant: tenant, SystemUID: uid, Expires: end}, nil
+}
+
+func hasContentApprovers(obj *unstructured.Unstructured, actor, org string) bool {
 	approvals, _, _ := unstructured.NestedSlice(obj.Object, "status", "approvals")
 	roles := map[string]string{}
 	for _, v := range approvals {
@@ -86,18 +104,14 @@ func (a ChangeRequests) Authorize(ctx context.Context, actor, tenant, id string)
 		groups, _, _ := unstructured.NestedStringSlice(ap, "groups")
 		eligible := role == "security" && slices.Contains(groups, "aep-security") || role == "auditor" && slices.Contains(groups, "aep-"+org+"-auditor")
 		if ap["decision"] == "reject" {
-			return contentlog.Grant{}, deny
+			return false
 		}
 		if ap["decision"] == "approve" && user != "" && user != actor && !strings.HasPrefix(user, "system:serviceaccount:") && ap["source"] != "system" && eligible {
 			roles[role] = user
 		}
 	}
 	if roles["auditor"] == "" || roles["security"] == "" || roles["auditor"] == roles["security"] {
-		return contentlog.Grant{}, deny
+		return false
 	}
-	uid := get("spec", "desired", "systemUID")
-	if uid == "" {
-		return contentlog.Grant{}, deny
-	}
-	return contentlog.Grant{RequestID: id, Actor: actor, Tenant: tenant, SystemUID: uid, Expires: end}, nil
+	return true
 }

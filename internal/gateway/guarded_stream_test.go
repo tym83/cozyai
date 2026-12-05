@@ -30,6 +30,7 @@ func TestGuardedStreamEveryCardSplit(t *testing.T) {
 		}
 	}
 }
+
 func TestGuardedStreamNoReleaseOnFailure(t *testing.T) {
 	for _, input := range []string{"data: {\"text\":\"secret\"}\n\n", "data: invalid\n\n", strings.Repeat("x", (8<<20)+1)} {
 		out, err := inspectSSE(strings.NewReader(input), func([]byte) ([]byte, error) { return nil, errors.New("blocked") })

@@ -33,14 +33,15 @@ type AIGuardrailsSpec struct {
 	StreamMillis int `json:"streamMillis,omitempty"`
 }
 
-// +kubebuilder:object:root=true
 // AIGuardrails is the GitOps source of filtering policy.
+// +kubebuilder:object:root=true
 type AIGuardrails struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              AIGuardrailsSpec `json:"spec"`
 }
 
+// AIGuardrailsList contains inspection policy objects.
 // +kubebuilder:object:root=true
 type AIGuardrailsList struct {
 	metav1.TypeMeta `json:",inline"`

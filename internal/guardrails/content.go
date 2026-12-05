@@ -19,6 +19,7 @@ type ContentHandler struct {
 
 func (h ContentHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Rejected targets must not turn the metadata audit into a content channel.
 	id := r.PathValue("id")
 	parsed, err := uuid.Parse(id)
@@ -38,5 +39,6 @@ func (h ContentHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	// #nosec G705 -- Authorized JSON content, served as application/json with nosniff; never HTML.
 	_, _ = w.Write(plain)
 }

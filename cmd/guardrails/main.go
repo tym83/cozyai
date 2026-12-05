@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -17,21 +18,23 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/contentlog"
-	"github.com/tym83/cozyai/internal/guardrails"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/contentlog"
+	"github.com/tym83/cozyai/internal/guardrails"
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("guardrails stopped", "error", err)
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("guardrails stopped", "error", err)
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	listen := flag.String("listen", ":8090", "Internal HTTPS listener")
 	cert := flag.String("tls-cert", "/etc/guardrails/tls/tls.crt", "TLS certificate")
@@ -48,22 +51,22 @@ func run() error {
 	defer cancel()
 	store, err := contentlog.Open(ctx, *db, *bao, *baoToken)
 	if err != nil {
-		return err
+		return fmt.Errorf("open content journal: %w", err)
 	}
 	defer store.Pool.Close()
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
-		return err
+		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
 	scheme := runtime.NewScheme()
 	_ = ai.AddToScheme(scheme)
 	cl, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
-		return err
+		return fmt.Errorf("create policy client: %w", err)
 	}
 	kube, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
-		return err
+		return fmt.Errorf("create TokenReview client: %w", err)
 	}
 	httpClient := contentlog.HTTPClient()
 	svc := &guardrails.Service{Policies: guardrails.KubernetesPolicies{Reader: cl}, Inspector: guardrails.Worker{URL: "http://127.0.0.1:8091/inspect", Client: httpClient}, Recorder: guardrails.ContentRecorder{Client: cl, Store: store}}
@@ -90,42 +93,45 @@ func run() error {
 	})
 	ca, err := os.ReadFile(*caFile)
 	if err != nil {
-		return err
+		return fmt.Errorf("read client CA: %w", err)
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(ca) {
-		return fmt.Errorf("invalid client CA")
+		return errors.New("invalid client CA")
 	}
 	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
 	if _, err := tls.LoadX509KeyPair(*cert, *key); err != nil {
-		return err
+		return fmt.Errorf("load TLS certificate: %w", err)
 	}
 	server.TLSConfig.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		c, e := tls.LoadX509KeyPair(*cert, *key)
-		return &c, e
+		if e != nil {
+			return nil, fmt.Errorf("reload TLS certificate: %w", e)
+		}
+		return &c, nil
 	}
 	health := http.NewServeMux()
 	health.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-	health.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	health.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:8091/readyz", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:8091/readyz", nil)
 		resp, err := httpClient.Do(req)
 		if err != nil {
-			http.Error(w, "worker unavailable", 503)
+			http.Error(w, "worker unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		resp.Body.Close()
-		if resp.StatusCode != 200 || store.Pool.Ping(ctx) != nil {
-			http.Error(w, "not ready", 503)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || store.Pool.Ping(ctx) != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(200)
+		w.WriteHeader(http.StatusOK)
 	})
 	probe := &http.Server{Addr: ":8081", Handler: health, ReadHeaderTimeout: time.Second}
 	if !strings.HasPrefix(*auditURL, "https://") {
-		return fmt.Errorf("audit-url requires HTTPS")
+		return errors.New("audit-url requires HTTPS")
 	}
 	go (contentlog.Forwarder{Store: store, URL: *auditURL, TokenFile: *auditToken, Client: httpClient}).Run(ctx)
 	errs := make(chan error, 2)
@@ -140,8 +146,8 @@ func run() error {
 	defer done()
 	_ = server.Shutdown(stop)
 	_ = probe.Shutdown(stop)
-	if err != nil && err != http.ErrServerClosed {
-		return err
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve guardrails: %w", err)
 	}
 	return nil
 }

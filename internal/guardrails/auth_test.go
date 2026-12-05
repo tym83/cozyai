@@ -1,13 +1,14 @@
 package guardrails
 
 import (
-	authv1 "k8s.io/api/authentication/v1"
-	kubefake "k8s.io/client-go/kubernetes/fake"
-	ktesting "k8s.io/client-go/testing"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	authv1 "k8s.io/api/authentication/v1"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -18,13 +19,13 @@ import (
 func TestInternalCallerMustBeExactGateway(t *testing.T) {
 	for _, name := range []string{"system:serviceaccount:cozy-ai:cozyai-gateway", "system:serviceaccount:other:cozyai-gateway", "user"} {
 		kube := kubefake.NewClientset()
-		kube.PrependReactor("create", "tokenreviews", func(action ktesting.Action) (bool, runtime.Object, error) {
+		kube.PrependReactor("create", "tokenreviews", func(_ ktesting.Action) (bool, runtime.Object, error) {
 			return true, &authv1.TokenReview{Status: authv1.TokenReviewStatus{Authenticated: true, User: authv1.UserInfo{Username: name}}}, nil
 		})
 		a := Auth{Kubernetes: kube, GatewayUser: "system:serviceaccount:cozy-ai:cozyai-gateway"}
 		called := false
-		handler := a.Protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) }))
-		req := httptest.NewRequest("POST", "/internal/guardrails/v1/check", nil)
+		handler := a.Protect(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) }))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/guardrails/v1/check", nil)
 		req.Header.Set("Authorization", "Bearer token")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
@@ -32,7 +33,7 @@ func TestInternalCallerMustBeExactGateway(t *testing.T) {
 			t.Fatal("identity escaped gateway boundary", name, w.Code)
 		}
 		w = httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("POST", "/internal/guardrails/v1/check", nil))
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/guardrails/v1/check", nil))
 		if w.Code != 403 {
 			t.Fatal("anonymous allowed")
 		}
@@ -50,6 +51,7 @@ func approvedRequest() *unstructured.Unstructured {
 		}},
 	}}
 }
+
 func TestApprovedContentAccessBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

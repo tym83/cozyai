@@ -279,7 +279,7 @@ func Run(ctx context.Context, o Options) error {
 		}
 		ca, err := os.ReadFile(filepath.Join(cfg.GuardrailsTLSDir, "ca.crt"))
 		if err != nil {
-			return err
+			return fmt.Errorf("read guardrails CA: %w", err)
 		}
 		roots := x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(ca) {
@@ -292,6 +292,7 @@ func Run(ctx context.Context, o Options) error {
 			return err
 		}
 		auditStore := &contentlog.Store{Pool: pool}
+		// #nosec G101 -- This is the standard projected token file path, not credential material.
 		s.Guard = &guardrails.HTTP{URL: cfg.GuardrailsURL, Client: guardClient, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token", Failure: func(ctx context.Context, r guardrails.Request, cause error) (guardrails.Decision, error) {
 			ctx, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
@@ -313,7 +314,7 @@ func Run(ctx context.Context, o Options) error {
 				return guardrails.Decision{}, cause
 			}
 			if err := auditStore.Audit(ctx, "filter.failure.open", "gateway", r.Tenant, r.Model); err != nil {
-				return guardrails.Decision{}, err
+				return guardrails.Decision{}, fmt.Errorf("guardrails outage audit: %w", err)
 			}
 			return guardrails.Decision{Action: "allow", StreamMillis: policy.Spec.StreamMillis}, nil
 		}}

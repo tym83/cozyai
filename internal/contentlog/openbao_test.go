@@ -20,7 +20,7 @@ func TestOpenBao(t *testing.T) {
 		t.Fatal("test token missing")
 	}
 	file := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(file, []byte(token), 0600); err != nil {
+	if err := os.WriteFile(file, []byte(token), 0o600); err != nil { // #nosec G703 -- Path is supplied by the isolated test runner, never an HTTP caller.
 		t.Fatal(err)
 	}
 	bao := Transit{URL: address, TokenFile: file, Client: HTTPClient()}
