@@ -73,3 +73,14 @@ agreement, **5/5** ACL indexes, **3** replicas, write consistency **2**, **0** w
 must not be refreshed by restore. Missing backup/storage/RPO/RTO/key-rotation
 receipts are not covered by this data comparison. Procedure and required fixture:
 [Qdrant recovery](../../docs/workbench-qdrant-recovery.md).
+
+### S3 Qdrant read-only API-key rotation
+
+Run `tests/e2e/workbench_qdrant_rotation.py` during an approved GitOps rotation:
+**3/3 distinct peer IDs**, old-key success/new-key denial baseline, then **2**
+consecutive rounds with new-key success and old-key **401/403 on all 4 routes**
+per peer, within **900 seconds**. Preserve **100%** fixture vectors/payload/ACL
+and require a complete healthy snapshot from at least one key on every sampled
+peer. **0** mutations by the driver; **0** outage/TLS/5xx responses accepted as
+revocation. Certificate/writer/encryption-key rotation is outside this drill.
+[Procedure](../../docs/workbench-qdrant-rotation.md); live fixture NOT RUN.

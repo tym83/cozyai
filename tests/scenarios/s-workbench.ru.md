@@ -72,3 +72,13 @@ egress после staging дают ноль parser/result exec. Инъекции
 предел процесса **60 секунд**. Истёкшие ACL не продлеваются восстановлением.
 Backup/storage/RPO/RTO/rotation receipts проверяются отдельно.
 [Fixture и процедура](../../docs/workbench-qdrant-recovery.ru.md).
+
+### S3: read-only API-ключ Qdrant
+
+`tests/e2e/workbench_qdrant_rotation.py`: **3/3 разных peer ID**, исходно старый
+ключ работает, новый отклоняется; затем **2** серии нового успешного ключа и
+**401/403 старому на 4 маршрутах** каждого peer за **900 секунд**. Сохраняются
+**100%** векторов/payload/ACL. На каждом опрошенном peer хотя бы один ключ читает
+полный здоровый снимок. **0** записей драйвером; outage/TLS/5xx не считаются отзывом.
+CA/writer/ключи шифрования проверяются отдельно.
+[Процедура](../../docs/workbench-qdrant-rotation.ru.md); live fixture NOT RUN.
