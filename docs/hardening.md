@@ -198,6 +198,11 @@ run their distributed concurrency check against real Valkey under strict FIPS.
 The Python engine stack is pinned to patched compatible releases and exercised
 on amd64/arm64 without model downloads or GPUs. Selected native libraries carry
 their actual Debian package metadata into the distroless image for scanning.
+Evaluation and red-team replace the builder's setuptools with 80.10.2. Runtime
+checks inspect both installed and vendored distributions and reject setuptools
+below 80.10.2, jaraco.context below 6.1.0, or wheel below 0.46.2, including both
+red-team virtual environments. This covers CVE-2025-47273, CVE-2026-23949 and
+CVE-2026-24049; remaining scan findings retain their actual VEX status.
 
 Training integration adds two standard Python image subjects (27 total release
 subjects). Both use distroless Debian 13 with CPython 3.12. CUDA training is

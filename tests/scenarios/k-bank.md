@@ -433,6 +433,10 @@ Hardening integration with agents/AISystem: the release inventory must contain
 projection into all three evaluation engine Job paths. Python engine images
 must pass real amd64/arm64 runtime checks with read-only rootfs and non-root UID;
 their cryptographic libraries are explicitly outside the Go FIPS certificate.
+Evaluation/red-team packaging runtime checks require setuptools >=80.10.2,
+vendored jaraco.context >=6.1.0 and wheel >=0.46.2 in both architectures and all
+three red-team interpreters (0 vulnerable versions accepted). Driver:
+`images/python/check-packaging.py`; the 78.1.0 negative fixture must fail.
 
 Training runtime hardening (same K5/K9 scope): the distroless CUDA image must
 complete 2 real CPU LoRA optimizer steps, write optimizer and scheduler state,

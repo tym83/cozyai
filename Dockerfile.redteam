@@ -8,6 +8,8 @@ RUN python -m venv --system-site-packages /opt/garak && /opt/garak/bin/pip insta
 RUN python -m venv --system-site-packages /opt/pyrit && /opt/pyrit/bin/pip install --no-cache-dir 'pyrit==0.13.0' 'boto3==1.44.18'
 # PyRIT imports aiohttp from its converter registry but omits it from wheel metadata.
 RUN /opt/pyrit/bin/pip install --no-cache-dir 'aiohttp==3.14.5' 'opentelemetry-sdk==1.45.3' 'opentelemetry-exporter-otlp-proto-http==1.45.3'
+# Replace the base image's vulnerable setuptools and vendored jaraco.context/wheel.
+RUN pip install --no-cache-dir --upgrade 'setuptools==80.10.2'
 COPY images/python/copy-runtime-libs.sh /copy-runtime-libs.sh
 RUN sh /copy-runtime-libs.sh libmagic1t64 libmagic-mgc libgomp1 libstdc++6 libgcc-s1 libodbc2 libodbcinst2 libltdl7
 RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* /usr/local/lib/python3.12/ensurepip /usr/local/bin/pip* /usr/local/include /usr/local/lib/pkgconfig /opt/garak/lib/python3.12/site-packages/pip* /opt/garak/bin/pip* /opt/pyrit/lib/python3.12/site-packages/pip* /opt/pyrit/bin/pip*

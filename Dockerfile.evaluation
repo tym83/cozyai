@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 COPY images/evaluation/constraints.txt /opt/cozyai/constraints.txt
 RUN pip install --no-cache-dir -c /opt/cozyai/constraints.txt 'lm_eval[api]==0.4.13' 'garak==0.17.1' 'boto3==1.44.18' 'opentelemetry-sdk==1.45.3' 'opentelemetry-exporter-otlp-proto-http==1.45.3'
+RUN pip install --no-cache-dir --upgrade 'setuptools==80.10.2'
 
 COPY images/python/copy-runtime-libs.sh /copy-runtime-libs.sh
 RUN sh /copy-runtime-libs.sh libmagic1t64 libmagic-mgc libgomp1 libstdc++6 libgcc-s1

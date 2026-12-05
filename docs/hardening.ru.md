@@ -134,6 +134,11 @@ Redis; проверка распределённой конкуренции вы
 strict FIPS. Python-зависимости закреплены на исправленных совместимых версиях;
 amd64/arm64 CI запускает реальные движки без GPU и скачивания моделей. Native
 библиотеки переносятся в distroless вместе с точными Debian package metadata.
+Evaluation и red-team заменяют setuptools builder на 80.10.2. Runtime-проверки
+проверяют installed и vendored distributions: setuptools >=80.10.2,
+jaraco.context >=6.1.0, wheel >=0.46.2, включая оба red-team virtualenv.
+Это закрывает CVE-2025-47273, CVE-2026-23949 и CVE-2026-24049; остальные
+находки scan сохраняют фактический VEX status.
 
 Training добавляет два standard Python-образа: всего 27 release subjects.
 Оба используют distroless Debian 13 и CPython 3.12. CUDA runtime — только amd64,
