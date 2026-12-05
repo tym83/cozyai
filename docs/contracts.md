@@ -503,3 +503,29 @@ The controller owns only bootstrap state/finalizer on enrollment; GitOps/AEP own
 its data. Public write paths must respect its GitOps marker. The generic admission
 webhook's ai.aenix.io resource rules do not cover core ConfigMaps, so provider
 namespace RBAC also protects enrollment/defaults from tenant writes.
+
+
+## Training and GPU sharing extension (K12–K14)
+
+- `AITrainingJob` is owned by the controller, wired through `training.Setup`.
+  Its immutable task executes only in the resolved workload cluster through
+  Kubeflow Trainer v2/JobSet and Kueue. `spec.suspended` belongs to the user;
+  meter owns `ai.aenix.io/usage-suspended`, including this new workload kind.
+- Training pods use existing product `gpu-pod`, template ID `llama-factory`,
+  template version `1`, GPU class and `interruptible` capacity. This is an
+  allocation interval, not a new token product; no database enum migration.
+- TrainJob creation is the narrow SSA exception: the controller sets initial
+  `spec.suspend=true` once, then Kueue exclusively owns that field. Forcing SSA on
+  it would either bypass admission or evict admitted jobs. Runtime/network policy
+  use the ordinary controller field manager. Task edits require a new parent.
+- Checkpoints are runtime artifacts in S3 under `<tenant>/<AITrainingJob UID>`,
+  retained after deletion. ConfigMap and Secret references resolve only inside the
+  tenant workload namespace. There is no cross-cluster Secret projection.
+- `nim` retains the `inference-endpoint` product and normal gateway approvals,
+  routing, relay authentication and token accounting. GPU allocation labels are
+  identical to other inference backends.
+- GPUClass gains container modes `mig` and `time-slicing`; this intentionally
+  extends the upstream shim for K14. MIG resource names match the profile;
+  time-slicing uses renamed `nvidia.com/gpu.shared` units and declares replicas.
+  Meter-agent counts these allocated units separately by GPUClass; NIC/RDMA
+  resources are excluded. DCGM utilization does not determine billing.

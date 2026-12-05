@@ -165,7 +165,7 @@ webhooks:
       - operations: [CREATE, UPDATE]
         apiGroups: [ai.aenix.io]
         apiVersions: [v1alpha1]
-        resources: [gpupods, serverlessendpoints, inferenceendpoints, sandboxpools]
+        resources: [aitrainingjobs, gpupods, serverlessendpoints, inferenceendpoints, sandboxpools]
         scope: Namespaced
 {{- end }}
 {{- end }}

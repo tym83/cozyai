@@ -1,0 +1,29 @@
+# Requires GPU Operator / NVIDIA device plugin configured by the cluster operator.
+apiVersion: ai.aenix.io/v1alpha1
+kind: GPUClass
+metadata:
+  name: a100-mig-1g-10gb
+spec:
+  displayName: A100 MIG 1g.10gb
+  vendor: nvidia
+  model: A100-80GB
+  mode: mig
+  profile: 1g.10gb
+  memory: 10Gi
+  source:
+    devicePlugin:
+      resourceName: nvidia.com/mig-1g.10gb
+---
+apiVersion: ai.aenix.io/v1alpha1
+kind: GPUClass
+metadata:
+  name: a100-shared-4
+spec:
+  displayName: A100 time-slicing (4 shares, no memory isolation)
+  vendor: nvidia
+  model: A100-80GB
+  mode: time-slicing
+  sharingReplicas: 4
+  source:
+    devicePlugin:
+      resourceName: nvidia.com/gpu.shared

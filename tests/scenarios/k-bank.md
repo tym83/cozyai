@@ -161,3 +161,87 @@ No credential may appear in evidence output. For the emitted session ID, require
 exactly one durable recording and both correlated request/issuance receipts in
 the bank SIEM. Recorder/SIEM inspection is an external integration check, not
 inferred from the hook's HTTP 200.
+
+## Training scope — K12: distributed training and recovery
+
+Owner: training. Record image digests, operator versions, job UID, conditions,
+Workload admission/eviction history, pod placement, checkpoint manifests, and meter
+intervals. No real model or GPU throughput claims from the simulated stand.
+
+1. **CI/render:** all Trainer 2.4 schema, CRD/CEL, reconciler, checkpoint and meter
+   tests pass (0 failures). Two nodes × two GPUs yields admission for exactly 4
+   units. 100% of training pod templates contain tenant, product, billable,
+   GPU class, template ID/version and interruptible capacity labels.
+2. **Stand:** run `tests/e2e/k12-training.py` against a two-node task using the
+   published `cozyai-training-smoke` digest. First checkpoint within 180 seconds;
+   stop and resume each within 180 seconds (excluding image download). Restored
+   step >= the last observed committed step; checkpoint loss = 0 committed steps.
+   Repeat 3 times. An interrupted object upload must leave the preceding manifest
+   intact; checksum corruption and credential denial must fail closed in 100% of
+   injected cases. No credentials in logs or evidence.
+3. **Kueue preemption:** provision a competing higher-priority Workload in the
+   same dedicated test queue. Capture `Evicted=True`, then release capacity.
+   Resume within 180 seconds; lose at most `saveSteps` optimizer steps since
+   the latest committed checkpoint. Never more than `nodes × gpu.count` active
+   GPU units for the job. Unit tests also verify that controller reconciles leave
+   both Kueue `suspend=true` and `suspend=false` unchanged.
+4. **Hardware probe only:** at least 2 nodes × 2 physical GPUs, same IB/RoCE block
+   for 100% of gang pods; insufficient capacity in that block leaves the entire
+   gang queued for a 60-second observation. NCCL logs must show RDMA and GPUDirect,
+   zero socket fallback and zero NCCL errors across 100 all-reduce iterations.
+   All-reduce bus bandwidth >=80% of the operator's recorded same-hardware baseline.
+   Run LoRA and full DDP for >=100 optimizer steps, preempt each after >=2 commits,
+   restore model/optimizer/scheduler/all-rank RNG state and finish successfully.
+
+Driver: `tests/e2e/k-training-render.sh` (offline), `k12-training.py` (stand).
+The stand driver also tests Kueue Workload deactivation/eviction/re-admission.
+Priority preemption and hardware RDMA are distinct probes; never label user
+suspension or deactivation as proof of priority scheduling or RDMA throughput.
+
+## Training scope — K13: NVIDIA NIM
+
+1. **CI:** valid NIM requires GPU, digest-pinned image, 64-hex profile, workload
+   Secret references, and a currently approved catalog model. Zero acceptance of
+   automatic profiles, mutable image tags, CPU-only NIM or vLLM adapter options.
+   Runtime uses verified catalog weights, prohibits model downloads and executable
+   model code; NGC key appears only as `secretKeyRef`. Missing credentials fail
+   closed. Common endpoint revocation, gateway relay and metering tests pass.
+2. **Hardware / licensed NIM:** provision an approved safetensors model and matching
+   licensed profile. `tests/e2e/k13-nim.py` sends 10 gateway requests: 100% HTTP 200,
+   nonempty choices and token usage, maximum latency <=60 seconds after readiness.
+   Revoke model approval: within 15 seconds 0 ready replicas and all subsequent
+   10 requests rejected. Restore approval through the ordinary approval workflow.
+   Meter reconciliation differs by <=1 second per GPU interval; token event count
+   equals the count of completed requests (zero duplicates).
+3. **Isolation:** 10 unauthorized cross-tenant requests: 100% denied; direct backend
+   requests without relay token: 100% denied. NGC Secret content must occur zero
+   times in status, controller logs, rendered literal environment values or reports.
+
+Driver: `k13-nim.py`; fake GPUs cannot execute proprietary CUDA NIM containers.
+The shared gateway/controller behavior is covered without NGC access in CI.
+
+## Training scope — K14: MIG, time-slicing and tenant observability
+
+1. **CI:** MIG profile maps exactly to `nvidia.com/mig-<profile>`; time-slicing maps
+   exactly to `nvidia.com/gpu.shared`, 2–64 shares, at most one share requested per
+   pod. Zero acceptance of mismatched resource names. Meter records exactly one
+   allocated unit for a one-unit physical GPU, MIG slice or shared resource;
+   RDMA resources add zero GPU units. Dashboard JSON and tenant joins validate.
+2. **Stand / metrics:** `tests/e2e/k14-metrics.py` verifies allocation discrepancy =
+   0 units for the selected tenant. Two tenants have distinct series; no tenant
+   sees the other's series through its authorized metrics datasource. Data appears
+   within 2 scrape periods (target scrape interval <=30 seconds).
+3. **Hardware probe:** launch 2 different MIG instances: each reports the configured
+   memory capacity within 1%, independent instance UUIDs, no cross-instance memory
+   access in 100 attempts. Provision 4 time-slices: 4 one-share pods schedule;
+   a fifth remains pending >=60 seconds without additional capacity. Multi-share
+   requests are rejected. For a dedicated/MIG load >=80% for 5 minutes, utilization
+   dashboard reports >=70%; at <5% utilization for 15 minutes, idle fraction >=95%.
+4. **Attribution limit:** DCGM time-slicing cannot reliably attribute utilization to
+   containers. Show allocated units per tenant and physical utilization per node;
+   **never** divide device utilization by replicas and claim measured tenant usage.
+   Time-slicing is not a memory isolation boundary and is limited to one trust
+   domain. Dashboard variables are not authorization; datasource tenancy is mandatory.
+
+Drivers: `k-training-render.sh`, `k14-metrics.py`. Physical MIG isolation and real
+utilization require the hardware probe; simulated DCGM is only a dashboard test.

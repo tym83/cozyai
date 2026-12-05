@@ -114,6 +114,8 @@ spec:
                 enum:
                 - passthrough
                 - vgpu
+                - mig
+                - time-slicing
                 type: string
                 x-kubernetes-validations:
                 - message: mode is immutable; create a new GPUClass instead
@@ -134,6 +136,17 @@ spec:
                 type: string
                 x-kubernetes-validations:
                 - message: profile is immutable; create a new GPUClass instead
+                  rule: self == oldSelf
+              sharingReplicas:
+                description: |-
+                  SharingReplicas must equal the NVIDIA device-plugin sharing configuration.
+                  This is a scheduling share, not a memory or compute isolation guarantee.
+                format: int32
+                maximum: 64
+                minimum: 2
+                type: integer
+                x-kubernetes-validations:
+                - message: sharingReplicas is immutable
                   rule: self == oldSelf
               source:
                 description: |-
@@ -241,15 +254,22 @@ spec:
             - vendor
             type: object
             x-kubernetes-validations:
-            - message: profile is required for mode vgpu and not allowed for mode
-                passthrough
-              rule: 'self.mode == ''vgpu'' ? has(self.profile) : !has(self.profile)'
+            - message: profile is required for vgpu or mig and forbidden otherwise
+              rule: 'self.mode in [''vgpu'', ''mig''] ? has(self.profile) : !has(self.profile)'
             - message: license is allowed only for mode vgpu
               rule: '!has(self.license) || self.mode == ''vgpu'''
             - message: memory is immutable; create a new GPUClass instead
               rule: has(self.memory) == has(oldSelf.memory) && (!has(self.memory)
                 || quantity(string(self.memory)).compareTo(quantity(string(oldSelf.memory)))
                 == 0)
+            - message: sharingReplicas is required only for time-slicing
+              rule: (self.mode == 'time-slicing') == has(self.sharingReplicas)
+            - message: time-slicing requires renamed shared resources
+              rule: self.mode != 'time-slicing' || self.source.devicePlugin.resourceName
+                == 'nvidia.com/gpu.shared'
+            - message: MIG resource must match profile
+              rule: self.mode != 'mig' || self.source.devicePlugin.resourceName ==
+                'nvidia.com/mig-' + self.profile
           status:
             description: |-
               GPUClassStatus is readable by every authenticated user, so it carries no

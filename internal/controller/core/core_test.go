@@ -136,3 +136,19 @@ func TestResolveCompute(t *testing.T) {
 		t.Fatalf("%+v %v", cpu, err)
 	}
 }
+
+func TestTimeSlicingRejectsMultipleShares(t *testing.T) {
+	s := scheme(t)
+	_ = api.AddToScheme(s)
+	gc := &api.GPUClass{ObjectMeta: metav1.ObjectMeta{Name: "shared"}, Spec: api.GPUClassSpec{Mode: api.GPUModeTimeSlicing, SharingReplicas: Ptr[int32](4), Source: api.GPUClassSource{DevicePlugin: &api.DevicePluginSource{ResourceName: "nvidia.com/gpu.shared"}}}}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(gc).Build()
+	for _, n := range []int32{1, 2} {
+		got, err := ResolveCompute(t.Context(), c, &api.GPURequest{Class: "shared", Count: n}, nil)
+		if n == 1 && (err != nil || got.ResourceName != "nvidia.com/gpu.shared") {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if n == 2 && err == nil {
+			t.Fatal("multiple shares accepted")
+		}
+	}
+}

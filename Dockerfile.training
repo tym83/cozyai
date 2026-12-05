@@ -1,0 +1,9 @@
+# Supply an approved digest-pinned LLaMA-Factory image from the bank's mirror.
+ARG TRAINING_BASE=hiyouga/llamafactory@sha256:f7e0ae22a074f9c9bcdbde827387d952f4b28695bf7cf9e5eb1120f2ae8ceba0
+FROM ${TRAINING_BASE}
+USER root
+RUN python -m pip install --no-cache-dir boto3==1.42.0
+COPY images/training/checkpoints.py images/training/train.py /opt/cozyai/
+RUN python -c "from llamafactory.train.tuner import run_exp; import boto3; import torch"
+USER 1000:1000
+ENTRYPOINT ["python", "/opt/cozyai/train.py"]

@@ -172,6 +172,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil {
 		return fail(api.ReasonNoCapacity, err.Error())
 	}
+	if e.Spec.Backend == api.BackendNIM && e.Spec.NIM != nil {
+		if err := validateNIMSecrets(ctx, cl.Client, cl.TenantNamespace, e.Spec.NIM); err != nil {
+			return fail(api.ReasonImagePull, err.Error())
+		}
+	}
 	artifacts := make([]Artifact, len(e.Spec.Revisions))
 	for i, rev := range e.Spec.Revisions {
 		pinned := rev.Digest

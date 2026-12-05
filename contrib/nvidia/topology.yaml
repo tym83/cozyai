@@ -1,0 +1,18 @@
+# Example for Kueue 0.20. Operator supplies matching node labels and queue budget.
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: Topology
+metadata:
+  name: cozyai-rdma
+spec:
+  levels:
+    - nodeLabel: ai.aenix.io/rdma-block
+    - nodeLabel: kubernetes.io/hostname
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: h100-rdma
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+  topologyName: cozyai-rdma

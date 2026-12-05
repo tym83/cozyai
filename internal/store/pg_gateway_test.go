@@ -50,9 +50,21 @@ func TestAPIKeysPostgres(t *testing.T) {
 	notified := make(chan string, 4)
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() { _ = keys.Listen(lctx, func(id string) { notified <- id }) }()
+	go func() {
+		_ = keys.Listen(lctx, func(id string) {
+			// PostgreSQL notification channels are shared across test schemas.
+			if id == k.ID {
+				select {
+				case notified <- id:
+				case <-lctx.Done():
+				}
+			}
+		})
+	}()
 	time.Sleep(200 * time.Millisecond)
 
+	// Exercise foreign notifications even when no other package runs in parallel.
+	mustExec(t, keys.pool, "SELECT pg_notify($1, $2)", NotifyChannelAPIKeys, "00000000-0000-0000-0000-000000000002")
 	before := time.Now().Add(-time.Second)
 	if err := keys.Revoke(ctx, k.ID, time.Now()); err != nil {
 		t.Fatal(err)

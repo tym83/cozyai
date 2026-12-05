@@ -93,6 +93,16 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		if e.Spec.Engine.Quantization != "" {
 			args = append(args, "--quantization", e.Spec.Engine.Quantization)
 		}
+	case api.BackendNIM:
+		if e.Spec.NIM == nil || e.Spec.GPU == nil || len(adapters) != 0 || a.TrustRemoteCode || a.Format != "safetensors" {
+			return nil, nil, fmt.Errorf("NIM requires configuration, GPU and approved safetensors without executable code or adapters")
+		}
+		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(e.Spec.NIM.Profile) || e.Spec.NIM.NGCSecretRef.Name == "" || e.Spec.NIM.NGCSecretRef.Key == "" || e.Spec.NIM.ImagePullSecret == "" {
+			return nil, nil, fmt.Errorf("NIM requires a pinned profile and workload Secret references")
+		}
+		image = e.Spec.NIM.Image
+		args = nil
+		probe = "/v1/health/ready"
 	case api.BackendTriton:
 		if a.Format != "onnx" && a.Format != "xgboost" && a.Format != "sklearn" {
 			return nil, nil, fmt.Errorf("Triton requires ONNX, XGBoost or exported sklearn weights")
@@ -115,6 +125,10 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 			labels[key] = value
 		}
 	}
+	if e.Spec.GPU != nil {
+		labels["ai.aenix.io/gpu-class"] = e.Spec.GPU.Class
+	}
+	labels["ai.aenix.io/capacity-class"] = string(e.Spec.CapacityClass)
 	selector := map[string]string{"ai.aenix.io/revision-id": RevisionName(e, revision)}
 	labels["ai.aenix.io/revision-id"] = RevisionName(e, revision)
 	init := []corev1.Container{syncContainer("weights", "/models/base", a, opts)}
@@ -144,6 +158,9 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	}
 	d.Spec.Template.Spec.Containers[0].SecurityContext = security.DeepCopy()
 	d.Spec.Template.Spec.Containers[0].Env = append(d.Spec.Template.Spec.Containers[0].Env, corev1.EnvVar{Name: "HOME", Value: "/tmp"}, corev1.EnvVar{Name: "HF_HOME", Value: "/tmp/hf"})
+	if e.Spec.Backend == api.BackendNIM {
+		configureNIM(e, d)
+	}
 	svc := &corev1.Service{ObjectMeta: d.ObjectMeta, Spec: corev1.ServiceSpec{Selector: selector, Ports: []corev1.ServicePort{{Name: "http", Port: 8000, TargetPort: intstr.FromInt32(8000)}}}}
 	if opts.ServiceMonitors {
 		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "metrics", Port: 8085, TargetPort: intstr.FromInt32(8085)})

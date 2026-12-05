@@ -71,6 +71,7 @@ spec:
                 - triton
                 - dynamo
                 - kserve
+                - nim
                 type: string
               capacityClass:
                 default: on-demand
@@ -180,6 +181,49 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              nim:
+                description: |-
+                  NIMOptions selects a licensed NVIDIA runtime. Credentials must exist in the
+                  workload namespace; the controller never copies tenant credentials across clusters.
+                properties:
+                  image:
+                    description: Image must be an approved mirror or NGC image pinned
+                      by digest.
+                    pattern: ^[^@\s]+@sha256:[0-9a-f]{64}$
+                    type: string
+                  imagePullSecret:
+                    description: ImagePullSecret names a kubernetes.io/dockerconfigjson
+                      Secret in the workload namespace.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  ngcSecretRef:
+                    description: SecretKeyRef selects a key of a Secret in the object's
+                      namespace.
+                    properties:
+                      key:
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      name:
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  profile:
+                    description: Profile pins the runtime profile; automatic profile
+                      selection is forbidden.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                required:
+                - image
+                - imagePullSecret
+                - ngcSecretRef
+                - profile
+                type: object
               publish:
                 description: Publish exposes the endpoint through the gateway.
                 properties:
@@ -312,6 +356,11 @@ spec:
               rule: has(self.gpu) != has(self.cpu)
             - message: revision weights must sum to 100
               rule: self.revisions.map(r, r.weight).sum() == 100
+            - message: nim configuration is required only for backend nim
+              rule: (self.backend == 'nim') == has(self.nim)
+            - message: NIM requires GPU and does not accept vLLM adapters
+              rule: self.backend != 'nim' || (has(self.gpu) && (!has(self.loraAdapters)
+                || size(self.loraAdapters) == 0))
           status:
             description: InferenceEndpointStatus is written by the controller.
             properties:
