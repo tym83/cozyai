@@ -21,7 +21,7 @@
         "approvedBy": "provider/stand-acceptance",
         "trustRemoteCode": false,
         "reason": "Pinned acceptance fixture; successful independent model scan",
-        "expiresAt": "2026-12-04T00:50:44.026021Z"
+        "expiresAt": "2026-12-06T02:57:36.018835Z"
       }
     },
     {
@@ -43,7 +43,7 @@
         "approvedBy": "provider/stand-acceptance",
         "trustRemoteCode": false,
         "reason": "Pinned acceptance fixture; successful independent model scan",
-        "expiresAt": "2026-12-04T00:50:45.444355Z"
+        "expiresAt": "2026-12-06T02:57:36.911108Z"
       }
     }
   ]
