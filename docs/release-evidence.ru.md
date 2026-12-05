@@ -1,5 +1,32 @@
 # Доказательства выпуска и цепочка поставки
 
+Подписанный пакет содержит `artifacts/deployment/platform-{standard,fips}.values.json`
+и `meter-agent-{standard,fips}.values.json`, сгенерированные из проверенных OCI
+subjects. Helm принимает JSON values. Для банковского выпуска используйте эти
+overlays: defaults чарта — development pins, они не выбирают FIPS-образы выпуска.
+Overlay также закрепляет downloader, backend proxy и guardrails; Python engines
+сохраняют standard-варианты. `runtime-images.json` содержит все27 immutable
+references, включая training runtimes и standalone CLI. Validator отвергает
+любое расхождение deployment values с проверенными subjects.
+`tests/e2e/release-values.sh` выполняет lint/render всех4 profiles; пакет также
+содержит манифесты и `render-validation.json` с SHA-256 и числом image references.
+Это проверки render установки, а не доказательство live deployment с credentials банка.
+
+После проверки подписи и распаковки применяйте конфигурацию банка и выбранный
+overlay, например:
+
+```sh
+helm template cozyai charts/cozyai-platform -f bank-values.yaml \
+  -f artifacts/deployment/platform-fips.values.json
+helm template meter charts/cozyai-meter-agent -f bank-meter-values.yaml \
+  -f artifacts/deployment/meter-agent-fips.values.json
+```
+
+Overlays выбирают только образы платформы. Credentials, internal ingress,
+proxy endpoints, сторонние engines и training jobs задаёт банк. Private mirrors
+должны сохранять OCI digests и signatures/attestations; repository locations
+нужно переопределять также для вложенных runtime references.
+
 `images.yml` создаёт standard/FIPS-варианты, подписывает OCI digest и вызывает
 отдельный SLSA container generator. BuildKit provenance является дополнительным
 артефактом, а не механизмом L3. Защита Git/tag, ревью workflow и политика проверки

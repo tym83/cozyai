@@ -3,6 +3,8 @@ import pathlib
 import tempfile
 import unittest
 from release_run import generate
+from release_values import write as write_values
+from release_values import references, validate_rendered
 
 
 class ReleaseRunTests(unittest.TestCase):
@@ -58,6 +60,12 @@ class CompleteRunTests(unittest.TestCase):
         self.write("fips/startup-checks.log", "\n".join("bin/" + name + ": downgrade refused" for name in
                    ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "model-artifact", "pod-access", "cozyai", "cozyai-enterprise", "guardrails")))
         self.write("e2e/evidence-tests.log", "Ran 8 tests\nOK\n")
+        write_values(self.root / "subjects", self.root / "deployment", self.commit, "sha-" + self.commit)
+        for path in (self.root / "deployment").glob("*.values.json"):
+            values = json.loads(path.read_text())
+            # Explicit fixture; real CI renders these files with Helm.
+            self.write("deployment/" + path.name.replace(".values.json", ".rendered.yaml"), "\n".join(references(values)))
+        self.write("deployment/render-validation.json", validate_rendered(self.root / "deployment"))
 
     def write(self, name, value):
         p = self.root / name
@@ -73,6 +81,19 @@ class CompleteRunTests(unittest.TestCase):
     def test_missing_training_sbom(self):
         (self.root / "materials/materials-training-standard/amd64.cdx.json").unlink()
         with self.assertRaises(FileNotFoundError):
+            generate(self.root, self.commit, "test-run")
+
+    def test_wrong_deployment_digest(self):
+        path = self.root / "deployment/platform-fips.values.json"
+        values = json.loads(path.read_text())
+        values["images"]["controller"]["digest"] = "sha256:" + "0" * 64
+        self.write("deployment/platform-fips.values.json", values)
+        with self.assertRaisesRegex(ValueError, "deployment values"):
+            generate(self.root, self.commit, "test-run")
+
+    def test_missing_rendered_image(self):
+        self.write("deployment/platform-fips.rendered.yaml", "missing images")
+        with self.assertRaisesRegex(ValueError, "missing from rendered"):
             generate(self.root, self.commit, "test-run")
 
     def test_failed_network(self):

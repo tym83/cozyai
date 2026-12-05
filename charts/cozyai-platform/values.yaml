@@ -13,6 +13,8 @@ namespace:
   name: cozy-ai
 
 # Images. tag defaults to the chart appVersion; digest, when set, pins it.
+# Bank releases apply the signed platform-{standard,fips}.values.json overlay
+# from the release evidence pack; these defaults track development integration.
 images:
   redteam:
     repository: ghcr.io/tym83/cozyai-redteam

@@ -1,3 +1,5 @@
+# Bank releases apply the signed meter-agent-{standard,fips}.values.json overlay
+# from the release evidence pack to select verified immutable release images.
 image:
   repository: ghcr.io/tym83/cozyai-meter-agent
   tag: sha-37e528c28f7614506ef7ecbb8340c4429bf87dc3

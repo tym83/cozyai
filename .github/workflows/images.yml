@@ -375,6 +375,14 @@ jobs:
             cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/images.yml@$GITHUB_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" > "bank-run/materials/materials-$name/signature-verification.json"
             slsa-verifier verify-image "$image" --source-uri "github.com/$GITHUB_REPOSITORY" --print-provenance > "bank-run/materials/materials-$name/provenance-verification.json"
           done
+      - name: Generate immutable deployment values from verified subjects
+        run: |
+          tag="sha-$GITHUB_SHA"
+          [ "$GITHUB_REF_TYPE" != tag ] || tag="$GITHUB_REF_NAME"
+          python3 tools/release_values.py --subjects bank-run/subjects --output bank-run/deployment --commit "$GITHUB_SHA" --tag "$tag"
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+      - name: Validate both deployment profiles against chart consumers
+        run: bash tests/e2e/release-values.sh bank-run/deployment
       - name: Generate run manifest from successful executable results
         run: python3 tools/release_run.py bank-run
       - name: Package, sign, verify and reject one-byte tampering

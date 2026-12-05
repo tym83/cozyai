@@ -5,6 +5,8 @@ import json
 import os
 import pathlib
 import sys
+from release_values import generate as release_values
+from release_values import validate_rendered
 
 
 def generate(root, commit, run_id):
@@ -72,11 +74,20 @@ def generate(root, commit, run_id):
         raise ValueError("missing binary startup downgrade check")
     if "OK" not in (root / "e2e/evidence-tests.log").read_text():
         raise ValueError("evidence generator tests did not pass")
+    catalogue = json.loads((root / "deployment/runtime-images.json").read_text())
+    expected_values = release_values(subjects, commit, catalogue["tag"])
+    for name, expected in expected_values.items():
+        if json.loads((root / "deployment" / name).read_text()) != expected:
+            raise ValueError("deployment values do not match verified image subjects")
+    render_validation = validate_rendered(root / "deployment")
+    if json.loads((root / "deployment/render-validation.json").read_text()) != render_validation:
+        raise ValueError("deployment render validation mismatch")
+    deployment_artifacts = sorted(expected_values) + [name + ".rendered.yaml" for name in sorted(render_validation["profiles"])] + ["render-validation.json"]
     groups = {
         "K5": [str(p.relative_to(root)) for p in sorted((root / "materials").rglob("*")) if p.is_file()] + [str(p.relative_to(root)) for p in sorted((root / "subjects").glob("*.json"))],
         "K8": ["e2e/network-probe.json", "e2e/policy-tests.jsonl", "e2e/cozyai-platform-audit.json", "e2e/cozyai-meter-agent-audit.json"],
         "K9": ["fips/fips-tests.jsonl", "fips/startup-checks.log", "e2e/probe-cis.json", "e2e/openbao-audit.json"],
-        "K20": ["e2e/evidence-tests.log"],
+        "K20": ["e2e/evidence-tests.log"] + ["deployment/" + name for name in deployment_artifacts],
     }
     return {"schema": "cozyai.evidence/v1", "commit": commit, "runID": run_id,
             "environment": "github-hosted-linux-kind-calico", "startedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),

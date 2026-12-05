@@ -381,6 +381,12 @@ and the telemetry/model-risk packages.
 `TestObjectStorageCorporateTLS` must complete 1 authenticated S3 Object Lock
 request using the corporate CA and reject a non-approved cipher configuration.
 
+K20 release selection: generate 4 Helm overlays (platform/meter-agent ×
+standard/FIPS) and a 27-subject runtime catalogue from verified subjects.
+`tests/e2e/release-values.sh` must lint/render all 4 profiles with 0 missing
+expected image references. Include values, rendered manifests and their measured
+hashes in the signed archive; reject 1 changed digest or 1 missing rendered image.
+
 Owner: hardening. These sections are independent of identity, training, model
 risk and DR scenarios. Record exact commit, run ID, environment and UTC time.
 A render or unit result must never be presented as a live cluster result.

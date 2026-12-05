@@ -23,6 +23,34 @@ exit plan.
 
 ## Evidence pack
 
+The signed pack includes `artifacts/deployment/platform-{standard,fips}.values.json`
+and `meter-agent-{standard,fips}.values.json`, generated from the verified OCI
+subjects. JSON is accepted as Helm values. Use these overlays for a bank release:
+chart defaults are development pins and do not select the release's FIPS images.
+The platform overlay also pins downloader, backend proxy and guardrails images;
+Python engines retain standard images in the FIPS profile. `runtime-images.json`
+contains all 27 immutable references, including training runtimes and standalone
+CLIs. The validator rejects any overlay that differs from verified subjects.
+`tests/e2e/release-values.sh` lints and renders all four profiles; the archive
+also contains the rendered manifests and `render-validation.json` with their
+SHA-256 hashes and image-reference counts. These are installation render checks,
+not evidence of a live deployment using bank credentials.
+
+After verifying and extracting the archive, render/install with the bank's
+configuration and the chosen release overlay, for example:
+
+```sh
+helm template cozyai charts/cozyai-platform -f bank-values.yaml \
+  -f artifacts/deployment/platform-fips.values.json
+helm template meter charts/cozyai-meter-agent -f bank-meter-values.yaml \
+  -f artifacts/deployment/meter-agent-fips.values.json
+```
+
+The overlays only select platform images; they do not provision bank credentials,
+internal ingress, proxy endpoints, third-party engines or training jobs. Private
+mirrors must preserve OCI digests and carry the signatures/attestations; override
+repository locations consistently for nested runtime references too.
+
 Create a run directory from executable scenario outputs, with `run.json`:
 
 ```json
