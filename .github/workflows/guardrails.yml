@@ -56,7 +56,7 @@ jobs:
           docker build -f Dockerfile.guardrails-worker -t cozyai-guardrails-worker:test .
           docker run -d --name guardrails-worker-image --network host --cpus 2 --memory 4g --read-only --tmpfs /tmp:rw,uid=65532,gid=65532,size=64m -v /tmp/guardrails-model:/models:ro cozyai-guardrails-worker:test
           trap 'docker logs guardrails-worker-image; docker rm -f guardrails-worker-image' EXIT
-          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8091/readyz && break; sleep 1; done
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:8091/readyz && break; sleep 1; done
           python tests/e2e/guardrails-worker-image.py
       - uses: helm/kind-action@v1
         with:
@@ -77,13 +77,13 @@ jobs:
           COZYAI_TEST_PG_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
         run: |
           docker run -d --name bao-load -p 8200:8200 -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 openbao/openbao:2.7.3 server -dev -dev-root-token-id=guardrails-test-only
-          for i in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
           curl --fail -H 'X-Vault-Token: guardrails-test-only' -d '{"type":"transit"}' http://localhost:8200/v1/sys/mounts/transit
           python -m uvicorn worker:app --app-dir images/guardrails --host 127.0.0.1 --port 8091 --no-access-log &
           export KUBECONFIG="$HOME/.kube/config"
           worker_pid=$!
           trap 'kill "$worker_pid"' EXIT
-          for i in $(seq 1 60); do curl -fsS http://localhost:8091/readyz && break; sleep 1; done
+          for _ in $(seq 1 60); do curl -fsS http://localhost:8091/readyz && break; sleep 1; done
           set -o pipefail
           go test -run TestPostgresWorkerLoad -v ./internal/guardrails | tee guardrails-service-load.txt
       - uses: actions/upload-artifact@v4
@@ -109,7 +109,7 @@ jobs:
       - name: Disposable OpenBao
         run: |
           docker run -d --name bao -p 8200:8200 -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 openbao/openbao:2.7.3 server -dev -dev-root-token-id=guardrails-test-only
-          for i in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
           curl --fail -H 'X-Vault-Token: guardrails-test-only' -d '{"type":"transit"}' http://localhost:8200/v1/sys/mounts/transit
       - name: Rotation and crypto-shredding with real transit
         env:
@@ -143,7 +143,7 @@ jobs:
       - name: Disposable OpenBao
         run: |
           docker run -d --name bao-lifecycle -p 8200:8200 -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 openbao/openbao:2.7.3 server -dev -dev-root-token-id=guardrails-test-only
-          for i in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -fsS http://localhost:8200/v1/sys/health && break; sleep 1; done
           curl --fail -H 'X-Vault-Token: guardrails-test-only' -d '{"type":"transit"}' http://localhost:8200/v1/sys/mounts/transit
       - name: Real API, finalizers, namespace cascade and crypto-shredding
         env:
@@ -189,7 +189,7 @@ jobs:
           {"identities":[{"name":"guardrails-test","credentials":[{"accessKey":"guardrails-test","secretKey":"guardrails-test-secret"}],"actions":["Admin","Read","Write","List","Tagging"]}]}
           JSON
           docker run -d --name guardrails-worm --network host -v "$RUNNER_TEMP/guardrails-seaweed:/data" -v "$RUNNER_TEMP/guardrails-s3.json:/etc/s3.json:ro" chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d server -ip=127.0.0.1 -dir=/data -volume.max=1 -master.volumeSizeLimitMB=64 -s3 -s3.config=/etc/s3.json
-          for i in $(seq 1 60); do curl -sS -o /dev/null http://127.0.0.1:8333 && break; sleep 1; done
+          for _ in $(seq 1 60); do curl -sS -o /dev/null http://127.0.0.1:8333 && break; sleep 1; done
           curl -sS -o /dev/null http://127.0.0.1:8333
       - name: Actual AEP receiver, TLS syslog, WORM and tamper verification
         env:

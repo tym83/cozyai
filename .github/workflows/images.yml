@@ -103,6 +103,10 @@ jobs:
               docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/garak "$IMAGE" --help
               continue
             fi
+            if [ "$COMPONENT" = guardrails-worker ]; then
+              docker run --rm --network none --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'import os, pathlib, importlib.util; import worker, onnxruntime, nemoguardrails, presidio_analyzer; assert os.getuid() != 0; assert not pathlib.Path("/bin/sh").exists(); assert importlib.util.find_spec("pip") is None'
+              continue
+            fi
             if [ "$COMPONENT" = redteam ]; then
               docker run --rm -i --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --workdir /opt/cozyai --entrypoint /opt/pyrit/bin/python "$IMAGE" - < images/redteam/smoke.py
               continue
@@ -307,7 +311,7 @@ jobs:
           COZYAI_TEST_REDIS: localhost:6379
         run: |
           mkdir -p artifacts
-          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
       - name: Every shipped Go binary rejects FIPS downgrade
         env:
           GOFIPS140: v1.0.0

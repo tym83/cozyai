@@ -3,6 +3,8 @@ package security
 import (
 	"crypto/fips140"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -171,5 +173,46 @@ func TestNegotiatedTLSPolicy(t *testing.T) {
 	ApplyTLSConfig(c)
 	if err := c.VerifyConnection(tls.ConnectionState{Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_128_GCM_SHA256}); !errors.Is(err, sentinel) {
 		t.Fatalf("identity callback lost: %v", err)
+	}
+}
+
+func TestCorporateTLSConfigPreservesPeerRoots(t *testing.T) {
+	peer := kubernetesTestCertificate(t, "peer.bank.test")
+	bank := kubernetesTestCertificate(t, "proxy.bank.test")
+	peerCert, err := x509.ParseCertificate(peer.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	bankCert, err := x509.ParseCertificate(bank.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(peerCert)
+	path := filepath.Join(t.TempDir(), "bank.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bankCert.Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", path)
+	config, err := CorporateTLSConfig(roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.RootCAs == roots || config.MinVersion != tls.VersionTLS12 || config.VerifyConnection == nil {
+		t.Fatal("shared roots mutated or TLS policy lost")
+	}
+	for _, cert := range []*x509.Certificate{peerCert, bankCert} {
+		if _, err := cert.Verify(x509.VerifyOptions{Roots: config.RootCAs, DNSName: cert.DNSNames[0]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := bankCert.Verify(x509.VerifyOptions{Roots: roots}); err == nil {
+		t.Fatal("corporate root leaked into caller pool")
+	}
+	if err := os.WriteFile(path, []byte("invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CorporateTLSConfig(roots); err == nil {
+		t.Fatal("invalid corporate bundle accepted")
 	}
 }

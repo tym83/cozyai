@@ -332,7 +332,12 @@ func Run(ctx context.Context, o Options) error {
 			return errors.New("invalid guardrails CA")
 		}
 		guardClient := contentlog.HTTPClient()
-		guardClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { c, e := loadCert(); return &c, e }}}
+		guardTLS, err := security.CorporateTLSConfig(roots)
+		if err != nil {
+			return fmt.Errorf("guardrails TLS policy: %w", err)
+		}
+		guardTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { c, e := loadCert(); return &c, e }
+		guardClient.Transport = &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: guardTLS}
 		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
 		if err != nil {
 			return err

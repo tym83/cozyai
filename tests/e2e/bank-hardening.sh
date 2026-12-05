@@ -19,6 +19,10 @@ for chart in charts/*; do
   fi
   extra=()
   if [[ "$name" = cozyai-platform ]]; then
+    if helm template bank "$chart" --set hardening.privateOnly=true --set hardening.internalIngressClass=bank-internal --set 'guardrails.egress[0].to[0].ipBlock.cidr=0.0.0.0/0' >/dev/null 2>&1; then
+      echo 'public guardrails egress accepted' >&2; exit 1
+    fi
+    extra+=(--set guardrails.enabled=true --set guardrails.image=registry.bank/guardrails@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --set guardrails.workerImage=registry.bank/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --set guardrails.transitURL=https://bao.bank.internal --set guardrails.auditURL=https://audit.bank.internal)
     extra+=(--set identity.keycloak.enabled=true --set identity.keycloak.url=https://id.bank.internal --set identity.enabled=true --set identity.tlsSecret=identity-tls)
     extra+=(--set podAccess.enabled=true --set podAccess.host=pods.bank.internal --set podAccess.sshHost=ssh.bank.internal --set podAccess.tcpDomain=tcp.bank.internal --set podAccess.sshHostKeySecret=ssh-host --set podAccess.tcpTLSSecret=tcp-tls)
     extra+=(--set sandboxApi.ingress.enabled=true --set sandboxApi.ingress.host=sandbox.bank.internal --set sandboxApi.ingress.tlsSecret=sandbox-tls --set serverless.ingress.enabled=true --set meter.ingress.enabled=true)

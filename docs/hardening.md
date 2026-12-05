@@ -173,8 +173,9 @@ they remain upstream components, outside the platform startup-check inventory.
 
 ## Enterprise and evaluation integration
 
-The inventory now covers ten platform Go commands (20 standard/FIPS image
-variants) plus the evaluation and red-team Python images. The Python images
+The inventory now covers eleven platform Go commands (22 standard/FIPS image
+variants) plus five Python images: evaluation, red-team, training-smoke, training
+and guardrails-worker. The Python images
 receive the same distroless/non-root/rootfs, corporate trust/proxy and release
 SBOM/VEX/provenance controls, but have no `-fips` alias: their Python/ML engines
 are not made FIPS validated by a Go build flag. The enterprise CLI checks the
@@ -188,7 +189,7 @@ The Python engine stack is pinned to patched compatible releases and exercised
 on amd64/arm64 without model downloads or GPUs. Selected native libraries carry
 their actual Debian package metadata into the distroless image for scanning.
 
-Training integration adds two standard Python image subjects (24 total release
+Training integration adds two standard Python image subjects (27 total release
 subjects). Both use distroless Debian 13 with CPython 3.12. CUDA training is
 amd64-only and is not Go FIPS. Its source archive is SHA-256 pinned to upstream
 LLaMA-Factory commit `c43870d3a1d9f84ee57b0855ea4b74aaf9ccf8db`. The training-only
@@ -235,3 +236,10 @@ within 3 seconds. Invalid bundles fail closed. Idle pools and TLS sessions are
 invalidated; active streams revalidate on reconnection. An explicit corporate
 bundle replaces system roots and is merged with explicitly configured cluster
 roots. HTTPS proxy and API server certificates retain separate identities.
+
+Guardrails integration adds a FIPS Go service and a standard distroless Python
+worker (27 release subjects in total). Both containers receive corporate trust
+and proxies. Explicit guardrails egress rules are rejected in private-only mode;
+use hardening.privateEgressCIDRs. Gateway mTLS retains the client certificate
+callback, merges peer and corporate roots, and applies approved TLS suites.
+The real worker/CPU model test runs in CI; no model is downloaded on the Mac.

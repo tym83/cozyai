@@ -110,3 +110,17 @@ func ApplyTLSConfig(c *tls.Config) {
 		return nil
 	}
 }
+
+// CorporateTLSConfig merges explicit peer roots with the operator CA bundle and approved TLS policy.
+func CorporateTLSConfig(peerRoots *x509.CertPool) (*tls.Config, error) {
+	config := TLSConfig()
+	config.RootCAs = peerRoots
+	roots, err := readKubernetesRoots(os.Getenv("SSL_CERT_FILE"))
+	if err != nil {
+		return nil, fmt.Errorf("read corporate TLS roots: %w", err)
+	}
+	if err := applyKubernetesTLS(config, roots); err != nil {
+		return nil, err
+	}
+	return config, nil
+}

@@ -3,6 +3,7 @@
 {{- include "cozyai.validatePrivateCIDRs" . }}
 {{- $_ := required "privateOnly requires hardening.internalIngressClass" .Values.hardening.internalIngressClass }}
 {{- if .Values.gateway.networkPolicy.egress }}{{ fail "privateOnly: use hardening.privateEgressCIDRs instead of gateway.networkPolicy.egress" }}{{ end }}
+{{- if .Values.guardrails.egress }}{{ fail "privateOnly: use hardening.privateEgressCIDRs instead of guardrails.egress" }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

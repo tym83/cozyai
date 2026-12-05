@@ -111,8 +111,8 @@ native extensions и реальный signing CLI. ORAS 1.4.0 и Python signing 
 
 ## Enterprise и evaluation
 
-Инвентарь включает десять собственных Go-команд (20 standard/FIPS образов)
-и два Python-образа evaluation/red-team. Для Python действуют distroless/non-root,
+Инвентарь включает одиннадцать собственных Go-команд (22 standard/FIPS образа)
+и пять Python-образов: evaluation, redteam, training-smoke, training и guardrails-worker. Для Python действуют distroless/non-root,
 read-only rootfs, corporate CA/proxy, SBOM/VEX и provenance, но alias `-fips`
 не создаётся: флаг Go не валидирует Python/ML-движки. Enterprise CLI выполняет
 проверку Go policy до создания Kubernetes/DB клиентов.
@@ -125,7 +125,7 @@ strict FIPS. Python-зависимости закреплены на испра�
 amd64/arm64 CI запускает реальные движки без GPU и скачивания моделей. Native
 библиотеки переносятся в distroless вместе с точными Debian package metadata.
 
-Training добавляет два standard Python-образа: всего 24 release subjects.
+Training добавляет два standard Python-образа: всего 27 release subjects.
 Оба используют distroless Debian 13 и CPython 3.12. CUDA runtime — только amd64,
 без заявления Go FIPS. Исходник LLaMA-Factory закреплён commit
 `c43870d3a1d9f84ee57b0855ea4b74aaf9ccf8db` и SHA-256 архива. Training-only сборка
@@ -167,3 +167,10 @@ Kubernetes-клиенты перечитывают cluster CA files и corporate
 активные streams перепроверяются при переподключении. Явный corporate bundle
 заменяет системные roots и объединяется с явно заданными cluster roots.
 Сертификаты HTTPS proxy и API server проверяются независимо.
+
+Guardrails добавляет Go service с FIPS и standard distroless Python worker
+(итого 27 release subjects). Оба контейнера получают corporate CA/proxy.
+В private-only явные guardrails.egress запрещены: разрешённые приватные CIDR
+задаются через hardening.privateEgressCIDRs. Gateway mTLS сохраняет client-cert
+callback, объединяет peer/corporate roots и использует approved TLS suites.
+Настоящий worker/CPU model проверяется в CI; на Mac модели не скачиваются.
