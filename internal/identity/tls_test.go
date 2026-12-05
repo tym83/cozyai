@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"math/big"
 	"net"
 	"net/http"
@@ -18,6 +17,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func TestTLSHandshake(t *testing.T) {
@@ -30,7 +31,7 @@ func TestTLSHandshake(t *testing.T) {
 		t.Fatal(e)
 	}
 	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
-	if e = os.WriteFile(filepath.Join(dir, "ca.crt"), caPEM, 0600); e != nil {
+	if e = os.WriteFile(filepath.Join(dir, "ca.crt"), caPEM, 0o600); e != nil {
 		t.Fatal(e)
 	}
 	id, _ := url.Parse("spiffe://bank.example/workload")
@@ -55,10 +56,10 @@ func TestTLSHandshake(t *testing.T) {
 		kb, _ := x509.MarshalPKCS8PrivateKey(key)
 		cp := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 		kp := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb})
-		if e = os.WriteFile(filepath.Join(dir, name+".crt"), cp, 0600); e != nil {
+		if e = os.WriteFile(filepath.Join(dir, name+".crt"), cp, 0o600); e != nil {
 			t.Fatal(e)
 		}
-		if e = os.WriteFile(filepath.Join(dir, name+".key"), kp, 0600); e != nil {
+		if e = os.WriteFile(filepath.Join(dir, name+".key"), kp, 0o600); e != nil {
 			t.Fatal(e)
 		}
 		pair, e := tls.X509KeyPair(cp, kp)

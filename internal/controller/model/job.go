@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"regexp"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
 )
+
+const downloadContainerName = "download"
 
 var pinnedImage = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 
@@ -28,7 +31,8 @@ func RenderJob(name, namespace, tenant, image string, spec api.ModelSpec) (*batc
 		return nil, err
 	}
 	labels := core.Labels(tenant, "", map[string]string{"ai.aenix.io/model-job": name})
-	container := corev1.Container{Name: "download", Image: image, Args: []string{"acquire"}, Env: []corev1.EnvVar{{Name: "MODEL_SPEC", Value: string(source)}},
+	container := corev1.Container{
+		Name: downloadContainerName, Image: image, Args: []string{"acquire"}, Env: []corev1.EnvVar{{Name: "MODEL_SPEC", Value: string(source)}},
 		VolumeMounts:    []corev1.VolumeMount{{Name: "work", MountPath: "/work"}},
 		Resources:       corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("256Mi")}, Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}},
 		SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: core.Ptr(false), ReadOnlyRootFilesystem: core.Ptr(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},

@@ -5,19 +5,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/go-logr/logr"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/go-logr/logr"
+
+	"github.com/tym83/cozyai/internal/telemetry"
+
 	"github.com/jackc/pgx/v5/pgxpool"
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/meter"
-	"github.com/tym83/cozyai/internal/store"
-	"github.com/tym83/cozyai/internal/version"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -25,16 +23,28 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/meter"
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/version"
 )
 
 func main() {
-	defer telemetry.Start("meter")()
+	shutdown, telemetryErr := telemetry.Start("meter")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
+	defer shutdown()
 	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if err := run(); err != nil {
 		slog.Error("meter stopped", "error", err)
+		shutdown()
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	namespace := flag.String("namespace", "cozy-ai", "Namespace of credentials and leader lease")
 	public := flag.String("public-addr", ":8080", "Billing API address")

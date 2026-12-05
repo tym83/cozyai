@@ -8,9 +8,10 @@ import (
 	"net/url"
 	"time"
 
+	ctrl "sigs.k8s.io/controller-runtime"
+
 	"github.com/tym83/cozyai/internal/inferenceproxy"
 	"github.com/tym83/cozyai/internal/telemetry"
-	ctrl "sigs.k8s.io/controller-runtime"
 )
 
 func runBackendProxy(metricsOnly bool, metricsPort int) error {

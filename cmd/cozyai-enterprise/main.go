@@ -4,31 +4,41 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"net/url"
+	"os"
+	"time"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	rbac "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/enterprise"
 	"github.com/tym83/cozyai/internal/telemetry"
-	rbac "k8s.io/api/rbac/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"net/url"
-	"os"
-	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"time"
 )
 
 func main() {
-	defer telemetry.Start("enterprise")()
+	shutdown, telemetryErr := telemetry.Start("enterprise")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
+	defer shutdown()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		shutdown()
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	ns := flag.String("namespace", "", "Tenant tier namespace (required)")
 	format := flag.String("format", "eu-ai-act", "eu-ai-act, bank-csv, shadow-ai, sr11-7, nist-rmf, nydfs-access, sox-itgc")
@@ -43,109 +53,126 @@ func run() error {
 	if *format == "audit-retention" {
 		u, err := url.Parse(os.Getenv("COZYAI_AUDIT_S3_ENDPOINT"))
 		if err != nil || u.Scheme != "https" || u.Host == "" {
-			return fmt.Errorf("COZYAI_AUDIT_S3_ENDPOINT must be HTTPS")
+			return errors.New("COZYAI_AUDIT_S3_ENDPOINT must be HTTPS")
 		}
 		c, err := minio.New(u.Host, &minio.Options{Secure: true, Creds: credentials.NewEnvAWS()})
 		if err != nil {
-			return err
+			return fmt.Errorf(exportFailure, err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := audit.CheckRetention(ctx, c, *bucket, *years); err != nil {
-			return err
+			return fmt.Errorf(exportFailure, err)
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"bucket": *bucket, "minimumYears": *years, "defaultComplianceRetentionVerified": true})
+		return encodeReport(map[string]any{"bucket": *bucket, "minimumYears": *years, "defaultComplianceRetentionVerified": true})
 	}
 	if *ns == "" {
-		return fmt.Errorf("namespace is required")
+		return errors.New("namespace is required")
 	}
 	scheme := runtime.NewScheme()
 	if err := api.AddToScheme(scheme); err != nil {
-		return err
+		return fmt.Errorf(exportFailure, err)
 	}
 	if err := rbac.AddToScheme(scheme); err != nil {
-		return err
+		return fmt.Errorf(exportFailure, err)
 	}
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
-		return err
+		return fmt.Errorf(exportFailure, err)
 	}
 	cfg.Timeout = 30 * time.Second
 	c, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
-		return err
+		return fmt.Errorf(exportFailure, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if *format == "nydfs-access" {
-		grants, err := enterprise.AccessReview(ctx, c, *ns)
-		if err != nil {
-			return err
-		}
-		declared, err := enterprise.DeclaredKeyGrants(ctx, c, *ns)
-		if err != nil {
-			return err
-		}
-		evidence := enterprise.AccessEvidence{RBAC: grants, DeclaredKeys: declared, RuntimeKeys: []enterprise.KeyGrant{}}
-		limitations := []string{"Group membership must be joined with an IdP snapshot; external authorizers require separate review. Empty allowedModels means every model visible to the tenant."}
-		if *keyAdminURL != "" {
-			evidence.RuntimeKeys, err = enterprise.GatewayKeyGrants(ctx, nil, *keyAdminURL, os.Getenv("COZYAI_KEY_ADMIN_TOKEN"), *ns)
-			if err != nil {
-				return err
-			}
-			evidence.RuntimeKeysIncluded = true
-		} else {
-			limitations = append(limitations, "Runtime key rights were not requested; use --key-admin-url for complete gateway key coverage.")
-		}
-		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.nydfs-access/v1", *ns, "Kubernetes RBAC/APIKey and gateway admin API", evidence, limitations...))
+		return exportAccess(ctx, c, *ns, *keyAdminURL)
 	}
 	if *format == "sox-itgc" {
-		if *ns != "tenant-"+*org {
-			return fmt.Errorf("SOX namespace must equal tenant-<organization>")
-		}
-		start, err := time.Parse(time.RFC3339, *from)
-		if err != nil {
-			return err
-		}
-		end, err := time.Parse(time.RFC3339, *to)
-		if err != nil {
-			return err
-		}
-		records, err := enterprise.ChangeEvidenceForPeriod(ctx, c, *org, start, end)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.sox-itgc/v1", *ns, "Kubernetes AEP ChangeRequest API", records, "Period ["+*from+","+*to+"); snapshot of retained objects, not a reconstruction of deleted history. Desired payload is hashed to exclude credentials."))
+		return exportSOX(ctx, c, *ns, *org, *from, *to)
 	}
 	inv, err := enterprise.Discover(ctx, c, *ns)
 	if err != nil {
-		return err
+		return fmt.Errorf(exportFailure, err)
 	}
 	if dsn := os.Getenv("COZYAI_DATABASE_URL"); dsn != "" {
 		pool, err := pgxpool.New(ctx, dsn)
 		if err != nil {
-			return err
+			return fmt.Errorf(exportFailure, err)
 		}
 		defer pool.Close()
 		if *lookback <= 0 {
-			return fmt.Errorf("positive lookback required")
+			return errors.New("positive lookback required")
 		}
 		if err = enterprise.ObserveUsage(ctx, pool, *ns, time.Now().Add(-*lookback), &inv); err != nil {
-			return err
+			return fmt.Errorf(exportFailure, err)
 		}
 	}
 	switch *format {
 	case "sr11-7":
-		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.sr11-7/v1", *ns, "AISystem inventory", inv.Systems, "Control evidence, not a compliance certification; retain retired AISystem records."))
+		return encodeReport(enterprise.Report("cozyai.sr11-7/v1", *ns, "AISystem inventory", inv.Systems, "Control evidence, not a compliance certification; retain retired AISystem records."))
 	case "nist-rmf":
-		return json.NewEncoder(os.Stdout).Encode(enterprise.Report("cozyai.nist-rmf/v1", *ns, "NIST AI RMF 1.0 / AI 600-1", enterprise.RMF(inv.Systems), "Function-level implementation mapping; organizational and generative-AI risk assessments require human evidence."))
+		return encodeReport(enterprise.Report("cozyai.nist-rmf/v1", *ns, "NIST AI RMF 1.0 / AI 600-1", enterprise.RMF(inv.Systems), "Function-level implementation mapping; organizational and generative-AI risk assessments require human evidence."))
 	case "eu-ai-act":
 		return enterprise.EUExport(os.Stdout, inv.Systems)
 	case "bank-csv":
 		return enterprise.BankCSV(os.Stdout, inv.Systems)
 	case "shadow-ai":
-		return json.NewEncoder(os.Stdout).Encode(inv.Shadow)
+		return encodeReport(inv.Shadow)
 	default:
 		return fmt.Errorf("unknown format %s", *format)
 	}
+}
+
+func exportAccess(ctx context.Context, c client.Reader, ns, keyAdminURL string) error {
+	grants, err := enterprise.AccessReview(ctx, c, ns)
+	if err != nil {
+		return fmt.Errorf(exportFailure, err)
+	}
+	declared, err := enterprise.DeclaredKeyGrants(ctx, c, ns)
+	if err != nil {
+		return fmt.Errorf(exportFailure, err)
+	}
+	evidence := enterprise.AccessEvidence{RBAC: grants, DeclaredKeys: declared, RuntimeKeys: []enterprise.KeyGrant{}}
+	limitations := []string{"Group membership must be joined with an IdP snapshot; external authorizers require separate review. Empty allowedModels means every model visible to the tenant."}
+	if keyAdminURL != "" {
+		evidence.RuntimeKeys, err = enterprise.GatewayKeyGrants(ctx, nil, keyAdminURL, os.Getenv("COZYAI_KEY_ADMIN_TOKEN"), ns)
+		if err != nil {
+			return fmt.Errorf(exportFailure, err)
+		}
+		evidence.RuntimeKeysIncluded = true
+	} else {
+		limitations = append(limitations, "Runtime key rights were not requested; use --key-admin-url for complete gateway key coverage.")
+	}
+	return encodeReport(enterprise.Report("cozyai.nydfs-access/v1", ns, "Kubernetes RBAC/APIKey and gateway admin API", evidence, limitations...))
+}
+
+func exportSOX(ctx context.Context, c client.Reader, ns, org, from, to string) error {
+	if ns != "tenant-"+org {
+		return errors.New("SOX namespace must equal tenant-<organization>")
+	}
+	start, err := time.Parse(time.RFC3339, from)
+	if err != nil {
+		return fmt.Errorf(exportFailure, err)
+	}
+	end, err := time.Parse(time.RFC3339, to)
+	if err != nil {
+		return fmt.Errorf(exportFailure, err)
+	}
+	records, err := enterprise.ChangeEvidenceForPeriod(ctx, c, org, start, end)
+	if err != nil {
+		return fmt.Errorf(exportFailure, err)
+	}
+	return encodeReport(enterprise.Report("cozyai.sox-itgc/v1", ns, "Kubernetes AEP ChangeRequest API", records, "Period ["+from+","+to+"); snapshot of retained objects, not a reconstruction of deleted history. Desired payload is hashed to exclude credentials."))
+}
+
+const exportFailure = "export evidence: %w"
+
+func encodeReport(value any) error {
+	if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
+		return fmt.Errorf("encode evidence: %w", err)
+	}
+	return nil
 }

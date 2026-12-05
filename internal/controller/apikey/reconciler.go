@@ -4,10 +4,11 @@ package apikey
 import (
 	"context"
 	"fmt"
-	"go.opentelemetry.io/otel"
 	"net/netip"
 	"slices"
 	"time"
+
+	"go.opentelemetry.io/otel"
 
 	"github.com/google/uuid"
 	core "k8s.io/api/core/v1"

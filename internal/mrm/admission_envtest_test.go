@@ -2,6 +2,7 @@ package mrm
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -9,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	admission "k8s.io/api/admissionregistration/v1"
-	core "k8s.io/api/core/v1"
+	corev1 "k8s.io/api/core/v1"
 	rbac "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -20,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 // The real API server evaluates the exact Helm-rendered admission policy.
@@ -27,7 +29,7 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("real admission runs in CI")
 	}
-	rendered, err := exec.Command("helm", "template", "mrm", "../../charts/cozyai-platform", "--namespace", "cozy-ai").Output()
+	rendered, err := exec.CommandContext(t.Context(), "helm", "template", "mrm", "../../charts/cozyai-platform", "--namespace", "cozy-ai").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)
 	_ = admission.AddToScheme(scheme)
-	_ = core.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
 	_ = rbac.AddToScheme(scheme)
 	admin, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
@@ -54,7 +56,7 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 	for {
 		var obj unstructured.Unstructured
 		err := decoder.Decode(&obj)
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -66,7 +68,7 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 			}
 		}
 	}
-	ns := &core.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "mrm-test"}}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "mrm-test"}}
 	if err := admin.Create(t.Context(), ns); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +124,11 @@ func TestRiskAdmissionEnvtest(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		}
 	}
 	if err := risk.Update(t.Context(), s); err != nil {
 		t.Fatal(err)

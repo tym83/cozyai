@@ -4,14 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
-	api "github.com/tym83/cozyai/api/v1alpha1"
+	"sort"
+	"time"
+
 	rbac "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sort"
-	"time"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 // Evidence carries an explicit source and snapshot timestamp, never a compliance verdict.
@@ -24,10 +27,12 @@ type Evidence struct {
 	Limitations []string  `json:"limitations"`
 }
 
+// Report records evidence provenance and collection time.
 func Report(schema, ns, source string, records any, limitations ...string) Evidence {
 	return Evidence{Schema: schema, Namespace: ns, GeneratedAt: time.Now().UTC(), Source: source, Records: records, Limitations: limitations}
 }
 
+// RMFMapping relates an RMF function to platform objects and evidence.
 type RMFMapping struct {
 	Function string   `json:"function"`
 	RMF      string   `json:"rmf"`
@@ -36,6 +41,7 @@ type RMFMapping struct {
 	Evidence []string `json:"evidence"`
 }
 
+// RMF maps the four risk-management functions to inventory evidence.
 func RMF(systems []api.AISystem) []RMFMapping {
 	refs := []string{}
 	evaluations := []string{}
@@ -55,6 +61,7 @@ func RMF(systems []api.AISystem) []RMFMapping {
 	}
 }
 
+// AccessGrant expands a binding subject into its effective Kubernetes rules.
 type AccessGrant struct {
 	Binding string            `json:"binding"`
 	Scope   string            `json:"scope"`
@@ -67,7 +74,7 @@ type AccessGrant struct {
 // denied cluster reads fail the export instead of silently understating rights.
 func AccessReview(ctx context.Context, c client.Reader, ns string) ([]AccessGrant, error) {
 	if ns == "" {
-		return nil, fmt.Errorf("namespace required")
+		return nil, errors.New("namespace required")
 	}
 	var bindings rbac.RoleBindingList
 	var clusters rbac.ClusterRoleBindingList
@@ -119,6 +126,7 @@ func AccessReview(ctx context.Context, c client.Reader, ns string) ([]AccessGran
 	return out, nil
 }
 
+// ChangeEvidence records retained AEP change and approval metadata.
 type ChangeEvidence struct {
 	Name            string         `json:"name"`
 	UID             string         `json:"uid"`
@@ -138,7 +146,7 @@ type ChangeEvidence struct {
 // phase transition in the interval, including changes created before it.
 func ChangeEvidenceForPeriod(ctx context.Context, c client.Reader, org string, from, to time.Time) ([]ChangeEvidence, error) {
 	if org == "" || !from.Before(to) {
-		return nil, fmt.Errorf("organization and increasing period are required")
+		return nil, errors.New("organization and increasing period are required")
 	}
 	out := []ChangeEvidence{}
 	token := ""
@@ -149,55 +157,67 @@ func ChangeEvidenceForPeriod(ctx context.Context, c client.Reader, org string, f
 			return nil, err
 		}
 		for _, obj := range list.Items {
-			get := func(path ...string) string { v, _, _ := unstructured.NestedString(obj.Object, path...); return v }
-			if get("spec", "organization") != org {
-				return nil, fmt.Errorf("change organization mismatch")
-			}
-			if get("spec", "target", "environment") != "prod" {
-				continue
-			}
-			within := func(v string) bool {
-				t, err := time.Parse(time.RFC3339Nano, v)
-				return err == nil && !t.Before(from) && t.Before(to)
-			}
-			created := get("metadata", "creationTimestamp")
-			include := within(created)
-			approvals, _, _ := unstructured.NestedSlice(obj.Object, "status", "approvals")
-			conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
-			for _, a := range approvals {
-				m, ok := a.(map[string]any)
-				if ok {
-					v, _ := m["time"].(string)
-					include = include || within(v)
-				}
-			}
-			for _, a := range conditions {
-				m, ok := a.(map[string]any)
-				if ok {
-					v, _ := m["lastTransitionTime"].(string)
-					include = include || within(v)
-				}
-			}
-			if !include {
-				continue
-			}
-			target, _, _ := unstructured.NestedMap(obj.Object, "spec", "target")
-			desired, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "desired")
-			b, err := json.Marshal(desired)
+			record, err := changeEvidence(obj, org, from, to)
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, ChangeEvidence{Name: obj.GetName(), UID: string(obj.GetUID()), ResourceVersion: obj.GetResourceVersion(), CreatedAt: created, Requester: get("spec", "requester"), Operation: get("spec", "operation"), Target: target, DesiredSHA256: fmt.Sprintf("%x", sha256.Sum256(b)), Phase: get("status", "phase"), Approvals: approvals, Conditions: conditions})
+			if record != nil {
+				out = append(out, *record)
+			}
 		}
 		next := list.GetContinue()
 		if next == "" {
 			break
 		}
 		if next == token {
-			return nil, fmt.Errorf("non-advancing pagination")
+			return nil, errors.New("non-advancing pagination")
 		}
 		token = next
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+func changeEvidence(obj unstructured.Unstructured, org string, from, to time.Time) (*ChangeEvidence, error) {
+	get := func(path ...string) string {
+		value, _, _ := unstructured.NestedString(obj.Object, path...)
+		return value
+	}
+	if get("spec", "organization") != org {
+		return nil, errors.New("change organization mismatch")
+	}
+	if get("spec", "target", "environment") != "prod" {
+		return nil, nil
+	}
+	created := get("metadata", "creationTimestamp")
+	approvals, _, _ := unstructured.NestedSlice(obj.Object, "status", "approvals")
+	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	within := func(value string) bool {
+		t, err := time.Parse(time.RFC3339Nano, value)
+		return err == nil && !t.Before(from) && t.Before(to)
+	}
+	if !within(created) && !eventsWithin(approvals, "time", within) && !eventsWithin(conditions, "lastTransitionTime", within) {
+		return nil, nil
+	}
+	target, _, _ := unstructured.NestedMap(obj.Object, "spec", "target")
+	desired, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "desired")
+	payload, err := json.Marshal(desired)
+	if err != nil {
+		return nil, fmt.Errorf("hash change desired payload: %w", err)
+	}
+	return &ChangeEvidence{Name: obj.GetName(), UID: string(obj.GetUID()), ResourceVersion: obj.GetResourceVersion(), CreatedAt: created, Requester: get("spec", "requester"), Operation: get("spec", "operation"), Target: target, DesiredSHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Phase: get("status", "phase"), Approvals: approvals, Conditions: conditions}, nil
+}
+
+func eventsWithin(events []any, field string, within func(string) bool) bool {
+	for _, event := range events {
+		fields, ok := event.(map[string]any)
+		if !ok {
+			continue
+		}
+		timestamp, _ := fields[field].(string)
+		if within(timestamp) {
+			return true
+		}
+	}
+	return false
 }

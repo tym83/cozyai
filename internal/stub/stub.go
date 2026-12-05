@@ -8,12 +8,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/tym83/cozyai/internal/telemetry"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"

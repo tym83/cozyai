@@ -3,15 +3,18 @@ package mrm
 
 import (
 	"encoding/hex"
-	"fmt"
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
+// ValidationReady identifies the current independent model validation condition.
 const ValidationReady = "IndependentValidationReady"
 
 // ValidationCondition is fail-closed for unclassified models. AEP must also
@@ -57,10 +60,10 @@ func ValidationCondition(s *api.AISystem, now time.Time) metav1.Condition {
 func CheckPromotion(s *api.AISystem, digest string, now time.Time) error {
 	c := meta.FindStatusCondition(s.Status.Conditions, ValidationReady)
 	if c == nil || c.Status != metav1.ConditionTrue || c.ObservedGeneration != s.Generation || ValidationCondition(s, now).Status != metav1.ConditionTrue {
-		return fmt.Errorf("independent validation is missing, stale or invalid")
+		return errors.New("independent validation is missing, stale or invalid")
 	}
 	if s.Spec.ModelRisk.Digest != digest {
-		return fmt.Errorf("validation digest does not match promotion")
+		return errors.New("validation digest does not match promotion")
 	}
 	return nil
 }

@@ -10,18 +10,23 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/tym83/cozyai/internal/gitops"
-	"github.com/tym83/cozyai/internal/telemetry"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/yaml"
+
+	"github.com/tym83/cozyai/internal/gitops"
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
-	shutdown := telemetry.Start("cli")
+	shutdown, telemetryErr := telemetry.Start("cli")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
 	err := run(context.Background(), os.Args[1:], os.Stdout)
 	shutdown()
 	if err != nil {
@@ -29,6 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(out, "Usage: cozyai export [--kubeconfig FILE] [--context NAME] [-n NAMESPACE] RESOURCE [NAME]\nExports ai.aenix.io objects without runtime metadata or status.")

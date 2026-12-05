@@ -78,3 +78,6 @@ MFA, уведомления об инцидентах и применение з
 После интеграции agents: `monitoring` использует стандартный `mode: canary`,
 переключая его на MRM-мониторинг без отката. Отдельный `mode: monitor` запускает
 safety runner garak/PyRIT; совмещение с MRM thresholds запрещено admission.
+
+В CI `MRM_EVIDENCE_DIR` должен находиться внутри временной директории процесса.
+Запись API evidence ограничена этой директорией через `os.Root`.

@@ -13,12 +13,19 @@ import (
 )
 
 func main() {
-	defer telemetry.Start("model-artifact")()
+	shutdown, telemetryErr := telemetry.Start("model-artifact")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
+	defer shutdown()
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		shutdown()
 		os.Exit(1)
 	}
 }
+
 func run(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("model-artifact", flag.ContinueOnError)
 	root := flags.String("root", "/weights", "Directory containing only model files")

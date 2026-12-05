@@ -162,3 +162,6 @@ expiry, discovered model relationships, RMF mapping and access grants against a
 real Kubernetes API. It uses fixture evaluation scores and runs in MRM CI; local
 runs without API binaries explicitly skip it. Actual inference and bank account
 acceptance remain the responsibility of the installation scenario above.
+
+In CI, `MRM_EVIDENCE_DIR` must be beneath the process temporary directory.
+The API evidence writer uses `os.Root` to confine writes to that directory.

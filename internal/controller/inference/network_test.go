@@ -1,12 +1,14 @@
 package inference
 
 import (
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"strings"
 	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
 )
 
 func TestExplicitBucketEgress(t *testing.T) {
@@ -17,8 +19,10 @@ func TestExplicitBucketEgress(t *testing.T) {
 		port  int32
 		valid bool
 	}{
-		{"unset", nil, 443, false}, {"internet", []string{"0.0.0.0/0"}, 443, false},
-		{"invalid", []string{"bucket.example"}, 443, false}, {"bad port", []string{"192.0.2.1/32"}, 0, false},
+		{"unset", nil, 443, false},
+		{"internet", []string{"0.0.0.0/0"}, 443, false},
+		{"invalid", []string{"bucket.example"}, 443, false},
+		{"bad port", []string{"192.0.2.1/32"}, 0, false},
 		{"explicit", []string{"192.0.2.1/32", "2001:db8::1/128"}, 443, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -40,6 +44,7 @@ func TestExplicitBucketEgress(t *testing.T) {
 		})
 	}
 }
+
 func TestMonitorSelectsOnlyRevision(t *testing.T) {
 	e := &api.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: "e", Namespace: "tenant", UID: "uid"}}
 	m := ServiceMonitor(e, "tenant", "blue")

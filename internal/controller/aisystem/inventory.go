@@ -2,16 +2,18 @@ package aisystem
 
 import (
 	"context"
+	"reflect"
+	"time"
+
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"k8s.io/apimachinery/pkg/api/meta"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/enterprise"
 	"github.com/tym83/cozyai/internal/mrm"
-	"go.opentelemetry.io/otel"
-	"k8s.io/apimachinery/pkg/api/meta"
-	"reflect"
-	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"time"
 )
 
 type InventoryReconciler struct {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/sdk/resource"
 )
 
 func TestOTLPThreeSignalsAndHTTPPrivacy(t *testing.T) {
@@ -22,7 +25,7 @@ func TestOTLPThreeSignalsAndHTTPPrivacy(t *testing.T) {
 			gz, err := gzip.NewReader(r.Body)
 			if err != nil {
 				t.Error(err)
-				w.WriteHeader(400)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			defer gz.Close()
@@ -36,7 +39,7 @@ func TestOTLPThreeSignalsAndHTTPPrivacy(t *testing.T) {
 		seen[r.URL.Path] = append(seen[r.URL.Path], b...)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/x-protobuf")
-		w.WriteHeader(200)
+		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
@@ -47,10 +50,11 @@ func TestOTLPThreeSignalsAndHTTPPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := HTTP("test.request", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		slog.InfoContext(r.Context(), "request complete")
+		logger := slog.Default()
+		logger.InfoContext(r.Context(), "request complete")
 		w.(http.Flusher).Flush()
 	}))
-	req := httptest.NewRequest("POST", "https://example.test/private-secret-path?token=secret-query", bytes.NewBufferString("secret-prompt"))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "https://example.test/private-secret-path?token=secret-query", bytes.NewBufferString("secret-prompt"))
 	req.Header.Set("Authorization", "Bearer secret-token")
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -72,6 +76,7 @@ func TestOTLPThreeSignalsAndHTTPPrivacy(t *testing.T) {
 		}
 	}
 }
+
 func TestDisabled(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	shutdown, err := Init(t.Context(), "test")
@@ -80,5 +85,17 @@ func TestDisabled(t *testing.T) {
 	}
 	if err := shutdown(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStartReturnsConfigurationError(t *testing.T) {
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+	t.Setenv("OTEL_SDK_DISABLED", "false")
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "missing-value")
+	shutdown, err := Start("test")
+	if !errors.Is(err, resource.ErrPartialResource) || shutdown != nil {
+		t.Fatalf("invalid configuration must return its cause without exiting: shutdown=%v err=%v", shutdown != nil, err)
 	}
 }

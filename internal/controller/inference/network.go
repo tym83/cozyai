@@ -1,17 +1,19 @@
 package inference
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
 )
 
 // ConfigureEgress grants only explicit destination addresses. Resolving the
@@ -19,7 +21,7 @@ import (
 // operators instead declare the bucket's fixed egress CIDRs in platform values.
 func ConfigureEgress(policy *networkingv1.NetworkPolicy, opts core.Options) error {
 	if opts.ModelBucketPort < 1 || opts.ModelBucketPort > 65535 {
-		return fmt.Errorf("invalid model bucket port")
+		return errors.New("invalid model bucket port")
 	}
 	var destinations []networkingv1.NetworkPolicyPeer
 	for _, cidr := range opts.ModelBucketCIDRs {
@@ -30,13 +32,13 @@ func ConfigureEgress(policy *networkingv1.NetworkPolicy, opts core.Options) erro
 		destinations = append(destinations, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: prefix.Masked().String()}})
 	}
 	if len(destinations) == 0 {
-		return fmt.Errorf("model bucket egress CIDRs are required")
+		return errors.New("model bucket egress CIDRs are required")
 	}
 	policy.Spec.Egress = []networkingv1.NetworkPolicyEgressRule{{To: destinations, Ports: []networkingv1.NetworkPolicyPort{{Protocol: core.Ptr(corev1.ProtocolTCP), Port: core.Ptr(intstr.FromInt32(opts.ModelBucketPort))}}}}
 
 	if opts.WorkloadTelemetrySecret != "" {
 		if len(opts.WorkloadTelemetryCIDRs) == 0 {
-			return fmt.Errorf("telemetry egress CIDRs are required when workload telemetry is enabled")
+			return errors.New("telemetry egress CIDRs are required when workload telemetry is enabled")
 		}
 		var peers []networkingv1.NetworkPolicyPeer
 		for _, cidr := range opts.WorkloadTelemetryCIDRs {
@@ -46,7 +48,7 @@ func ConfigureEgress(policy *networkingv1.NetworkPolicy, opts core.Options) erro
 			}
 			peers = append(peers, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: prefix.Masked().String()}})
 		}
-		policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{To: peers, Ports: []networkingv1.NetworkPolicyPort{{Protocol: core.Ptr(corev1.ProtocolTCP), Port: core.Ptr(intstr.FromInt32(443))}}})
+		policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{To: peers, Ports: []networkingv1.NetworkPolicyPort{{Protocol: new(corev1.ProtocolTCP), Port: new(intstr.FromInt32(443))}}})
 	}
 	if opts.DNSNamespace != "" {
 		policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{

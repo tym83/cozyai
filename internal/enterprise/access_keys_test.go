@@ -11,7 +11,7 @@ import (
 func TestGatewayKeyGrantsReadOnlyAndTenantScoped(t *testing.T) {
 	foreign := false
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/admin/v1/keys" || r.Header.Get("X-Tenant") != "tenant-bank" || r.Header.Get("Authorization") != "Bearer test" {
+		if r.Method != http.MethodGet || r.URL.Path != "/admin/v1/keys" || r.Header.Get("X-Tenant") != "tenant-bank" || r.Header.Get("Authorization") != "Bearer test" {
 			t.Error("incorrect request")
 		}
 		tenant := "tenant-bank"
@@ -40,7 +40,7 @@ func TestGatewayKeyGrantsReadOnlyAndTenantScoped(t *testing.T) {
 
 func TestGatewayKeyGrantsNeverFollowsRedirects(t *testing.T) {
 	called := false
-	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(200) }))
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true; w.WriteHeader(http.StatusOK) }))
 	defer target.Close()
 	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)

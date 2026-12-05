@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go.opentelemetry.io/otel"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,9 +14,8 @@ import (
 	"strings"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/store"
-	"github.com/tym83/cozyai/internal/usage"
+	"go.opentelemetry.io/otel"
+
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -29,6 +27,10 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/usage"
 )
 
 type HTTPSender struct {
@@ -262,6 +264,7 @@ func (a *Agent) Run(ctx context.Context, k kubernetes.Interface, d dynamic.Inter
 		}
 	}
 }
+
 func (a *Agent) objectInterval(m metav1.ObjectMeta, kind string, p usage.Product, now time.Time) usage.IntervalUsage {
 	iv := usage.IntervalUsage{IntervalID: string(m.UID) + "/0", Product: p, Attribution: usage.Attribution{Tenant: a.Tenant}, WorkloadCluster: a.Cluster, Namespace: m.Namespace, ObjectKind: kind, ObjectName: m.Name, ObjectUID: string(m.UID), GPUClass: m.Labels[LabelGPUClass], Start: m.CreationTimestamp.Time, CheckpointAt: now, CapacityClass: usage.CapacityOnDemand, Billable: true}
 	if m.DeletionTimestamp != nil {

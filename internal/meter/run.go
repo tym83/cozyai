@@ -3,11 +3,12 @@ package meter
 import (
 	"context"
 	"errors"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/tym83/cozyai/internal/telemetry"
 
 	"github.com/tym83/cozyai/internal/store"
 )

@@ -1,15 +1,17 @@
 package enterprise
 
 import (
-	api "github.com/tym83/cozyai/api/v1alpha1"
+	"testing"
+	"time"
+
 	rbac "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"testing"
-	"time"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 func TestAccessReviewExpandsBothScopes(t *testing.T) {
@@ -36,6 +38,7 @@ func TestAccessReviewExpandsBothScopes(t *testing.T) {
 		t.Fatal("missing role silently skipped")
 	}
 }
+
 func TestSOXPeriodIncludesOldRequestsApprovedWithinPeriod(t *testing.T) {
 	scheme := runtime.NewScheme()
 	gv := schema.GroupVersion{Group: "aep.aenix.io", Version: "v1alpha1"}
@@ -61,6 +64,7 @@ func TestSOXPeriodIncludesOldRequestsApprovedWithinPeriod(t *testing.T) {
 		t.Fatal("reversed range accepted")
 	}
 }
+
 func TestRMFMapping(t *testing.T) {
 	mappings := RMF([]api.AISystem{{ObjectMeta: metav1.ObjectMeta{Name: "credit", Namespace: "tenant-bank"}}})
 	if len(mappings) != 4 {

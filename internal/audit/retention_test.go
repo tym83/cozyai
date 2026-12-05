@@ -2,8 +2,9 @@ package audit
 
 import (
 	"context"
-	"github.com/minio/minio-go/v7"
 	"testing"
+
+	"github.com/minio/minio-go/v7"
 )
 
 type lock struct {
@@ -15,6 +16,7 @@ type lock struct {
 func (l lock) GetObjectLockConfig(context.Context, string) (string, *minio.RetentionMode, *uint, *minio.ValidityUnit, error) {
 	return "Enabled", &l.mode, &l.n, &l.unit, nil
 }
+
 func TestAuditRetention(t *testing.T) {
 	for _, tc := range []struct {
 		l  lock

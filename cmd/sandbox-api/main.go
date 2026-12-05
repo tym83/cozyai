@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -14,6 +15,11 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/sandboxapi"
@@ -21,11 +27,6 @@ import (
 	"github.com/tym83/cozyai/internal/telemetry"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"log/slog"
-	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func main() {
@@ -34,6 +35,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	var addr, health, meter, keyfile string
 	var showVersion bool
@@ -43,7 +45,11 @@ func run() error {
 	flag.StringVar(&keyfile, "hmac-keys-file", "/etc/cozyai/keys/hmac-keys.json", "JSON object of HMAC key id to base64 secret")
 	flag.BoolVar(&showVersion, "version", false, "Print build version")
 	flag.Parse()
-	defer telemetry.Start("sandbox-api")()
+	shutdown, telemetryErr := telemetry.Start("sandbox-api")
+	if telemetryErr != nil {
+		return fmt.Errorf("start telemetry: %w", telemetryErr)
+	}
+	defer shutdown()
 	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if showVersion {
 		fmt.Println(version.Version)

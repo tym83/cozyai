@@ -5,12 +5,23 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/go-logr/logr"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/go-logr/logr"
+
+	"github.com/tym83/cozyai/internal/telemetry"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/contentlog"
@@ -28,14 +39,6 @@ import (
 	"github.com/tym83/cozyai/internal/gitops"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
-	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
-	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 func main() {
@@ -114,7 +117,11 @@ func run() error {
 	} else if metricsProxy {
 		component = "metrics-proxy"
 	}
-	defer telemetry.Start(component)()
+	shutdown, telemetryErr := telemetry.Start(component)
+	if telemetryErr != nil {
+		return fmt.Errorf("start telemetry: %w", telemetryErr)
+	}
+	defer shutdown()
 	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	if backendProxy || metricsProxy {
 		return runBackendProxy(metricsProxy, metricsUpstreamPort)

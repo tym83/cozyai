@@ -4,16 +4,23 @@ package main
 import (
 	"context"
 	"flag"
-	"github.com/tym83/cozyai/internal/gateway/run"
-	"github.com/tym83/cozyai/internal/telemetry"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/tym83/cozyai/internal/gateway/run"
+	"github.com/tym83/cozyai/internal/telemetry"
 )
 
 func main() {
-	defer telemetry.Start("gateway")()
+	shutdown, telemetryErr := telemetry.Start("gateway")
+	if telemetryErr != nil {
+		fmt.Fprintln(os.Stderr, telemetryErr)
+		os.Exit(1)
+	}
+	defer shutdown()
 	var o run.Options
 	flag.StringVar(&o.ConfigFile, "config", "/etc/gateway/config.json", "Mounted gateway ConfigMap JSON")
 	flag.StringVar(&o.PepperDir, "pepper-dir", "/etc/gateway/pepper", "Mounted HMAC Secret directory")
@@ -28,6 +35,7 @@ func main() {
 	defer cancel()
 	if err := run.Run(ctx, o); err != nil {
 		slog.Error("gateway stopped", "error", err)
+		shutdown()
 		os.Exit(1)
 	}
 }

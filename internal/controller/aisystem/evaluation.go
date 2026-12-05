@@ -7,14 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go.opentelemetry.io/otel"
 	"math"
 	"regexp"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/inference"
-	"github.com/tym83/cozyai/internal/workload"
+	"go.opentelemetry.io/otel"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -26,14 +24,20 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/inference"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 var errRevisionNotReady = errors.New("pinned revision is not ready")
 
 var imageDigest = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 
-const evaluationLabel = "ai.aenix.io/evaluation"
-const evaluationFinalizer = "ai.aenix.io/evaluation"
+const (
+	evaluationLabel     = "ai.aenix.io/evaluation"
+	evaluationFinalizer = "ai.aenix.io/evaluation"
+)
 
 type EvaluationReconciler struct {
 	client.Client
@@ -195,12 +199,14 @@ func (r *EvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	return r.fail(ctx, &e, "MissingResults", fmt.Errorf("completed job has no valid termination results"))
 }
+
 func (r *EvaluationReconciler) fail(ctx context.Context, e *api.Evaluation, reason string, err error) (ctrl.Result, error) {
 	e.Status.Phase = "Failed"
 	e.Status.ObservedGeneration = e.Generation
 	condition(&e.Status.Conditions, e.Generation, false, reason, err.Error())
 	return ctrl.Result{}, r.Status().Update(ctx, e)
 }
+
 func remove(a []string, s string) []string {
 	out := []string{}
 	for _, v := range a {
@@ -210,6 +216,7 @@ func remove(a []string, s string) []string {
 	}
 	return out
 }
+
 func contains(a []string, s string) bool {
 	for _, v := range a {
 		if v == s {
@@ -218,6 +225,7 @@ func contains(a []string, s string) bool {
 	}
 	return false
 }
+
 func apply(ctx context.Context, c client.Client, obj client.Object) error {
 	u, _, err := c.Scheme().ObjectKinds(obj)
 	if err != nil {
@@ -231,6 +239,7 @@ func apply(ctx context.Context, c client.Client, obj client.Object) error {
 	v.SetGroupVersionKind(u[0])
 	return c.Patch(ctx, v, client.Apply, client.FieldOwner(api.FieldManagerController), client.ForceOwnership)
 }
+
 func toMap(v any) (map[string]any, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -316,13 +325,14 @@ func BuildJob(e *api.Evaluation, image, target, model string) (*batchv1.Job, err
 	if s.Bucket == "" || s.Key == "" || s.VersionID == "" || len(s.SHA256) != 64 {
 		return nil, fmt.Errorf("suite needs bucket, key, versionID and SHA256")
 	}
-	if s.Kind != "general" && s.Kind != "golden" && s.Kind != "rag" && s.Kind != "safety" && s.Kind != "monitoring" {
+	if s.Kind != "general" && s.Kind != "golden" && s.Kind != "rag" && s.Kind != safetySuiteKind && s.Kind != "monitoring" {
 		return nil, fmt.Errorf("unknown suite kind")
 	}
 	config, _ := json.Marshal(map[string]any{"evaluation": e.Spec, "targetURL": target, "targetModel": model})
 	labels := map[string]string{api.LabelManaged: "true", api.LabelTenant: e.Namespace, api.LabelProduct: "evaluation", api.LabelAISystem: e.Spec.AISystem, api.LabelEndpoint: e.Spec.Endpoint, api.LabelRevision: e.Spec.Revision, evaluationLabel: jobName(e)}
 	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: jobName(e), Namespace: e.Namespace, Labels: labels}, Spec: batchv1.JobSpec{BackoffLimit: ptr(int32(0)), ActiveDeadlineSeconds: ptr(int64(3600)), Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{AutomountServiceAccountToken: ptr(false), RestartPolicy: corev1.RestartPolicyNever, SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: ptr(true), RunAsUser: ptr(int64(65532)), FSGroup: ptr(int64(65532)), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, Containers: []corev1.Container{{Name: "runner", Image: image, Env: []corev1.EnvVar{{Name: "EVALUATION_CONFIG", Value: string(config)}, {Name: "HOME", Value: "/tmp"}}, EnvFrom: []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: e.Spec.Credentials}}}}, TerminationMessagePath: "/dev/termination-log", TerminationMessagePolicy: corev1.TerminationMessageReadFile, SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr(false), ReadOnlyRootFilesystem: ptr(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}, Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("512Mi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("4Gi")}}, VolumeMounts: []corev1.VolumeMount{{Name: "tmp", MountPath: "/tmp"}}}}, Volumes: []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: ptr(resource.MustParse("2Gi"))}}}}}}}}, nil
 }
+
 func ParseScores(message, kind string) (map[string]float64, error) {
 	var result struct {
 		Scores map[string]float64 `json:"scores"`
@@ -341,7 +351,7 @@ func ParseScores(message, kind string) (map[string]float64, error) {
 			return nil, fmt.Errorf("invalid metric")
 		}
 	}
-	required := map[string][]string{"golden": {"score"}, "rag": {"faithfulness", "context_recall"}, "safety": {"failure_rate"}, "monitoring": {"drift", "quality", "failure_rate"}}
+	required := map[string][]string{"golden": {"score"}, "rag": {"faithfulness", "context_recall"}, safetySuiteKind: {failureRateMetric}, "monitoring": {"drift", "quality", failureRateMetric}}
 	for _, k := range required[kind] {
 		v, ok := result.Scores[k]
 		if !ok || v < 0 || v > 1 {

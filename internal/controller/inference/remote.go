@@ -6,9 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/inferenceproxy"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -19,6 +16,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/inferenceproxy"
 )
 
 func (r *Reconciler) backendToken(ctx context.Context, e *api.InferenceEndpoint, remote client.Client, namespace string) (string, error) {
@@ -62,7 +63,7 @@ func ConfigureRemote(e *api.InferenceEndpoint, d *appsv1.Deployment, svc *corev1
 	if opts.Domain == "" || len(validation.IsDNS1123Subdomain(host)) > 0 || opts.WorkloadIngressClass == "" || opts.WorkloadIngressIssuer == "" || opts.WorkloadIngressNamespace == "" {
 		return nil, "", fmt.Errorf("workload HTTPS ingress configuration is required")
 	}
-	d.Spec.Template.Spec.Volumes = append(d.Spec.Template.Spec.Volumes, corev1.Volume{Name: "backend-token", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secret, DefaultMode: core.Ptr[int32](0440)}}})
+	d.Spec.Template.Spec.Volumes = append(d.Spec.Template.Spec.Volumes, corev1.Volume{Name: "backend-token", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secret, DefaultMode: core.Ptr[int32](0o440)}}})
 	d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, corev1.Container{Name: "gateway-proxy", Image: opts.Images.BackendProxy, Args: []string{"--backend-proxy", fmt.Sprintf("--metrics-upstream-port=%d", metricsUpstreamPort(e))}, Ports: []corev1.ContainerPort{{Name: "proxy", ContainerPort: 8084}, {Name: "metrics", ContainerPort: 8085}}, VolumeMounts: []corev1.VolumeMount{{Name: "backend-token", MountPath: "/etc/cozyai/backend", ReadOnly: true}}, Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("25m"), corev1.ResourceMemory: resource.MustParse("32Mi")}, Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("128Mi")}}, SecurityContext: &corev1.SecurityContext{RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](65532), AllowPrivilegeEscalation: core.Ptr(false), ReadOnlyRootFilesystem: core.Ptr(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}, ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/healthz", Port: intstr.FromInt32(8084)}}}})
 	core.ConfigureTelemetry(&d.Spec.Template.Spec.Containers[len(d.Spec.Template.Spec.Containers)-1], opts.WorkloadTelemetrySecret)
 	svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "proxy", Port: 8084, TargetPort: intstr.FromInt32(8084)})

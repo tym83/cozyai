@@ -36,6 +36,8 @@ spec:
           metadata:
             type: object
           spec:
+            description: EvaluationScheduleSpec selects canary, model-risk or safety
+              monitoring inputs.
             properties:
               baseline:
                 description: Baseline names a completed production Evaluation with

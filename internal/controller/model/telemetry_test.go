@@ -1,10 +1,12 @@
 package model
 
 import (
-	"github.com/tym83/cozyai/internal/controller/core"
+	"testing"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	"testing"
+
+	"github.com/tym83/cozyai/internal/controller/core"
 )
 
 func TestAcquisitionTelemetrySecret(t *testing.T) {

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tym83/cozyai/internal/telemetry"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -16,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/tym83/cozyai/internal/telemetry"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

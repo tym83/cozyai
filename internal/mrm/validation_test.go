@@ -1,11 +1,13 @@
 package mrm
 
 import (
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"strings"
 	"testing"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 func TestPromotionGate(t *testing.T) {
@@ -17,7 +19,7 @@ func TestPromotionGate(t *testing.T) {
 		edit    func(*api.AISystem)
 		allowed bool
 	}{
-		{"tier1", func(s *api.AISystem) {}, true},
+		{"tier1", func(_ *api.AISystem) {}, true},
 		{"tier2", func(s *api.AISystem) { s.Spec.ModelRisk.Tier = 2 }, true},
 		{"tier3", func(s *api.AISystem) { s.Spec.ModelRisk.Tier = 3; s.Spec.ModelRisk.ValidationStatus = "Pending" }, true},
 		{"tier3 without validation", func(s *api.AISystem) {
