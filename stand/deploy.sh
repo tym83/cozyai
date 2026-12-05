@@ -34,6 +34,9 @@ K=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-
 printf '%s\n' '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"cozy-ai"}}' | "${K[@]}" apply --validate=false -f -
 "${K[@]}" apply --validate=false -f "$DIR/platform/ingress-egress.yaml"
 "${K[@]}" apply --validate=false -f "$DIR/platform/gateway-egress.yaml"
+if [[ -f "$DIR/platform/builder-egress.yaml" ]]; then
+  "${K[@]}" -n tenant-aiprov apply --validate=false -f "$DIR/platform/builder-egress.yaml"
+fi
 if [[ -f "$DIR/platform/pod-access.yaml" ]]; then "${K[@]}" apply --validate=false -f "$DIR/platform/pod-access.yaml"; fi
 if [[ -f "$DIR/platform/workload-capacity.yaml" ]]; then
   "${K[@]}" apply --server-side --force-conflicts --field-manager=cozyai-stand-capacity --validate=false -f "$DIR/platform/workload-capacity.yaml"

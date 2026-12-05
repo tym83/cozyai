@@ -1,0 +1,17 @@
+# Acceptance runs in the owner-provided builder instead of on the Mac.
+# Grant only API transport; Kubernetes RBAC still authenticates every request.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cozyai-builder-to-apiserver
+  namespace: tenant-aiprov
+spec:
+  endpointSelector:
+    matchLabels:
+      app: cozyai-builder
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

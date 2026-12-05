@@ -95,3 +95,18 @@ The CPU fixture runtime uses `--vllm-cpu-kv-cache-gib=1`. Automatic cache sizing
 in the pinned vLLM image overestimated remaining cgroup memory after compiler and
 API-server allocation (4.75Gi requested with only 3.25Gi available in an 8Gi Pod).
 The controller's zero default retains automatic sizing for other installations.
+
+## Workshop builder acceptance
+
+The owner-provided `logs/podgo.sh` synchronizes this worktree into the workshop
+builder. Run Go builds/tests/vet, linters, Helm and envtest there, never on the Mac.
+The helper recreates its synchronized directory on every call; preserve live
+scenario output outside that directory before another sync, and copy the JSON
+artifacts back to the report workspace.
+
+`builder-egress.yaml` grants only Pods labelled `app=cozyai-builder` in
+`tenant-aiprov` TCP access to the Kubernetes API entity. `deploy.sh` applies this
+bootstrap policy from its immutable Git snapshot. It adds no RBAC permissions.
+An acceptance runner additionally needs kubectl and a private, uncommitted
+`~/workshop.txt` containing only context `admin@workshop`. Remove that temporary
+credential copy after acceptance. Do not place credentials in the synced tree.
