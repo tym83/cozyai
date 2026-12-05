@@ -152,3 +152,5 @@ jobs:
           tags: cozyai-parser:ci
       - name: Real Docling in a credential-free networkless container
         run: python3 images/workbench-parser/smoke.py
+      - name: Private transfer uses exec streams, not container logs
+        run: python3 images/workbench-parser/transfer_smoke.py

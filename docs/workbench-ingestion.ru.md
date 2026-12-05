@@ -1,8 +1,8 @@
 # Состояние durable ingestion
 
 `internal/workbench/ingestion.Queue` хранит метаданные синхронизации в Cozystack
-Postgres организации. Это основа очереди; обнаружение источников, staging
-изолированного парсера, workers и подключение контроллера ещё не реализованы.
+Postgres организации. Это основа очереди. S3 discovery, processor и Kubernetes staging реализованы;
+исполняемый worker, scheduler, остальные коннекторы и controller wiring ещё нужны.
 `AIKnowledgeBase` должна оставаться `IngestionPending`.
 
 Нужны отдельные база/роль и TLS с проверкой имени сервера. Job миграции вызывает
@@ -99,6 +99,31 @@ timestamp ACL фрагментов. Пустой grant удаляет индек
 270 секунд от начала получения claim; отдельный ограниченный контекст завершения
 не может продлевать lease БД.
 
-Processor проверен с враждебными адаптерами. Kubernetes staging, исполняемый worker,
+Processor проверен с враждебными адаптерами. Исполняемый worker,
 scheduler discovery и deployment контроллера ещё отсутствуют. Это пока не
 развёрнутый ingestion service; `AIKnowledgeBase.Ready` не становится true.
+
+## Kubernetes staging парсера
+
+`KubernetesParser` реализует интерфейс processor через AppCluster resolver и
+существующий sandbox Runner. Кластер фиксируется на всю попытку; namespace
+резервируется атомарно и должен быть новым. Ввод передаётся через **exec stdin**,
+staging pod удаляется до запуска parser Job. После JobComplete отдельный pod
+с read-only output передаёт JSON через **exec stdout**, а не pod logs.
+Entrypoint pod-а только ждёт. Документы и URL источника не попадают в Pod spec,
+ConfigMap, environment и обычный stdout контейнера. API exec к приватным
+namespace попыток разрешается только доверенному ingestion service и одобренному
+break-glass оператору.
+
+В закреплённый образ добавлен `/transfer.py`: проверка regular file/single link,
+ввод до 16 MiB, SHA-256, fsync, атомарная публикация без замены существующего файла
+и ограниченное чтение результата. Format/digest/attempt проверяются до staging.
+Сохраняются sandbox runtime, restricted security context, отсутствие токена SA и
+deny-all policy. Изменение команд, mounts, credentials или security context через
+admission отклоняется; исходный spec сравнивается отдельно от ответа Create API.
+
+Close результата удаляет принадлежащий попытке namespace и ждёт удаления;
+при ошибке cleanup также вызывается с отдельным deadline 60 секунд. Существующие
+namespace не принимаются и не удаляются. Сам parser adapter ограничен 240 секундами.
+Credentials источника остаются у worker. Исполняемый worker, scheduler и controller
+wiring ещё необходимы для развёрнутого pipeline.

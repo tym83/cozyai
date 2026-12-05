@@ -2,8 +2,8 @@
 
 `internal/workbench/ingestion.Queue` stores synchronization metadata in the
 organization's Cozystack Postgres database. It is a foundation for the source
-pipeline; connector discovery, isolated-parser staging, workers and controller
-wiring are still pending. `AIKnowledgeBase` must remain `IngestionPending`.
+pipeline. S3 discovery, the processor and Kubernetes parser staging are supplied;
+the worker executable, scheduler, other connectors and controller wiring are pending. `AIKnowledgeBase` must remain `IngestionPending`.
 
 Provision a dedicated database/role and a TLS connection with server identity
 verification. A migration Job calls `Migrate` before workers start. An advisory
@@ -108,7 +108,33 @@ chunk ACL timestamp. Empty grants revoke without embedding. Processing has a
 270-second deadline measured from before claim acquisition; finishing uses a
 separate bounded context but may not extend the database lease.
 
-This processor is tested with adversarial adapters, but the Kubernetes staging
-adapter, worker executable, discovery scheduler and controller deployment are
+This processor is tested with adversarial adapters, but the worker executable, discovery scheduler and controller deployment are
 still missing. It is not yet a deployed ingestion service, and must not set
 `AIKnowledgeBase.Ready` true.
+
+## Kubernetes parser staging adapter
+
+`KubernetesParser` now implements the processor's parser interface using the
+organization AppCluster resolver and existing sandbox Runner. It resolves and
+pins the destination once per attempt, atomically reserves a fresh namespace,
+stages input over a Kubernetes **exec stdin** stream, deletes the staging pod
+before starting the parser Job, and reads output only after JobComplete. A
+separate read-only output pod sends JSON over **exec stdout**, not pod logs.
+The pod entrypoint only waits; neither documents nor source URLs enter Pod specs,
+ConfigMaps, environment or ordinary container stdout. API exec access to these
+private attempt namespaces must be restricted to the trusted ingestion service
+and approved break-glass operators.
+
+The pinned parser image includes `/transfer.py`: regular-file/single-link checks,
+16-MiB bounded input, SHA-256 validation, fsync and atomic non-overwriting input
+publication, and bounded output reads. Format/digest/attempt identifiers are
+validated before staging. Runtime pods retain the sandbox runtime, restricted
+security context, no service token and deny-all policy. Admission changes to
+execution code, mounts, credentials or security context fail closed. The original
+spec is preserved separately from API Create responses when comparing readback.
+
+Output Close removes and waits for the owned namespace; errors also invoke cleanup
+with an independent 60-second deadline. Existing namespaces are never adopted or
+deleted. Parser operations have their own 240-second deadline. Source credentials
+remain in the trusted worker. The worker executable, scheduling and controller
+wiring still remain before this adapter constitutes a deployed pipeline.
