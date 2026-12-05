@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"sort"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,6 +13,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func object(group, version, kind, ns, name string, spec map[string]any, tenant string) *unstructured.Unstructured {
