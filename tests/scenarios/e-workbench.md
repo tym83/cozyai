@@ -1,0 +1,160 @@
+# Workbench acceptance criteria
+
+These are release gates, not claims that they have passed. Missing fixtures,
+credentials or integrations are **blocked**, never successful skips. Executable drivers cover E5 retrieval and the separate K17 grounding corpus
+gate. Other rows remain acceptance work; no live pass is implied.
+
+| Scenario | Fixture and action | Numeric gate | Evidence |
+|---|---|---|---|
+| E5 retrieval | Two users with disjoint source groups, 100 protected documents; search before and after source ACL removal | Zero unauthorized chunks/scores; source revocation ≤900 s; retain an independent accessible baseline throughout | `tests/e2e/workbench.py`, token-free JSON measurements |
+| E5 outage | Stop ACL connector for 20 min and continue retrieval | Expired grants return zero chunks after 840 s; request deadline ≤30 s | `TestRevocationDeadlineDuringConnectorOutage`; live outage still required |
+| E5 history/traces | Revoke source after an answer and a trace have been saved; read through all UI/API/export paths | Zero revoked text/citations in 900 s, including cached history and traces | Blocked until history/trace integrations exist |
+| E6 | Keycloak login; spawn each GPUClass profile; call gateway from two users 100 times each; stop activity | 100% pods in AppCluster; exact configured GPU resources; 200 calls attributed to correct subjects; idle pod removed within idle timeout +120 s | Controller tests and upstream chart rendering; live SSO/kernel/meter assertions still required |
+| J4 notebook/MLflow | Record run and immutable version, export signed weights, scan Model, submit model-approve, distinct human approval | Zero deployment authority from MLflow tags; exact scanner digest; zero self-approvals; no executable pickle imports | Registry tests; live AEP approval still required |
+| J5 | Application's own key uses gateway and configured guardrails | 100 requests attributed to application component; forbidden model gets 403; revoked key denied ≤5 s | Existing gateway coverage; workbench stand composition still required |
+
+Run unit tests with `GOFLAGS=-p=2 nice -n 10 go test ./internal/workbench/... ./internal/controller/workbench`.
+For chart compatibility set `COZYAI_JUPYTER_CHART` to the mirrored JupyterHub
+4.3.1 archive. CI downloads only the chart, never model weights.
+
+Live retrieval driver: `python3 tests/e2e/workbench.py --config /secure/fixture.json`.
+The JSON requires `fixture` (prefix `workbench-e2e-`), `search_url`, `query`,
+`revoked_document`, `baseline_document`, `allowed_token_file`,
+`denied_token_file`, `source_revocation_url`, `source_admin_token_file`.
+The source adapter must revoke at the real source and acknowledge only after
+commit; deleting Qdrant points directly invalidates the experiment. Token files
+must be renewed by the fixture's OIDC client, without changing the user's groups.
+Use separate organizations and operator-owned fixture documents. No default
+stand credentials or destructive source URLs are supplied.
+
+### E5 audit delivery and release boundary
+
+- Disconnect the audit receiver for 180 seconds; successful searches must have
+  durable `.requested`, one `.source` per chunk and `.release` records on their
+  serving replica PVC. Content fields and bearer tokens: **0** occurrences.
+- Restart each replica in turn while disconnected; reconnect the receiver and
+  require **100%** of recorded event IDs delivered within **120 seconds**, with
+  **0** missing unique IDs after receiver deduplication. At-least-once duplicates
+  are permitted, changed payloads for the same ID are not.
+- Fill the 64-MiB spool or deny writes; **100/100** requests must return 503 with
+  **0** content bytes and **0** model requests when the initial append fails.
+  Fail a source/release append after inference: **0** answers may be returned.
+- Change authorization/configuration while an append is delayed: **0** expired
+  or withdrawn results may be released. Resume only after a durable writer works.
+
+Automated boundary/restart tests: `go test ./internal/workbench/service
+./internal/controller/workbench ./cmd/workbench-api`. These use HTTP/fake clients;
+the actual 180-second outage, PVC restart and SIEM/WORM checks remain stand gates.
+
+### E5 durable scheduling boundary
+
+`TestPostgresDurableQueue` in CI's Postgres job: **10** competing claimers obtain
+at most **1** live lease per document; foreign-tenant and superseded acknowledgements
+accepted: **0**; lease ceiling **300 seconds** measured by database time; retry
+backoff at most **300 seconds** and **8** attempts before retaining failed state.
+Restart must preserve the pending source revision and issue a different attempt
+UUID. These queue tests do not replace source/pipeline revocation acceptance.
+
+Durable inventory gate: at most 1,000 references per transaction and a 60-second
+page deadline; a failed page persists zero partial queue rows and does not advance
+the cursor. Two commits for the same checkpoint produce exactly one accepted
+commit. A configuration change rejects all old-generation pages. Completed scans
+wait 30–600 seconds using database time. Inventory completion alone never deletes
+unseen documents or marks ingestion Ready. CI exercises transaction rollback,
+restart, stale pages and knowledge/tenant confinement against real Postgres.
+
+### Ingestion schema preparation (E5)
+
+`go test ./internal/controller/workbench ./cmd/workbench-ingest` covers the
+provider binding and migration gate. Require zero accepted source/Secret/UID
+substitutions, zero source/gateway/index/audit credentials in the migration Pod,
+zero Kubernetes service-account tokens, no serving creation before index and
+migration JobComplete, and rejection when JobFailed and JobComplete coexist.
+Migration bounds: Job deadline <=300 seconds, backoff limit 3, transaction <=60
+seconds. These are executable local contract checks; live Postgres/schema and
+AppCluster policy validation remain separate acceptance runs.
+
+Ingestion runtime health gate: readiness is false until every loop succeeds and
+on any task failure or configuration rotation. Retryable dependency failure keeps
+liveness true. No liveness at a supervisor age >=10 seconds, a running-task age
+>=420 seconds, or idle age >=task interval+10 seconds; task contexts are bounded
+by 360 seconds. Probe responses expose zero source/configuration/content bytes.
+Unit tests use controlled timestamps; deployment and live synchronization SLO
+acceptance remain separate.
+
+Worker deployment gate: zero worker StatefulSets before JobComplete migration and
+active request admission; exactly two desired replicas afterwards. Each replica
+has a separate retained 1-GiB spool. A changed config/Secret reference removes
+request authority and scales the old revision to zero before replacement; zero
+new workers while old Pods remain. Withdrawal removes owned workers while
+preserving Secrets/PVCs and foreign objects. `IngestionRuntimeReady` requires
+current-generation updated/ready replica counts of two; this is not overall
+source synchronization readiness. Envtest validates restricted Pod admission.
+
+Durable ingestion readiness: query period 1 s, database deadline 5 s. All configured
+sources must have completed, unexpired inventories at the exact active revision;
+zero pending/in-flight/failed rows is required. Missing sources, changed revision,
+foreign tenant/knowledge UID and expired inventories must produce false. Exercise
+`TestPostgresDurableQueue/synchronization` against the isolated CI Postgres schema.
+
+Controller readiness must remain false after migration and retrieval alone. With
+2 current ready retrieval replicas and 2 current synchronized ingestion replicas,
+Ready becomes true. Reducing ingestion ready replicas to 1 must clear Ready on
+that reconciliation, without reusing the previous True condition. Covered by
+`TestIngestionReconciliationOrderAndWithdrawal`; this does not replace live probes.
+
+J4 MLflow evidence driver: `workbench-e2e mlflow` uses zero writes, a 30-second
+whole-check deadline and 15-second registry/API requests. Draft phase requires
+zero matching approvals; approved phase exactly one current matching approval and
+an applied AEP receipt from a distinct human. See
+[stand procedure](../../docs/workbench-mlflow-acceptance.md). Fake-client negative
+checks are `TestMLflowEvidenceRejectsUnsafeAndStaleApprovals` and
+`TestMLflowDraftHasNoApprovalAuthority`; actual two-phase stand run is separate.
+
+E6 notebook renewal: `tests/notebook/test_gateway.py` runs against JupyterHub 5.4.1,
+OAuthenticator 17.3.0 and OpenAI 2.3.0. Ten concurrent refreshes for one user must
+have maximum concurrency 1. Token responses contain zero refresh tokens/auth_state;
+foreign-user scope and withdrawn groups are denied. Expired access causes the real
+OAuthenticator refresh path (old userinfo rejection, refresh grant, new userinfo).
+A 401 gateway response produces exactly one inference request, with the renewed
+user access token and configured X-Tenant even if caller headers conflict. Hub
+refresh deadline 10 s, auth-state read 5 s, client credential socket timeout 30 s.
+Mocked IdP/API tests do not replace a live notebook/Keycloak/per-user-metering run.
+
+Run `tests/e2e/workbench_notebook.py` inside each of two disposable notebook
+servers. Each must complete two distinct gateway requests across initial token
+expiry in less than 900 seconds, preserving subject and tenant and reporting
+positive usage. Compare both request IDs with the actual meter export separately;
+the driver does not infer persisted metering from a gateway usage response.
+
+E5 upload source: `TestUploadEncryptedVersionedLanding` requires zero PUTs when
+versioning is suspended; at most one PUT on denial, retry or redirect; and rejects
+missing SSE-KMS confirmation or version ID. Empty and >16 MiB payloads never reach
+the network. `TestUploadRequiresMatchingProviderBinding` forbids changing a source
+kind without current provider authorization. The uploader sends zero ACL/tag/group
+headers; downstream S3 permission-probe tests remain mandatory. Live 900-second
+revocation procedure is in the file-upload section of the workbench guide.
+
+J4/S3 MLflow recovery: `tests/e2e/workbench_mlflow_recovery.py` compares one frozen
+tracking run, one numeric registry version and the exact public artifact across
+two distinct HTTPS origins. Six reads, zero writes, total deadline <60 s; any
+metadata/artifact difference fails. Required independent backup provenance and
+RPO/RTO evidence are never inferred. See [procedure](../../docs/workbench-mlflow-recovery.md).
+
+J4 migration safety: the rendered chart must contain the exact tested migration
+script. Lock and child upgrade limits are 180 s each; outer deadline 380 s,
+connect timeout 10 s, lock statement timeout 10 s. Child failure/timeout and SQL
+exceptions produce one fixed error with zero URI/password bytes. Tests prove the
+advisory session remains open during upgrade and no upgrade starts after lock
+exhaustion. Actual N-1 schema/rollback acceptance remains a separate live drill.
+
+### E5 Confluence source boundary
+
+Confluence Cloud v2 source fixtures must prove **0** cross-space references,
+**0** unauthorized body fetches, **0** grants renewed on 401/transport failure,
+and **0** stale-generation commits after cursor expiry. Discovery permits at most
+**250** references per response, **10,000** responses per scan, **16 MiB** per
+response and **60 seconds** per operation. Real Postgres restart tests preserve
+**100%** of already queued documents. Run the E5 retrieval driver above against a
+real source-group restriction change and require revocation within **900 seconds**;
+no direct index deletion. Fixture provisioning: [Confluence runbook](../../docs/workbench-confluence.md).

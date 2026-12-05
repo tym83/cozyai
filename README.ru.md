@@ -7,3 +7,5 @@ AI/ML-слой для [Cozystack](https://cozystack.io): OpenAI-совмести
 ## Лицензия
 
 Apache License 2.0, см. [LICENSE](LICENSE).
+
+Состояние реализации и настройка: [workbench](docs/workbench.ru.md).

@@ -36,6 +36,7 @@ import (
 	"github.com/tym83/cozyai/internal/controller/sandbox"
 	"github.com/tym83/cozyai/internal/controller/training"
 	"github.com/tym83/cozyai/internal/controller/volume"
+	"github.com/tym83/cozyai/internal/controller/workbench"
 	"github.com/tym83/cozyai/internal/gitops"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
@@ -183,6 +184,7 @@ func run() error {
 		gpupod.Setup,
 		aisystem.Setup,
 		bootstrap.Setup,
+		workbench.Setup,
 	}
 	for _, setup := range setups {
 		if err := setup(mgr, opts); err != nil {

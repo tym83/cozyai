@@ -113,3 +113,62 @@ jobs:
           file: Dockerfile.training
           push: false
           platforms: linux/amd64
+
+  workbench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Fetch pinned upstream JupyterHub chart (no workloads or models)
+        run: helm pull jupyterhub --repo https://hub.jupyter.org/helm-chart/ --version 4.3.1 --destination /tmp
+      - name: Pinned notebook authentication and SDK tests
+        run: |
+          python3 -m venv /tmp/workbench-notebook
+          /tmp/workbench-notebook/bin/pip install jupyterhub==5.4.1 oauthenticator==17.3.0 openai==2.3.0
+          /tmp/workbench-notebook/bin/python -m unittest discover -s tests/notebook -v
+      - name: Live-driver failure semantics
+        run: python3 -m unittest discover -s tests/e2e -v
+      - name: Workbench races and real upstream chart rendering
+        env:
+          COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz
+        run: go test -race ./internal/workbench/... ./internal/controller/workbench
+
+  workbench-rbac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Real Kubernetes authorization for parser grants
+        env:
+          COZYAI_WORKBENCH_ENVTEST: "1"
+        run: go test -count=1 -run 'TestParserAccessEnvtest|TestIngestionWorkerEnvtest' -v ./internal/workbench/parser ./internal/controller/workbench
+
+  workbench-parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parser boundary unit tests without model downloads
+        run: python3 -m unittest discover -s images/workbench-parser -v
+      - uses: docker/setup-buildx-action@v3
+      - name: Build hash-locked native Docling worker (no model weights)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.workbench-parser
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: cozyai-parser:ci
+      - name: Real Docling in a credential-free networkless container
+        run: python3 images/workbench-parser/smoke.py
+      - name: Private transfer uses exec streams, not container logs
+        run: python3 images/workbench-parser/transfer_smoke.py

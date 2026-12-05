@@ -1,0 +1,65 @@
+# Проверки безопасности workbench перед выпуском
+
+| Проверка | Требуемое измерение | Текущее покрытие |
+|---|---|---|
+| S1 идентичность | Нет общего модельного API key в ноутбуках; неверные issuer/audience/group отвергаются; токены не журналируются | OIDC и HTTP-тесты; стендовое обновление токена ноутбука ещё не проверено |
+| S3 содержимое | off: 0 записей открытого текста; hashed: 0 восстановимого содержимого; encrypted-full: 0 открытого текста и расшифровки без content-log-access; уничтожение ключа делает все копии нечитаемыми | Для LibreChat/Langfuse не реализовано; выпуск заблокирован |
+| S4 egress | Из 100 соединений к неразрешённым адресам успешных 0; работают только объявленные DNS, IdP, gateway и хранилища | Рендеринг политик JupyterHub/MLflow; нужны стендовые сетевые проверки |
+| K17 grounding | Неподтверждённый ответ, выдуманная ссылка, ошибочный ответ judge и сбой judge отклоняются; минимальный support score 90/100 | Строгие HTTP-тесты генерации/judge; `tests/e2e/workbench_grounding.py`: 100–1000 проверенных вопросов, ≥20 каждой категории, 0 неподтверждённых раскрытий; нужен представительный стендовый корпус и результат его выполнения |
+
+Unit-тесты не заменяют уничтожение ключей S3 или проверку истории E5.
+Нельзя объявлять чат или трассировку готовыми для банка до прохождения этих
+проверок на поставляемых UI, API, резервных копиях и маршрутах экспорта.
+
+## Изоляция parser (S2/S4)
+
+- Go-тесты `./internal/workbench/parser`: 0 запусков при неверном кластере/runtime,
+  чужом PVC, изменённой/дополнительной NetworkPolicy или credentials ServiceAccount;
+  0 принятых ACL из parser, неверных digest/attempt и устаревших прав.
+- Python-тесты `images/workbench-parser`: 0 принятых опасных ссылок/архивов,
+  несовпадающих digest, пустых или слишком больших результатов.
+- CI `workbench-parser`: реальный Docling, Unicode, network=none, rootfs RO,
+  без capabilities; worker <=120 с, Job <=180 с; 100 исходящих соединений,
+  0 успехов. Вход <=16 MiB, текст результата <=4 MiB.
+- На стенде нужны те же проверки через Runner с установленными AppCluster
+  gVisor/Kata и CNI: 100 обращений к DNS, metadata, gateway и источникам — 0 успехов.
+  Docker network=none не доказывает работу Kubernetes NetworkPolicy.
+
+Исполняемый стендовый драйвер: `go run ./cmd/workbench-e2e --config ... --kubeconfig ...
+--context ...`. Пороги: 200 успешных baseline-соединений (100 до/100 после), 100 отказов из sandbox,
+разбор открытого Unicode-fixture <=185 с, подтверждённое удаление namespace
+<=60 с. Валидация конфигурации покрыта unit-тестами; реальный стендовый запуск
+ещё необходим. Границы доступа описаны в `docs/workbench-parser.ru.md`.
+
+Unit/race gate ограниченного доступа: `go test -race ./internal/workbench/parser
+./internal/workbench/ingestion` принимает 0 чужих/пересозданных UID namespace,
+чужих RBAC owners и расширенных admission grants. Ошибка проверки namespace
+после grant оставляет 0 новых RoleBindings. Добавление allow-egress policy при
+admission stage Pod даёт 0 input exec; при admission result Pod — 0 output exec.
+Отзыв не удаляет данные namespace. Fake-client проверки не заменяют live
+RBAC/admission/CNI acceptance.
+
+Reservation/RBAC gate: два слота на UID базы, expiry 600 секунд по времени API,
+получение и освобождение не более 60 секунд каждое. Чужие экземпляры запроса и
+namespace получают 0 grants. Finalizer снимается только после подтверждённого
+удаления namespace. CI `workbench-rbac` выполняет реальные Kubernetes
+SelfSubjectAccessReviews: шесть разрешённых операций, десять запрещённых,
+отказ до grant и после отзыва. Нет общего namespace/Pod listing, Secrets,
+Pod logs, изменения network policies или RBAC.
+
+Admission запросов (тот же envtest job): все девять некорректных CREATE возвращают
+403; UPDATE/снятие finalizer от worker и подмена identity контроллером — 403.
+Корректные CREATE worker и allocation/finalization контроллера проходят. Ноль
+готовности без проверки текущего поколения и реального dry-run отказа; ноль
+присвоений чужих Policy/Binding; ноль удалений admission при занятом слоте.
+CEL исполняется настоящим API-сервером; fixture заменяет только status от
+kube-controller-manager. Развёртывание worker и admission его нагрузок этим не
+подтверждаются.
+
+Broker-session: один Pod от контроллера на попытку, максимум два слота, deadline
+Pod 300 секунд, лимиты 2 CPU/1 GiB. Настоящий RBAC запрещает worker операции
+create/update/patch/delete/list для Pod, создание Job и exec в `stage`; доступны
+только GET/exec `session`, после отзыва exec запрещён. Подмена UID или открытие
+egress после staging дают ноль parser/result exec. Инъекции credentials/томов,
+подмена runtime/образа, отсутствие deadline и завершённый Pod отклоняются.
+Прямой путь через Job для администратора провайдера проверяется отдельно.

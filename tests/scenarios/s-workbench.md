@@ -1,0 +1,65 @@
+# Workbench security release gates
+
+| Gate | Required measurement | Current coverage |
+|---|---|---|
+| S1 identity | No shared model API key in notebooks; wrong issuer/audience/group rejected; user tokens never in logs | OIDC and HTTP boundary tests; live notebook credential refresh remains unverified |
+| S3 content | off: 0 plaintext records; hashed: 0 recoverable content; encrypted-full: 0 plaintext and no decrypt without valid content-log-access; key destruction makes all saved copies unreadable | Not implemented for LibreChat/Langfuse; release blocked |
+| S4 egress | 100 attempted connections to unlisted destinations: 0 successes; only declared DNS, IdP, gateway and data services work | Explicit JupyterHub/MLflow egress rendering; live NetworkPolicy tests required |
+| K17 grounding | Unsupported answer, fabricated citation, malformed judge output and unavailable judge all rejected; minimum support score 90/100 | Strict generation/judge HTTP tests; `tests/e2e/workbench_grounding.py`: 100–1000 reviewed cases, ≥20 per category, 0 unsupported disclosures; representative stand corpus and live evidence still required |
+
+No unit assertion substitutes for the S3 crypto-destruction or E5 history tests.
+No chat or tracing component may be represented as bank-ready until those gates
+pass against the actual shipped UI, APIs, backups and export routes.
+
+## Parser isolation stage (S2/S4)
+
+- `go test ./internal/workbench/parser`: 0 launches for wrong cluster/runtime,
+  foreign claims, changed deny policy, extra policy or ServiceAccount credentials;
+  0 accepted parser-supplied ACLs, wrong digests/attempts or stale ACLs.
+- `python3 -m unittest discover -s images/workbench-parser -v`: 0 accepted unsafe
+  file links/archives, digest mismatches or oversized/empty text outputs.
+- CI `workbench-parser`: real Docling Unicode parsing under network=none,
+  read-only root/no capabilities, <=120 s worker/180 s Job budget, 100 attempted
+  outbound connections and 0 successes. Input <=16 MiB; output <=4 MiB.
+- Stand still required: run the same fixture through Runner with the deployed
+  AppCluster gVisor/Kata and CNI; 100 network probes to DNS, metadata, gateway and
+  source services must all fail. Docker network=none is not CNI evidence.
+
+The executable stand driver is `go run ./cmd/workbench-e2e --config ... --kubeconfig ...
+--context ...`: 200 successful baseline connections (100 before/100 after), 100 denied sandbox
+connections, successful public Unicode parse <=185 s, verified disposable
+namespace cleanup <=60 s. Fixture validation is unit-tested; actual stand
+execution remains required. See `docs/workbench-parser.md` for explicit scope.
+
+Scoped-access unit/race gate: `go test -race ./internal/workbench/parser
+./internal/workbench/ingestion` must accept zero foreign/recreated namespace UIDs,
+foreign RBAC owners or admission-expanded grants. A failed post-grant namespace
+read leaves zero new RoleBindings. Injecting an allow-egress policy during stage
+Pod admission causes zero input exec calls; injecting it during result Pod
+admission causes zero output exec calls. Revocation deletes no namespace data.
+These fake-client checks do not replace live RBAC/admission/CNI acceptance.
+
+Reservation/RBAC gate: two request slots per knowledge UID; a 600-second API-clock
+expiry; acquisition and release bounded by 60 seconds each. Foreign request and
+namespace incarnations receive zero grants. Cleanup removes the finalizer only
+after confirmed namespace deletion. CI `workbench-rbac` runs real Kubernetes
+SelfSubjectAccessReviews: six allowed operations, ten denied operations, denial
+before grant and denial after revocation. No global namespace/Pod listing,
+Secrets, Pod logs, network-policy mutation or RBAC mutation is granted.
+
+Request-admission gate (same envtest job): nine malformed/out-of-scope CREATE
+attempts must all return 403; worker UPDATE and finalizer removal and controller
+identity substitution must return 403. A valid worker request and controller
+allocation/finalization must succeed. Zero readiness before current type-check
+status or active dry-run rejection; zero foreign policy/binding adoption; zero
+admission removal while a request remains. CEL enforcement is real; envtest
+supplies only controller-manager type-check status. These checks do not assert
+that a worker StatefulSet or workload admission has been deployed.
+
+Broker-session gate: one controller-created Pod per attempt, at most two request
+slots, Pod deadline 300 seconds and 2 CPU/1 GiB limits. Real RBAC must deny worker
+Pod create/update/patch/delete/list, Job create and exec into `stage`; only GET/exec
+of `session` is allowed, and exec is denied after revocation. Replacing the Pod UID
+or adding allow-egress after staging must produce zero parser/result exec calls.
+Injected credentials, mounts, runtime/image changes, removed deadline and terminal
+Pod state must be rejected. Direct provider-admin Job checks remain separate.
