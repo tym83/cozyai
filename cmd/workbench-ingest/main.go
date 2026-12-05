@@ -34,21 +34,20 @@ func main() {
 }
 
 func run(args []string) error {
-	flags := flag.NewFlagSet("workbench-ingest", flag.ContinueOnError)
-	path := flags.String("config", "/etc/workbench/ingestion.json", "Projected provider-approved ingestion configuration")
-	credentials := flags.String("credentials", "/etc/workbench/ingestion-credentials", "Projected workload-local credentials directory")
-	spool := flags.String("audit-dir", "/var/lib/workbench/audit", "Retained per-worker audit spool")
-	migrate := flags.Bool("migrate", false, "Install organization runtime schema and exit")
-	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("workbench-ingest: arguments: %w", err)
+	options, err := parseArguments(args)
+	if err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if options.probePath != "" {
+		return probeProgress(ctx, options.probePath)
+	}
 	load := worker.Load
-	if *migrate {
+	if options.migrate {
 		load = worker.LoadMigration
 	}
-	snapshot, err := load(*path, *credentials)
+	snapshot, err := load(options.config, options.credentials)
 	if err != nil {
 		return err
 	}
@@ -57,7 +56,7 @@ func run(args []string) error {
 		return fmt.Errorf("workbench-ingest: open database: %w", err)
 	}
 	defer pool.Close()
-	if *migrate {
+	if options.migrate {
 		migration, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		if operationErr := (ingestion.Queue{Pool: pool, Tenant: snapshot.Config.Tenant}).Migrate(migration); operationErr != nil {
@@ -79,11 +78,11 @@ func run(args []string) error {
 	if token == "" || len(token) > 8192 || strings.ContainsAny(token, "\r\n\x00") {
 		return worker.ErrConfig
 	}
-	auditClient, err := audit.New(*spool, snapshot.Config.AuditURL, token)
+	auditClient, err := audit.New(options.spool, snapshot.Config.AuditURL, token)
 	if err != nil {
 		return worker.ErrConfig
 	}
-	fd, err := unix.Open(filepath.Join(*spool, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	fd, err := unix.Open(filepath.Join(options.spool, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return worker.ErrConfig
 	}
@@ -95,10 +94,11 @@ func run(args []string) error {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = auditClient.Run(delivery) }()
 	defer func() { cancelDelivery(); <-done }()
-	runtime := worker.Runtime{Diagnostic: func(stage string) {
+	health := &worker.Progress{}
+	runtime := worker.Runtime{Health: health, Diagnostic: func(stage string) {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).WarnContext(ctx, "ingestion operation failed", "stage", stage)
-	}, Snapshot: snapshot, Pool: pool, Resolver: resolver, Audit: auditClient, Current: func() (worker.Snapshot, error) { return worker.Load(*path, *credentials) }}
-	if err = runtime.Run(ctx); errors.Is(err, context.Canceled) && ctx.Err() != nil {
+	}, Snapshot: snapshot, Pool: pool, Resolver: resolver, Audit: auditClient, Current: func() (worker.Snapshot, error) { return worker.Load(options.config, options.credentials) }}
+	if err = runWithProgress(ctx, health, runtime.Run); errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		return nil
 	}
 	if operationErr := err; operationErr != nil {
@@ -114,4 +114,33 @@ func (l localAppCluster) Resolve(_ context.Context, tenant string) (*workload.Cl
 		return nil, worker.ErrConfig
 	}
 	return l.cluster, nil
+}
+
+type ingestionOptions struct {
+	config, credentials, spool, probePath string
+	migrate                               bool
+}
+
+func parseArguments(args []string) (ingestionOptions, error) {
+	var options ingestionOptions
+	flags := flag.NewFlagSet("workbench-ingest", flag.ContinueOnError)
+	flags.StringVar(&options.config, "config", "/etc/workbench/ingestion.json", "Projected provider-approved ingestion configuration")
+	flags.StringVar(&options.credentials, "credentials", "/etc/workbench/ingestion-credentials", "Projected workload-local credentials directory")
+	flags.StringVar(&options.spool, "audit-dir", "/var/lib/workbench/audit", "Retained per-worker audit spool")
+	flags.BoolVar(&options.migrate, "migrate", false, "Install organization runtime schema and exit")
+	ready := flags.Bool("probe-ready", false, "Probe local worker readiness without loading credentials")
+	live := flags.Bool("probe-live", false, "Probe local worker progress without loading credentials")
+	if err := flags.Parse(args); err != nil {
+		return options, fmt.Errorf("workbench-ingest: arguments: %w", err)
+	}
+	if (*ready && *live) || (options.migrate && (*ready || *live)) {
+		return options, errors.New("incompatible ingestion modes")
+	}
+	if *ready {
+		options.probePath = readinessPath
+	}
+	if *live {
+		options.probePath = livenessPath
+	}
+	return options, nil
 }

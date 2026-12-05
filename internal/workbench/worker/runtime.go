@@ -27,6 +27,7 @@ type sourceCredentials struct {
 
 // Runtime runs discovery, processing and cleanup for one knowledge base.
 type Runtime struct {
+	Health   *Progress
 	Snapshot Snapshot
 	Pool     *pgxpool.Pool
 	Resolver workload.ClusterResolver
@@ -167,7 +168,7 @@ func (r Runtime) Run(ctx context.Context) error {
 		tasks = tasks[:1]
 	}
 	tasks = append(tasks, r.inventoryTasks(sources, queue, current)...)
-	return runTasks(ctx, current, r.Diagnostic, tasks)
+	return runTasks(ctx, current, r.Diagnostic, r.Health, tasks)
 }
 
 type task struct {
@@ -176,17 +177,23 @@ type task struct {
 	run      func(context.Context) error
 }
 
-func runTasks(ctx context.Context, current func() error, diagnostic func(string), tasks []task) error {
+func runTasks(ctx context.Context, current func() error, diagnostic func(string), health *Progress, tasks []task) error {
 	if current() != nil {
 		return ErrConfig
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	defer func() { cancel(); wg.Wait() }()
-	for _, work := range tasks {
+	health.start(tasks, time.Now())
+	defer func() { health.stop(); cancel(); wg.Wait() }()
+	for index, work := range tasks {
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				if err := work.run(ctx); err != nil && diagnostic != nil {
+				health.begin(index, time.Now())
+				taskCtx, stopTask := context.WithTimeout(ctx, taskDeadline)
+				err := work.run(taskCtx)
+				stopTask()
+				health.finish(index, time.Now(), err)
+				if err != nil && diagnostic != nil {
 					diagnostic(work.name)
 				}
 				if !pause(ctx, work.interval) {
@@ -199,6 +206,7 @@ func runTasks(ctx context.Context, current func() error, diagnostic func(string)
 		if current() != nil {
 			return ErrConfig
 		}
+		health.beat(time.Now())
 		if !pause(ctx, time.Second) {
 			break
 		}

@@ -73,3 +73,11 @@ migration JobComplete, and rejection when JobFailed and JobComplete coexist.
 Migration bounds: Job deadline <=300 seconds, backoff limit 3, transaction <=60
 seconds. These are executable local contract checks; live Postgres/schema and
 AppCluster policy validation remain separate acceptance runs.
+
+Ingestion runtime health gate: readiness is false until every loop succeeds and
+on any task failure or configuration rotation. Retryable dependency failure keeps
+liveness true. No liveness at a supervisor age >=10 seconds, a running-task age
+>=420 seconds, or idle age >=task interval+10 seconds; task contexts are bounded
+by 360 seconds. Probe responses expose zero source/configuration/content bytes.
+Unit tests use controlled timestamps; deployment and live synchronization SLO
+acceptance remain separate.

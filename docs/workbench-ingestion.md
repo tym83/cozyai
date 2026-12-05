@@ -273,3 +273,23 @@ ingestion workers. `Ready` stays false. Worker RBAC/admission restrictions,
 StatefulSet, retained spool and progress/status integration remain pending.
 Tests cover source substitution, CR recreation, minimal credentials, migration
 ordering/completion and withdrawal through the actual reconciler with fake clients.
+
+### Worker progress probes
+
+`workbench-ingest --probe-live` and `--probe-ready` check only a fixed loopback
+listener (`127.0.0.1:8081`), without loading credentials or using an HTTP proxy.
+Responses contain status codes only and prohibit caching. No Service exposes the
+listener. Cancellation rejects probes immediately; runtime shutdown joins all
+worker loops and closes the listener.
+
+Liveness requires configuration supervision within ten seconds and progress from
+each task: an in-flight task may take at most seven minutes including independent
+cleanup; an idle loop must resume within its interval plus ten seconds. Each task
+invocation also gets a six-minute context deadline. Readiness additionally requires
+a successful pass from every processing/discovery loop. A dependency failure
+removes readiness while preserving liveness so outages do not cause restart loops.
+Credential/configuration rotation removes health before task cancellation/join.
+
+These probes describe a running worker, not complete inventory, source freshness,
+queue drain or AIKnowledgeBase readiness. Controller deployment/status integration
+must check those separately and remains unfinished.
