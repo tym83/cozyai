@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/contentlog"
+	"testing"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"testing"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/contentlog"
 )
 
 type modeStore struct{ mode string }
@@ -18,6 +20,7 @@ func (s *modeStore) Write(_ context.Context, system contentlog.System, _, _ stri
 	s.mode = system.Mode
 	return nil
 }
+
 func TestOrganizationOverridesSystemLogging(t *testing.T) {
 	for _, mode := range []string{"off", "hashed", "encrypted-full"} {
 		t.Run(mode, func(t *testing.T) {
@@ -44,11 +47,11 @@ func TestOrganizationSnapshotDoesNotMixGenerations(t *testing.T) {
 	org := &ai.AIOrganizationPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "tenant-a", UID: "org", Generation: 1}, Spec: ai.AIOrganizationPolicySpec{Guardrails: &ai.OrganizationGuardrails{Policy: "bank", FailMode: "closed"}, ContentLogging: "encrypted-full"}}
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(system, guard, org).Build()
 	store := &modeStore{}
-	svc := &Service{Policies: KubernetesPolicies{Reader: cl}, Recorder: ContentRecorder{Client: cl, Store: store}, Inspector: inspectorFunc(func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error) {
+	svc := &Service{Policies: KubernetesPolicies{Reader: cl}, Recorder: ContentRecorder{Client: cl, Store: store}, Inspector: inspectorFunc(func(ctx context.Context, _ Request, _ ai.AIGuardrailsSpec) (Decision, error) {
 		org.Generation = 2
 		org.Spec.ContentLogging = "off"
 		org.Spec.Guardrails.FailMode = "open"
-		if err := cl.Update(t.Context(), org); err != nil {
+		if err := cl.Update(ctx, org); err != nil {
 			t.Fatal(err)
 		}
 		return Decision{}, errors.New("worker offline")

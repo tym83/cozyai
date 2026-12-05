@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"fmt"
 	"os"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/jackc/pgx/v5/pgxpool"
+	ctrl "sigs.k8s.io/controller-runtime"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/apikey"
 	"github.com/tym83/cozyai/internal/controller/core"
@@ -19,11 +23,12 @@ import (
 	"github.com/tym83/cozyai/internal/keymaterial"
 	"github.com/tym83/cozyai/internal/orgpolicy"
 	"github.com/tym83/cozyai/internal/store"
-	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-var databaseFile = flag.String("database-file", "/etc/cozyai/credentials/database-url", "Database URL Secret file")
-var pepperDir = flag.String("pepper-dir", "/etc/cozyai/pepper", "HMAC Secret directory")
+var (
+	databaseFile = flag.String("database-file", "/etc/cozyai/credentials/database-url", "Database URL Secret file")
+	pepperDir    = flag.String("pepper-dir", "/etc/cozyai/pepper", "HMAC Secret directory")
+)
 
 func openDatabase() (*pgxpool.Pool, error) {
 	b, err := os.ReadFile(*databaseFile)
@@ -53,8 +58,11 @@ func setupAPIKeys(mgr ctrl.Manager, opts core.Options) error {
 	policy := &orgpolicy.Evaluator{Reader: mgr.GetAPIReader(), Issuance: true}
 	r := &apikey.Reconciler{ValidateKey: func(ctx context.Context, tenant string, spec ai.APIKeySpec) error {
 		p, err := policy.Load(ctx, tenant)
-		if err != nil || p == nil {
-			return err
+		if err != nil {
+			return fmt.Errorf("load organization policy: %w", err)
+		}
+		if p == nil {
+			return nil
 		}
 		router := &routing.Router{Client: mgr.GetClient(), ProviderTenant: opts.ProviderNamespace}
 		var config corev1.ConfigMap
@@ -68,7 +76,7 @@ func setupAPIKeys(mgr ctrl.Manager, opts core.Options) error {
 				Regions  []string           `json:"regions"`
 			}
 			if err := json.Unmarshal([]byte(config.Data["config.json"]), &settings); err != nil {
-				return err
+				return fmt.Errorf("decode gateway routing: %w", err)
 			}
 			router.Externals, router.AllowedRegions = settings.External, settings.Regions
 		}

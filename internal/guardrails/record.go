@@ -40,6 +40,7 @@ func (r ContentRecorder) Record(ctx context.Context, req Request, p ai.AIGuardra
 	return r.RecordSnapshot(ctx, req, p, organization, action)
 }
 
+// RecordSnapshot logs using the organization generation resolved for this request.
 func (r ContentRecorder) RecordSnapshot(ctx context.Context, req Request, p ai.AIGuardrails, organization *ai.AIOrganizationPolicy, action string) error {
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(SystemGVK)

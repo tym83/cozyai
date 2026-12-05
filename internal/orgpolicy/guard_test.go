@@ -3,11 +3,13 @@ package orgpolicy
 import (
 	"context"
 	"encoding/json"
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/gateway/guardrails"
+	"testing"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"testing"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/gateway/guardrails"
 )
 
 type hookFunc func(context.Context, guardrails.Request) (guardrails.Decision, error)
@@ -15,6 +17,7 @@ type hookFunc func(context.Context, guardrails.Request) (guardrails.Decision, er
 func (f hookFunc) Check(ctx context.Context, r guardrails.Request) (guardrails.Decision, error) {
 	return f(ctx, r)
 }
+
 func TestGuardRejectsOldServiceGeneration(t *testing.T) {
 	e, p, _, _, _, cl := fixture(t)
 	e.GuardrailsEnabled = true

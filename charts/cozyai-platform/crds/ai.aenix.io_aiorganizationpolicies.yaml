@@ -38,6 +38,8 @@ spec:
           metadata:
             type: object
           spec:
+            description: AIOrganizationPolicySpec defines admission, filtering and
+              deployment requirements.
             properties:
               allowedModels:
                 description: |-
@@ -114,6 +116,8 @@ spec:
                 type: boolean
               externalProviders:
                 items:
+                  description: OrganizationExternalProvider limits an external provider
+                    and its accepted data.
                   properties:
                     maxDataClassification:
                       enum:
@@ -138,6 +142,8 @@ spec:
                 - name
                 x-kubernetes-list-type: map
               guardrails:
+                description: OrganizationGuardrails selects the named filter and its
+                  failure behavior.
                 properties:
                   failMode:
                     enum:
@@ -154,6 +160,8 @@ spec:
                 - policy
                 type: object
               modelRequirements:
+                description: OrganizationModelRequirements defines required catalog
+                  evidence.
                 properties:
                   maxRiskClass:
                     enum:
@@ -178,6 +186,8 @@ spec:
                 attribution
               rule: self.contentLogging == 'off' || has(self.guardrails)
           status:
+            description: AIOrganizationPolicyStatus reports gateway acknowledgement
+              of the spec.
             properties:
               conditions:
                 items:

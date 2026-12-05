@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 type Admin struct {
@@ -53,6 +54,7 @@ func view(k store.APIKey) keyView {
 	}
 	return keyView{ID: k.ID, Name: k.Name, Prefix: k.Prefix, Tenant: k.Tenant, Spec: s, CreatedAt: k.CreatedAt, RevokedAt: k.RevokedAt, Source: k.Source}
 }
+
 func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.Auth == nil || a.Authorizer == nil {
 		apierr.Write(w, apierr.ErrInvalidAPIKey)

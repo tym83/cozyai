@@ -4,14 +4,15 @@ import (
 	"testing"
 	"time"
 
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/gateway/routing"
-	"github.com/tym83/cozyai/internal/store"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/gateway/routing"
+	"github.com/tym83/cozyai/internal/store"
 )
 
 func fixture(t *testing.T) (*Evaluator, *ai.AIOrganizationPolicy, *ai.Model, routing.Target, store.APIKey, client.Client) {
@@ -25,6 +26,7 @@ func fixture(t *testing.T) (*Evaluator, *ai.AIOrganizationPolicy, *ai.Model, rou
 	target := routing.Target{Endpoint: ai.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace}, Spec: ai.InferenceEndpointSpec{Revisions: []ai.EndpointRevision{{Name: "r", Model: ai.ModelReference{Name: "m"}, Weight: 100}}}}}
 	return &Evaluator{Reader: cl}, p, m, target, store.APIKey{Tenant: p.Namespace}, cl
 }
+
 func TestAdmission(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -65,6 +67,7 @@ func TestAdmission(t *testing.T) {
 		})
 	}
 }
+
 func TestHotReloadAndAcknowledgement(t *testing.T) {
 	e, p, _, target, k, cl := fixture(t)
 	if err := e.Acknowledge(t.Context(), cl); err != nil {
@@ -103,6 +106,7 @@ func TestHotReloadAndAcknowledgement(t *testing.T) {
 		t.Fatal("deleted enterprise policy allowed request")
 	}
 }
+
 func TestApprovalRevocationExpiryAndMirrors(t *testing.T) {
 	e, p, _, target, k, cl := fixture(t)
 	var approval ai.ModelApproval
@@ -124,6 +128,7 @@ func TestApprovalRevocationExpiryAndMirrors(t *testing.T) {
 		t.Fatal("unchecked mirror admitted")
 	}
 }
+
 func TestExternalClassificationAndDedicatedIsolation(t *testing.T) {
 	e, p, _, _, k, cl := fixture(t)
 	p.Spec.ModelRequirements.MaxRiskClass = "high"

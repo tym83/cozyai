@@ -3,13 +3,9 @@ package apikey
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"testing"
 
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/keymaterial"
-	gwtest "github.com/tym83/cozyai/internal/store/storetest"
-	"github.com/tym83/cozyai/internal/workload"
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -17,6 +13,11 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/keymaterial"
+	gwtest "github.com/tym83/cozyai/internal/store/storetest"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func TestIssueRotateExternalAndWorkload(t *testing.T) {
@@ -106,7 +107,7 @@ func TestOrganizationPolicyDeniesBeforeMaterial(t *testing.T) {
 	key := &ai.APIKey{ObjectMeta: metav1.ObjectMeta{Name: "key", Namespace: "tenant-a-prod"}, Spec: ai.APIKeySpec{Owner: ai.APIKeyOwner{Name: "app"}, SecretTarget: &ai.SecretTarget{Name: "material"}}}
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(key).WithObjects(key).Build()
 	st := gwtest.NewAPIKeys()
-	r := &Reconciler{Client: cl, Store: st, ValidateKey: func(context.Context, string, ai.APIKeySpec) error { return fmt.Errorf("policy denied") }}
+	r := &Reconciler{Client: cl, Store: st, ValidateKey: func(context.Context, string, ai.APIKeySpec) error { return errors.New("policy denied") }}
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(key)}); err != nil {
 		t.Fatal(err)
 	}

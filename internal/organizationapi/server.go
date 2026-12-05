@@ -4,24 +4,30 @@ package organizationapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/gateway/apierr"
-	"github.com/tym83/cozyai/internal/identity"
-	"github.com/tym83/cozyai/internal/store"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/gateway/apierr"
+	"github.com/tym83/cozyai/internal/identity"
+	"github.com/tym83/cozyai/internal/store"
 )
 
+// Usage reads aggregate consumption for one tier tenant.
 type Usage interface {
 	SumByTenant(context.Context, string, time.Time, time.Time) ([]store.TokenTotals, error)
 }
+
+// Server serves organization inventory authorized by a human user token.
 type Server struct {
 	Reader    client.Reader
 	Auth      identity.Authenticator
@@ -31,6 +37,12 @@ type Server struct {
 	// Tenant restricts a dedicated gateway to its configured tier.
 	Tenant string
 }
+
+const (
+	resourceSystems     = "systems"
+	resourceEvaluations = "evaluations"
+	resourceUsage       = "usage"
+)
 
 var orgName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$`)
 
@@ -48,11 +60,11 @@ func permitted(u identity.User, org, resource string) bool {
 			case "developer", "platform", "approver":
 				return true
 			case "auditor":
-				if resource == "systems" || resource == "evaluations" {
+				if resource == resourceSystems || resource == resourceEvaluations {
 					return true
 				}
 			case "finance":
-				if resource == "usage" {
+				if resource == resourceUsage {
 					return true
 				}
 			}
@@ -60,9 +72,11 @@ func permitted(u identity.User, org, resource string) bool {
 	}
 	return false
 }
+
 func fail(w http.ResponseWriter, status int, code string) {
 	apierr.Write(w, apierr.New(status, code, "organization AI request refused"))
 }
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
@@ -72,7 +86,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	org, resource := parts[2], parts[4]
 	switch resource {
-	case "models", "endpoints", "keys", "systems", "evaluations", "usage":
+	case "models", "endpoints", "keys", resourceSystems, resourceEvaluations, resourceUsage:
 	default:
 		fail(w, 404, "not_found")
 		return
@@ -82,25 +96,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 405, "read_only")
 		return
 	}
-	var u identity.User
-	var err error
-	if s.Corporate != nil {
-		u, err = s.Corporate.Authenticate(r)
-	} else if s.Auth != nil {
-		fields := strings.Fields(r.Header.Get("Authorization"))
-		if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
-			fail(w, 401, "invalid_token")
-			return
-		}
-		u, err = s.Auth.Authenticate(r.Context(), fields[1])
-	} else {
-		fail(w, 401, "invalid_token")
-		return
-	}
+	u, err := s.authenticate(r)
 	if err != nil {
 		fail(w, 401, "invalid_token")
 		return
 	}
+
 	if !permitted(u, org, resource) {
 		fail(w, 403, "forbidden")
 		return
@@ -118,12 +119,50 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "forbidden")
 		return
 	}
-	var data any
-	switch resource {
-	case "usage":
-		if s.Usage == nil {
-			fail(w, 503, "usage_unavailable")
+	data, err := s.inventory(r, ns, resource)
+	if err != nil {
+		ae, ok := errors.AsType[*apierr.Error](err)
+		if ok {
+			fail(w, ae.Status, ae.Code)
 			return
+		}
+		fail(w, 503, "organization_data_unavailable")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "organization": org, "tier": tier, "data": data})
+}
+
+func (s *Server) authenticate(r *http.Request) (identity.User, error) {
+	switch {
+	case s.Corporate != nil:
+		u, err := s.Corporate.Authenticate(r)
+		if err != nil {
+			return u, fmt.Errorf("corporate authentication: %w", err)
+		}
+		return u, nil
+	case s.Auth != nil:
+		fields := strings.Fields(r.Header.Get("Authorization"))
+		if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
+			return identity.User{}, errors.New("invalid bearer token")
+		}
+		u, err := s.Auth.Authenticate(r.Context(), fields[1])
+		if err != nil {
+			return u, fmt.Errorf("user authentication: %w", err)
+		}
+		return u, nil
+	default:
+		return identity.User{}, errors.New("authentication unavailable")
+	}
+}
+
+func (s *Server) inventory(r *http.Request, ns, resource string) (any, error) {
+	var data any
+	var err error
+	switch resource {
+	case resourceUsage:
+		if s.Usage == nil {
+			return nil, inventoryUnavailable("usage_unavailable")
 		}
 		now := time.Now().UTC()
 		from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -133,8 +172,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// annotations, and managedFields (which can contain historical manifests).
 		var keys []store.APIKey
 		if s.Keys == nil {
-			fail(w, 503, "keys_unavailable")
-			return
+			return nil, inventoryUnavailable("keys_unavailable")
 		}
 		keys, err = s.Keys.ListByTenant(r.Context(), ns)
 		out := []any{}
@@ -149,9 +187,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			list = &ai.ModelList{}
 		case "endpoints":
 			list = &ai.InferenceEndpointList{}
-		case "systems":
+		case resourceSystems:
 			list = &ai.AISystemList{}
-		case "evaluations":
+		case resourceEvaluations:
 			list = &ai.EvaluationList{}
 		}
 		err = s.Reader.List(r.Context(), list, client.InNamespace(ns))
@@ -174,14 +212,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data = out
 	}
 	if err != nil {
-		fail(w, 503, "organization_data_unavailable")
-		return
+		return nil, fmt.Errorf("organization inventory: %w", err)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "organization": org, "tier": tier, "data": data})
+	return data, nil
 }
 
 // summary deliberately exposes no arbitrary object metadata or Secret references.
 func summary(o metav1.Object, status any) map[string]any {
 	return map[string]any{"name": o.GetName(), "namespace": o.GetNamespace(), "generation": o.GetGeneration(), "readOnly": true, "managedBy": o.GetAnnotations()[ai.AnnotationManagedBy], "status": status}
+}
+
+func inventoryUnavailable(code string) *apierr.Error {
+	return apierr.New(503, code, "organization inventory unavailable")
 }

@@ -92,6 +92,7 @@ func (h *HTTP) Check(ctx context.Context, r Request) (Decision, error) {
 	}
 	return h.failure(callerContext, r, errors.New("invalid guardrails decision"))
 }
+
 func (h *HTTP) failure(ctx context.Context, r Request, err error) (Decision, error) {
 	if !r.Strict && h.Failure != nil {
 		return h.Failure(ctx, r, err)

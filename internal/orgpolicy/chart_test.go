@@ -10,7 +10,7 @@ func TestDedicatedGatewayHelm(t *testing.T) {
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm unavailable")
 	}
-	cmd := exec.Command("helm", "template", "test", "../../charts/cozyai-platform", "--namespace", "cozy-ai", "--set", "gateway.dedicated.tenant-acme-prod.ingress.enabled=false")
+	cmd := exec.CommandContext(t.Context(), "helm", "template", "test", "../../charts/cozyai-platform", "--namespace", "cozy-ai", "--set", "gateway.dedicated.tenant-acme-prod.ingress.enabled=false")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

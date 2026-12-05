@@ -2,11 +2,13 @@ package orgpolicy
 
 import (
 	"context"
-	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"time"
+
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"time"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 // Acknowledge is called only by the running gateway. Admission reads directly
@@ -42,6 +44,8 @@ func (e *Evaluator) Acknowledge(ctx context.Context, c client.Client) error {
 	}
 	return nil
 }
+
+// Run periodically acknowledges generations loaded by this gateway.
 func (e *Evaluator) Run(ctx context.Context, c client.Client, onError func(error)) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()

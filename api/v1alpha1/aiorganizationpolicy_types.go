@@ -15,6 +15,7 @@ type OrganizationModels struct {
 	Selectors []metav1.LabelSelector `json:"selectors,omitempty"`
 }
 
+// OrganizationModelRequirements defines required catalog evidence.
 type OrganizationModelRequirements struct {
 	// +optional
 	RequireApproved bool `json:"requireApproved,omitempty"`
@@ -24,6 +25,7 @@ type OrganizationModelRequirements struct {
 	MaxRiskClass string `json:"maxRiskClass"`
 }
 
+// OrganizationExternalProvider limits an external provider and its accepted data.
 type OrganizationExternalProvider struct {
 	// Name matches the gateway's configured provider name.
 	// +kubebuilder:validation:MinLength=1
@@ -33,6 +35,7 @@ type OrganizationExternalProvider struct {
 	MaxDataClassification string `json:"maxDataClassification"`
 }
 
+// OrganizationGuardrails selects the named filter and its failure behavior.
 type OrganizationGuardrails struct {
 	// Policy names an AIGuardrails in this namespace.
 	// +kubebuilder:validation:MinLength=1
@@ -42,6 +45,8 @@ type OrganizationGuardrails struct {
 	FailMode string `json:"failMode"`
 }
 
+// AIOrganizationPolicySpec defines admission, filtering and deployment requirements.
+//
 // +kubebuilder:validation:XValidation:rule="self.contentLogging == 'off' || has(self.guardrails)",message="content logging requires a named guardrails policy for AISystem attribution"
 type AIOrganizationPolicySpec struct {
 	AllowedModels     OrganizationModels            `json:"allowedModels"`
@@ -59,6 +64,7 @@ type AIOrganizationPolicySpec struct {
 	DedicatedGateway bool `json:"dedicatedGateway,omitempty"`
 }
 
+// AIOrganizationPolicyStatus reports gateway acknowledgement of the spec.
 type AIOrganizationPolicyStatus struct {
 	// ObservedGeneration is acknowledged by the gateway, never by a spec writer.
 	// +optional
@@ -69,10 +75,11 @@ type AIOrganizationPolicyStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
+// AIOrganizationPolicy is the singleton policy of an organization tier tenant.
+//
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:validation:XValidation:rule="self.metadata.name == 'default'",message="one organization policy per namespace: name must be default"
-// AIOrganizationPolicy is the singleton policy of an organization tier tenant.
 type AIOrganizationPolicy struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -81,6 +88,8 @@ type AIOrganizationPolicy struct {
 	Status AIOrganizationPolicyStatus `json:"status,omitempty"`
 }
 
+// AIOrganizationPolicyList contains organization policies.
+//
 // +kubebuilder:object:root=true
 type AIOrganizationPolicyList struct {
 	metav1.TypeMeta `json:",inline"`

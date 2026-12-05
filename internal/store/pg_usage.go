@@ -163,16 +163,19 @@ func (s *PGUsageEvents) ExternalHeld(ctx context.Context, tenant, currency strin
 func (s *PGUsageEvents) SumByTenant(ctx context.Context, tenant string, from, to time.Time) ([]TokenTotals, error) {
 	rows, err := s.pool.Query(ctx, `SELECT model,batch,sum(input_tokens)::bigint,sum(output_tokens)::bigint,sum(cached_input_tokens)::bigint FROM usage_events WHERE tenant=$1 AND finished_at >= $2 AND finished_at < $3 GROUP BY model,batch ORDER BY model,batch`, tenant, from, to)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sum organization usage: %w", err)
 	}
 	defer rows.Close()
 	out := []TokenTotals{}
 	for rows.Next() {
 		var t TokenTotals
 		if err := rows.Scan(&t.Model, &t.Batch, &t.InputTokens, &t.OutputTokens, &t.CachedInputTokens); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("sum organization usage: %w", err)
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read organization usage: %w", err)
+	}
+	return out, nil
 }

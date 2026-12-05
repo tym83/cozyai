@@ -1,10 +1,12 @@
 package store
 
 import (
-	"github.com/google/uuid"
-	"github.com/tym83/cozyai/internal/usage"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/tym83/cozyai/internal/usage"
 )
 
 func TestOrganizationUsagePostgresIsolation(t *testing.T) {

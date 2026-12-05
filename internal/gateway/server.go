@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
@@ -35,13 +36,17 @@ import (
 	"github.com/tym83/cozyai/internal/usage"
 )
 
-type Recorder interface{ Append(usage.TokenUsage) error }
-type Metrics struct {
-	Requests, Errors *prometheus.CounterVec
-	Tokens           *prometheus.CounterVec
-	TTFT, Activation prometheus.Histogram
-	Queue            prometheus.Gauge
-}
+type (
+	// Recorder persists metered token usage for replay.
+	Recorder interface{ Append(usage.TokenUsage) error }
+	// Metrics records gateway request, token and latency observations.
+	Metrics struct {
+		Requests, Errors *prometheus.CounterVec
+		Tokens           *prometheus.CounterVec
+		TTFT, Activation prometheus.Histogram
+		Queue            prometheus.Gauge
+	}
+)
 
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	m := &Metrics{Requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_gateway_requests_total", Help: "Requests by route."}, []string{"route"}), Errors: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_gateway_errors_total", Help: "Errors by status."}, []string{"status"}), Tokens: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_gateway_tokens_total", Help: "Accounted tokens."}, []string{"kind"}), TTFT: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "cozyai_gateway_ttft_seconds", Help: "Time to first upstream event.", Buckets: prometheus.ExponentialBuckets(.01, 2, 16)}), Activation: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "cozyai_gateway_activation_wait_seconds", Help: "Activation wait.", Buckets: prometheus.ExponentialBuckets(.1, 2, 12)}), Queue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "cozyai_gateway_queue_length", Help: "Requests waiting for activation."})}
@@ -89,11 +94,13 @@ func bearer(r *http.Request) string {
 	}
 	return v[1]
 }
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
 func writeError(w http.ResponseWriter, err error) {
 	var e *apierr.Error
 	if errors.As(err, &e) {
@@ -102,6 +109,7 @@ func writeError(w http.ResponseWriter, err error) {
 	}
 	apierr.Write(w, apierr.ErrInternal)
 }
+
 func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	raw := bearer(r)
 	k, err := s.Keys.Authenticate(r.Context(), raw, s.clientAddress(r))
@@ -126,6 +134,7 @@ func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	}
 	return k, nil
 }
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	deadline := s.MaxDuration
 	if deadline <= 0 {
@@ -424,7 +433,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.Audit != nil {
 			s.Audit.Record(id, "inference", k.Owner, k.Tenant, target.ID(), status)
 		}
-
 	}()
 	target, err = s.Activator.Ready(ctx, target)
 	if err != nil {
@@ -552,6 +560,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.Exact = false
 	}
 }
+
 func (s *Server) filter(ctx context.Context, phase, tenant, model string, b []byte) ([]byte, error) {
 	if s.Guard == nil {
 		return b, nil
@@ -568,6 +577,7 @@ func (s *Server) filter(ctx context.Context, phase, tenant, model string, b []by
 	}
 	return b, nil
 }
+
 func upstreamRequest(ctx context.Context, t routing.Target, path, contentType string, body []byte) (*http.Request, error) {
 	u, err := url.Parse(t.URL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -618,6 +628,7 @@ func (w *responseStatus) WriteHeader(status int) {
 		w.ResponseWriter.WriteHeader(status)
 	}
 }
+
 func (w *responseStatus) Write(b []byte) (int, error) {
 	if !w.written {
 		w.WriteHeader(200)

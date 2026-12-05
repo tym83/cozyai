@@ -1,18 +1,20 @@
 package gateway
 
 import (
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/orgpolicy"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"net/http"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"strings"
 	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/orgpolicy"
 )
 
 func TestOrganizationPolicyHTTPHotReload(t *testing.T) {
 	calls := 0
-	s, key, _ := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s, key, _ := setup(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		_, _ = w.Write([]byte(`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
 	}))

@@ -4,14 +4,16 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
-	jose "github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
-	"github.com/tym83/cozyai/internal/identity"
-	"github.com/tym83/cozyai/internal/store/storetest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+
+	"github.com/tym83/cozyai/internal/identity"
+	"github.com/tym83/cozyai/internal/store/storetest"
 )
 
 func TestOIDCOrganizationIsolation(t *testing.T) {
@@ -53,7 +55,7 @@ func TestOIDCOrganizationIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest("GET", "/v1/organizations/acme/ai/keys?tier=prod", nil)
+			req := httptest.NewRequestWithContext(t.Context(), "GET", "/v1/organizations/acme/ai/keys?tier=prod", nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			w := httptest.NewRecorder()
 			s.ServeHTTP(w, req)

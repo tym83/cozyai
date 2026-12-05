@@ -177,8 +177,10 @@ func TestAdmission(t *testing.T) {
 		{name: "volume shrink", plural: "networkvolumes", obj: object("NetworkVolume", M{"size": "10Gi"}), old: object("NetworkVolume", M{"size": "20Gi"}), wantErr: "cannot shrink"},
 		{name: "volume grow", plural: "networkvolumes", obj: object("NetworkVolume", M{"size": "30Gi"}), old: object("NetworkVolume", M{"size": "20Gi"})},
 		{name: "sandbox ok", plural: "sandboxpools", obj: object("SandboxPool", M{"image": "python:3.13", "warmPool": M{"size": 5}, "egress": M{"allowedDomains": []any{"pypi.org"}}})},
-		{name: "policy ok", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "prepaid": true, "creditLimit": "10", "minStartBalance": M{"hours": 1}, "hysteresis": "5.00",
-			"thresholds": []any{M{"name": "low", "balanceBelow": "20", "action": "alert"}, M{"name": "zero", "balanceBelow": "0", "action": "suspend"}, M{"name": "budget", "budgetPercent": 100, "action": "block-new"}}})},
+		{name: "policy ok", plural: "usagepolicies", obj: object("UsagePolicy", M{
+			"currency": "EUR", "prepaid": true, "creditLimit": "10", "minStartBalance": M{"hours": 1}, "hysteresis": "5.00",
+			"thresholds": []any{M{"name": "low", "balanceBelow": "20", "action": "alert"}, M{"name": "zero", "balanceBelow": "0", "action": "suspend"}, M{"name": "budget", "budgetPercent": 100, "action": "block-new"}},
+		})},
 		{name: "policy float money", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "creditLimit": "1e3"}), wantErr: "creditLimit"},
 		{name: "policy threshold both", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "thresholds": []any{M{"name": "x", "balanceBelow": "1", "budgetPercent": 50, "action": "alert"}}}), wantErr: "exactly one of balanceBelow or budgetPercent"},
 		{name: "apikey ok", plural: "apikeys", obj: object("APIKey", M{"owner": M{"name": "billing-svc"}, "allowedModels": []any{"qwen-0.5b"}, "limits": M{"requestsPerMinute": 60}, "secretTarget": M{"name": "llm-key"}})},
@@ -188,7 +190,8 @@ func TestAdmission(t *testing.T) {
 		{name: "policy bad action", plural: "usagepolicies", obj: object("UsagePolicy", M{"currency": "EUR", "thresholds": []any{M{"name": "x", "balanceBelow": "1", "action": "kill"}}}), wantErr: "Unsupported value"},
 	}
 	rateCard := func(price string) M {
-		o := object("RateCard", M{"effectiveFrom": "2027-01-01T00:00:00Z", "currency": "USD",
+		o := object("RateCard", M{
+			"effectiveFrom": "2027-01-01T00:00:00Z", "currency": "USD",
 			"gpu":    M{"h100": M{"onDemandPerSecond": price, "interruptiblePerSecond": "0.0004"}},
 			"tokens": M{"qwen-0.5b": M{"inputPerMillion": "0.05", "outputPerMillion": "0.10"}},
 		})
@@ -198,12 +201,18 @@ func TestAdmission(t *testing.T) {
 	cases = append(cases,
 		tc{name: "ratecard ok", plural: "ratecards", obj: rateCard("0.000833333333")},
 		tc{name: "ratecard immutable", plural: "ratecards", obj: rateCard("0.0009"), old: rateCard("0.000833333333"), wantErr: "immutable"},
-		tc{name: "template unpinned image", plural: "gpupodtemplates", obj: M{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUPodTemplate", "metadata": M{"name": "jupyter-1"},
-			"spec": M{"id": "jupyter", "version": "1", "displayName": "Jupyter", "image": "quay.io/jupyter/pytorch-notebook:latest"}}, wantErr: "image"},
-		tc{name: "template ok", plural: "gpupodtemplates", obj: M{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUPodTemplate", "metadata": M{"name": "jupyter-1"},
-			"spec": M{"id": "jupyter", "version": "1", "displayName": "Jupyter", "image": "quay.io/jupyter/pytorch-notebook@" + digest, "ports": []any{M{"port": 8888}}}}},
-		tc{name: "gpuclass ok", plural: "gpuclasses", obj: M{"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUClass", "metadata": M{"name": "h100"},
-			"spec": M{"vendor": "nvidia", "model": "H100", "mode": "passthrough", "source": M{"devicePlugin": M{"resourceName": "nvidia.com/GH100_H100_SXM5_80GB"}}}}},
+		tc{name: "template unpinned image", plural: "gpupodtemplates", obj: M{
+			"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUPodTemplate", "metadata": M{"name": "jupyter-1"},
+			"spec": M{"id": "jupyter", "version": "1", "displayName": "Jupyter", "image": "quay.io/jupyter/pytorch-notebook:latest"},
+		}, wantErr: "image"},
+		tc{name: "template ok", plural: "gpupodtemplates", obj: M{
+			"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUPodTemplate", "metadata": M{"name": "jupyter-1"},
+			"spec": M{"id": "jupyter", "version": "1", "displayName": "Jupyter", "image": "quay.io/jupyter/pytorch-notebook@" + digest, "ports": []any{M{"port": 8888}}},
+		}},
+		tc{name: "gpuclass ok", plural: "gpuclasses", obj: M{
+			"apiVersion": "ai.aenix.io/v1alpha1", "kind": "GPUClass", "metadata": M{"name": "h100"},
+			"spec": M{"vendor": "nvidia", "model": "H100", "mode": "passthrough", "source": M{"devicePlugin": M{"resourceName": "nvidia.com/GH100_H100_SXM5_80GB"}}},
+		}},
 	)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

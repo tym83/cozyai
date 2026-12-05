@@ -4,6 +4,7 @@ package guardrails
 import (
 	"context"
 	"errors"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,7 +27,7 @@ func (p KubernetesPolicies) ResolveSnapshot(ctx context.Context, tenant, model s
 	if err != nil {
 		return ai.AIGuardrails{}, nil, err
 	}
-	guard, err := p.resolve(ctx, tenant, model, organization)
+	guard, err := p.resolveNamed(ctx, tenant, model, organization)
 	return guard, organization, err
 }
 
@@ -35,7 +36,8 @@ func (p KubernetesPolicies) Resolve(ctx context.Context, tenant, model string) (
 	guard, _, err := p.ResolveSnapshot(ctx, tenant, model)
 	return guard, err
 }
-func (p KubernetesPolicies) resolve(ctx context.Context, tenant, model string, organization *ai.AIOrganizationPolicy) (ai.AIGuardrails, error) {
+
+func (p KubernetesPolicies) resolveNamed(ctx context.Context, tenant, model string, organization *ai.AIOrganizationPolicy) (ai.AIGuardrails, error) {
 	if organization != nil {
 		if organization.Spec.Guardrails == nil {
 			return ai.AIGuardrails{}, errors.New("organization has no guardrail reference")
@@ -94,7 +96,9 @@ func (p KubernetesPolicies) OrganizationPolicy(ctx context.Context, tenant strin
 	return &organization, nil
 }
 
-// Direct policy reads are bounded to 20 requests/s with a burst of 40 per
+// KubernetesReadQPS bounds direct policy reads to 20 requests/s with a burst of 40 per
 // service replica. The load gate uses these same production client settings.
 const KubernetesReadQPS float32 = 20
+
+// KubernetesReadBurst allows short bursts of direct policy reads.
 const KubernetesReadBurst = 40

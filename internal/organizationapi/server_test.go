@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/store/storetest"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type auth struct{ u identity.User }
@@ -28,7 +29,7 @@ func TestTenantRoleMatrix(t *testing.T) {
 			for _, org := range []string{"acme", "other"} {
 				t.Run(role+"/"+resource+"/"+org, func(t *testing.T) {
 					s := &Server{Reader: cl, Auth: auth{identity.User{Subject: "alice", Groups: []string{"/aep-acme-" + role}}}, Keys: storetest.NewAPIKeys()}
-					req := httptest.NewRequest("GET", "/v1/organizations/"+org+"/ai/"+resource+"?tier=prod", nil)
+					req := httptest.NewRequestWithContext(t.Context(), "GET", "/v1/organizations/"+org+"/ai/"+resource+"?tier=prod", nil)
 					req.Header.Set("Authorization", "Bearer signed-user-token")
 					req.Header.Set("X-Tenant", "tenant-other-prod")
 					w := httptest.NewRecorder()
@@ -45,12 +46,13 @@ func TestTenantRoleMatrix(t *testing.T) {
 		}
 	}
 }
+
 func TestKeysProjectionAndReadOnly(t *testing.T) {
 	keys := storetest.NewAPIKeys()
 	_ = keys.Create(t.Context(), store.APIKey{ID: "id", Name: "key", Tenant: "tenant-acme-nonprod", HMAC: []byte("private-hmac"), HMACKeyID: "private-pepper"})
 	s := &Server{Keys: keys, Auth: auth{identity.User{Subject: "alice", Groups: []string{"aep-acme-developer"}}}}
 	for _, method := range []string{"GET", "POST", "PATCH", "DELETE"} {
-		req := httptest.NewRequest(method, "/v1/organizations/acme/ai/keys", nil)
+		req := httptest.NewRequestWithContext(t.Context(), method, "/v1/organizations/acme/ai/keys", nil)
 		req.Header.Set("Authorization", "Bearer token")
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, req)
@@ -70,11 +72,12 @@ func (s *usageStub) SumByTenant(_ context.Context, tenant string, _, _ time.Time
 	s.tenant = tenant
 	return []store.TokenTotals{}, nil
 }
+
 func TestUsageRoleAndTier(t *testing.T) {
 	for _, role := range []string{"finance", "auditor", "developer"} {
 		usage := &usageStub{}
 		s := &Server{Usage: usage, Auth: auth{identity.User{Subject: "alice", Groups: []string{"aep-acme-" + role}}}}
-		req := httptest.NewRequest("GET", "/v1/organizations/acme/ai/usage?tier=prod", nil)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/v1/organizations/acme/ai/usage?tier=prod", nil)
 		req.Header.Set("Authorization", "Bearer token")
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, req)
