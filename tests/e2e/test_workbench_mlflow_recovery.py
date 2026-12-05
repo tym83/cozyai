@@ -26,13 +26,16 @@ class RecoveryTests(unittest.TestCase):
         version = {"model_version": {"name": cfg["model"], "version": "1", "run_id": cfg["run_id"],
                                      "status": "READY", "source": "immutable-source",
                                      "tags": [{"key": "fixture", "value": cfg["fixture"]}]}}
-        return [run, version, driver.FIXTURE, copy.deepcopy(run), copy.deepcopy(version), driver.FIXTURE]
+        return [run, version, driver.FIXTURE, copy.deepcopy(run), copy.deepcopy(version), driver.FIXTURE,
+                copy.deepcopy(run), copy.deepcopy(version), driver.FIXTURE]
 
     def test_actual_reads_and_no_content_in_receipt(self):
         fetch = Mock(side_effect=self.responses())
         result = driver.exercise(self.config(), fetch)
         self.assertTrue(result["passed"])
-        self.assertEqual(fetch.call_count, 6)
+        self.assertEqual(fetch.call_count, 9)
+        self.assertEqual([call.args[1] for call in fetch.call_args_list],
+                         ["source"] * 3 + ["restored"] * 3 + ["source"] * 3)
         self.assertEqual(result["writes"], 0)
         encoded = json.dumps(result)
         for private in ("immutable-source", self.config()["run_id"], "private-source", "score"):
@@ -54,6 +57,16 @@ class RecoveryTests(unittest.TestCase):
                 clock = Mock(side_effect=[0, 60 if mutation == "deadline" else 1])
                 with self.assertRaises(AssertionError):
                     driver.exercise(self.config(), Mock(side_effect=values), clock=clock)
+
+    def test_source_changes_during_comparison_fail(self):
+        for mutation in ("metric", "registry", "artifact"):
+            with self.subTest(mutation=mutation):
+                values = self.responses()
+                if mutation == "metric": values[6]["run"]["data"]["metrics"][0]["value"] = 0.5
+                if mutation == "registry": values[7]["model_version"]["source"] = "changed"
+                if mutation == "artifact": values[8] = b"tampered"
+                with self.assertRaises(AssertionError):
+                    driver.exercise(self.config(), Mock(side_effect=values))
 
     def test_unsafe_configuration_fails_before_reads(self):
         for key, value in (("source_url", "http://source.example"), ("source_url", "https://user:secret@source.example"),

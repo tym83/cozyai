@@ -3,8 +3,11 @@
 This read-only driver compares one frozen public fixture in the original and
 restored MLflow instances. It checks the tracking run (including metrics,
 parameters and tags), exact numeric registry version/provenance and artifact
-bytes through authenticated HTTPS APIs. It performs six GET requests, zero writes,
+bytes through authenticated HTTPS APIs. It performs nine GET requests, zero writes,
 and fails if any evidence differs or the complete command exceeds 60 seconds.
+The source is read again after the restored instance; a changed source invalidates
+the comparison. Keep the fixture frozen throughout: these sequential reads are not
+a transactional snapshot and cannot detect a change reverted between reads.
 Credentials and content never appear in its result.
 
 This is a recovery **verification** step. The operator must first provision a

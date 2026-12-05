@@ -120,8 +120,9 @@ def exercise(config, fetch=request, clock=time.monotonic):
     started = clock()
     source = snapshot(config, "source", fetch)
     restored = snapshot(config, "restored", fetch)
+    source_after = snapshot(config, "source", fetch)
     elapsed = clock() - started
-    if source != restored or elapsed >= 60:
+    if source != restored or source_after != source or elapsed >= 60:
         raise AssertionError("recovery evidence mismatch or deadline exceeded")
     return {"scenario": "J4-S3-MLflow-recovery", "passed": True, "tracking_runs": 1,
             "registry_versions": 1, "artifacts": 1, "writes": 0,
