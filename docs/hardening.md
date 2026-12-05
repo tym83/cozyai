@@ -187,3 +187,15 @@ run their distributed concurrency check against real Valkey under strict FIPS.
 The Python engine stack is pinned to patched compatible releases and exercised
 on amd64/arm64 without model downloads or GPUs. Selected native libraries carry
 their actual Debian package metadata into the distroless image for scanning.
+
+Training integration adds two standard Python image subjects (24 total release
+subjects). The stand probe uses distroless CPython. The CUDA training runtime
+retains its digest-pinned LLaMA-Factory upstream base and is amd64-only; it is
+not a distroless or Go FIPS image. Its complete SBOM, conservative VEX, isolated
+provenance and critical-vulnerability gate are mandatory. Replacing that GPU
+runtime with a qualified distroless CUDA distribution remains unfinished.
+TrainingRuntime pod templates pass through core.Apply, including corporate
+roots/proxy and private egress validation. TrainJob creation intentionally
+preserves Kueue ownership of suspend; the TrainJob contains no PodSpec. Training
+containers have a read-only root filesystem, bounded 1 GiB /tmp and the existing
+workspace/shared-memory volumes. Unit tests reject public object-store CIDRs.

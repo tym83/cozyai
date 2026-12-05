@@ -10,14 +10,14 @@ import sys
 def generate(root, commit, run_id):
     root = pathlib.Path(root)
     subjects = [json.loads(p.read_text()) for p in sorted((root / "subjects").glob("*.json"))]
-    expected = {f"{name}-{variant}" for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise") for variant in ("standard", "fips")} | {"evaluation-standard", "redteam-standard"}
+    expected = {f"{name}-{variant}" for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise") for variant in ("standard", "fips")} | {"evaluation-standard", "redteam-standard", "training-smoke-standard", "training-standard"}
     if {s["name"] for s in subjects} != expected or len(subjects) != len(expected):
         raise ValueError("incomplete or duplicated image inventory")
     for subject in subjects:
         folder = root / "materials" / ("materials-" + subject["name"])
         if (folder / "image.txt").read_text().strip() != subject["image"] + "@" + subject["digest"]:
             raise ValueError("image material subject mismatch")
-        for arch in ("amd64", "arm64"):
+        for arch in (("amd64",) if subject["name"] == "training-standard" else ("amd64", "arm64")):
             cdx = json.loads((folder / f"{arch}.cdx.json").read_text())
             spdx = json.loads((folder / f"{arch}.spdx.json").read_text())
             if cdx.get("bomFormat") != "CycloneDX" or not cdx.get("components") or not spdx.get("spdxVersion", "").startswith("SPDX-") or not spdx.get("packages"):

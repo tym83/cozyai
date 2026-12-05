@@ -124,3 +124,14 @@ Redis; проверка распределённой конкуренции вы
 strict FIPS. Python-зависимости закреплены на исправленных совместимых версиях;
 amd64/arm64 CI запускает реальные движки без GPU и скачивания моделей. Native
 библиотеки переносятся в distroless вместе с точными Debian package metadata.
+
+Training добавляет два standard Python-образа: всего 24 release subjects.
+Стендовый probe использует distroless CPython. CUDA runtime сохраняет закреплённую
+по digest базу LLaMA-Factory и поддерживает только amd64; это не distroless
+и не Go FIPS. Для него обязательны SBOM, консервативный VEX, изолированный
+provenance и запрет unresolved CRITICAL. Перенос GPU runtime на проверенную
+distroless CUDA-базу пока не завершён. TrainingRuntime проходит через core.Apply
+с CA/proxy и проверкой private egress. TrainJob создаётся отдельно ради владения
+suspend со стороны Kueue и не содержит PodSpec. Корень контейнера read-only,
+/tmp ограничен 1 GiB; сохраняются workspace и shared-memory volumes. Тест
+отклоняет публичный CIDR хранилища checkpoint.

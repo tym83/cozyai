@@ -15,8 +15,8 @@ class ReleaseRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "subjects").mkdir()
-            for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise", "evaluation", "redteam"):
-                for variant in (("standard",) if name in ("evaluation", "redteam") else ("standard", "fips")):
+            for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise", "evaluation", "redteam", "training-smoke", "training"):
+                for variant in (("standard",) if name in ("evaluation", "redteam", "training-smoke", "training") else ("standard", "fips")):
                     name_variant = name + "-" + variant
                     (root / "subjects" / (name_variant + ".json")).write_text(json.dumps({"name": name_variant, "image": "test", "digest": "sha256:" + "a" * 64}))
                     d = root / "materials" / ("materials-" + name_variant)
@@ -32,15 +32,15 @@ class CompleteRunTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
         self.commit = "a" * 40
-        for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise", "evaluation", "redteam"):
-            for variant in (("standard",) if name in ("evaluation", "redteam") else ("standard", "fips")):
+        for name in ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "downloader", "pod-access", "cozyai", "enterprise", "evaluation", "redteam", "training-smoke", "training"):
+            for variant in (("standard",) if name in ("evaluation", "redteam", "training-smoke", "training") else ("standard", "fips")):
                 identity = name + "-" + variant
                 image = "ghcr.io/tym83/" + name
                 digest = "sha256:" + "b" * 64
                 self.write("subjects/" + identity + ".json", {"name": identity, "image": image, "digest": digest})
                 folder = "materials/materials-" + identity + "/"
                 self.write(folder + "image.txt", image + "@" + digest)
-                for arch in ("amd64", "arm64"):
+                for arch in (("amd64",) if name == "training" else ("amd64", "arm64")):
                     self.write(folder + arch + ".cdx.json", {"bomFormat": "CycloneDX", "components": [{}]})
                     self.write(folder + arch + ".spdx.json", {"spdxVersion": "SPDX-2.3", "packages": [{}]})
                     self.write(folder + arch + ".vex.json", {"schema": "cozyai.vex-disposition/v1", "status": "no_findings", "image": image + "@" + digest})
@@ -69,6 +69,11 @@ class CompleteRunTests(unittest.TestCase):
         self.assertEqual({s["id"] for s in result["scenarios"]}, {"K5", "K8", "K9", "K20"})
         with self.assertRaisesRegex(ValueError, "source"):
             generate(self.root, "c" * 40, "test-run")
+
+    def test_missing_training_sbom(self):
+        (self.root / "materials/materials-training-standard/amd64.cdx.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            generate(self.root, self.commit, "test-run")
 
     def test_failed_network(self):
         self.write("e2e/network-probe.json", {"status": "passed", "directPublicBlocked": 2})

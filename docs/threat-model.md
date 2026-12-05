@@ -67,3 +67,13 @@ items in the bank deployment review, never silently represented as passed tests.
 
 No InfiniBand or physical GPU assurance is inferred from fake-GPU tests. Hardware
 probes and RDMA/NCCL qualification belong to the hardware/training scenarios.
+
+Training-specific boundary: the controller injects corporate trust/proxy into
+the nested TrainingRuntime PodSpec, while Kueue alone owns TrainJob suspension.
+An additive public object-store NetworkPolicy is rejected in private mode.
+The root filesystem is read-only; checkpoint/workspace and temporary storage
+are bounded writable volumes. Checkpoint payloads and model weights remain
+untrusted inputs to the ML engine; signed release provenance does not establish
+model safety. CUDA driver, RDMA secondary interfaces and the upstream training
+base require separate qualification; namespace NetworkPolicy does not protect
+secondary fabric traffic.

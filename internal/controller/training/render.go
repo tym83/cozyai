@@ -50,6 +50,8 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 		{Name: "COZYAI_CHECKPOINT_PREFIX", Value: j.Namespace + "/" + string(j.UID)},
 		{Name: "COZYAI_SAVE_STEPS", Value: strconv.Itoa(int(task.Checkpoint.SaveSteps))},
 		{Name: "COZYAI_FINETUNING_TYPE", Value: task.Method},
+		{Name: "HOME", Value: "/workspace"},
+		{Name: "TMPDIR", Value: "/tmp"},
 		{Name: "HF_HUB_DISABLE_TELEMETRY", Value: "1"},
 		{Name: "HF_HUB_OFFLINE", Value: "1"},
 		{Name: "NCCL_DEBUG", Value: "WARN"},
@@ -81,9 +83,9 @@ func Render(j *api.AITrainingJob, ns string, compute core.Compute) (*unstructure
 		RestartPolicy: corev1.RestartPolicyNever, AutomountServiceAccountToken: core.Ptr(false), TerminationGracePeriodSeconds: core.Ptr[int64](120), Tolerations: compute.Tolerations,
 		SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](1000), FSGroup: core.Ptr[int64](1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
 		Containers: []corev1.Container{{Name: "node", Image: task.Image, Command: []string{"python", "/opt/cozyai/train.py"}, Env: env, Resources: compute.Resources,
-			SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
-			VolumeMounts:    []corev1.VolumeMount{{Name: "config", MountPath: "/config", ReadOnly: true}, {Name: "work", MountPath: "/workspace"}, {Name: "shm", MountPath: "/dev/shm"}}}},
-		Volumes: []corev1.Volume{{Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: task.ConfigMap}}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &scratch}}}, {Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: core.Ptr(resource.MustParse("8Gi"))}}}},
+			SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: core.Ptr(true), AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
+			VolumeMounts:    []corev1.VolumeMount{{Name: "config", MountPath: "/config", ReadOnly: true}, {Name: "work", MountPath: "/workspace"}, {Name: "tmp", MountPath: "/tmp"}, {Name: "shm", MountPath: "/dev/shm"}}}},
+		Volumes: []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: core.Ptr(resource.MustParse("1Gi"))}}}, {Name: "config", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: task.ConfigMap}}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &scratch}}}, {Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: core.Ptr(resource.MustParse("8Gi"))}}}},
 	}}
 	pm, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&pod)
 	if err != nil {

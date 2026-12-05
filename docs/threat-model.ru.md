@@ -34,3 +34,12 @@ NetworkPolicy со стороны CNI и отсутствие других ра�
 
 Полная таблица потоков, угроз, механизмов и остаточных рисков:
 [English threat model](threat-model.md).
+
+Граница training: контроллер внедряет CA/proxy во вложенный PodSpec
+TrainingRuntime, а suspend TrainJob принадлежит только Kueue. Дополнительная
+NetworkPolicy с публичным CIDR хранилища отклоняется в private-only. Корень
+read-only, workspace/checkpoint и временные каталоги ограничены отдельными
+volumes. Checkpoint и веса остаются недоверенными входами ML-движка: provenance
+релиза не доказывает безопасность модели. CUDA driver, RDMA-интерфейсы и
+upstream training base требуют отдельной квалификации; namespace NetworkPolicy
+не защищает трафик дополнительной fabric-сети.
