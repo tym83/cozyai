@@ -91,6 +91,11 @@ jobs:
           arches="amd64 arm64"
           [ "$COMPONENT" != training ] || arches=amd64
           for arch in $arches; do
+            case "$COMPONENT" in
+              downloader|evaluation|redteam|training|training-smoke|guardrails-worker)
+                docker run --rm -i --read-only --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" - < images/python/check-openssl.py
+                ;;
+            esac
             if [ "$COMPONENT" = training ] || [ "$COMPONENT" = training-smoke ]; then
               docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 --platform "linux/$arch" --entrypoint python "$IMAGE" -c 'import boto3; import sys; sys.path.insert(0, "/opt/cozyai"); import checkpoints'
               if [ "$COMPONENT" = training ]; then

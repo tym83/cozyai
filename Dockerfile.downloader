@@ -14,12 +14,16 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFIPS140=$GOFIPS140 go inst
 # onto distroless Debian 13; both stages use the same system-library ABI.
 # Python/OpenSSL and the upstream ORAS helper have separate assurance boundaries.
 FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS python-deps
+RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
+COPY images/python/copy-runtime-libs.sh /copy-runtime-libs.sh
+RUN sh /copy-runtime-libs.sh
 COPY images/downloader/requirements-test.txt /app/requirements-test.txt
 RUN pip install --no-cache-dir -r /app/requirements-test.txt opentelemetry-sdk==1.45.3 opentelemetry-exporter-otlp-proto-http==1.45.3 modelscan==0.8.8 model-signing==1.1.1 sigstore==4.6.0 pyOpenSSL==26.5.1 cryptography==51.0.0 huggingface-hub==0.30.2 boto3==1.37.38
 RUN model_signing verify sigstore --help | grep -- --identity_provider
 RUN rm -rf /usr/local/lib/python3.12/site-packages/pip /usr/local/lib/python3.12/site-packages/pip-*.dist-info /usr/local/lib/python3.12/ensurepip /usr/local/bin/pip* /usr/local/include /usr/local/lib/pkgconfig
 
 FROM gcr.io/distroless/python3-debian13:nonroot@sha256:72de1dda9d4c52c370e2ef2d93c28e3e1a8193c92058b7dfa42bace38a83d114
+COPY --from=python-deps /runtime /
 COPY --from=python-deps /usr/local /usr/local
 COPY --from=build /model-artifact /usr/local/bin/model-artifact
 COPY --from=build /out/oras /usr/local/bin/oras

@@ -437,6 +437,9 @@ Evaluation/red-team packaging runtime checks require setuptools >=80.10.2,
 vendored jaraco.context >=6.1.0 and wheel >=0.46.2 in both architectures and all
 three red-team interpreters (0 vulnerable versions accepted). Driver:
 `images/python/check-packaging.py`; the 78.1.0 negative fixture must fail.
+All six Python-based runtime components (including both downloader variants)
+must load OpenSSL >=3.5.10 and include the actual Debian libssl3t64 metadata:
+0 older loaded libraries accepted. Driver: `images/python/check-openssl.py`.
 
 Training runtime hardening (same K5/K9 scope): the distroless CUDA image must
 complete 2 real CPU LoRA optimizer steps, write optimizer and scheduler state,
@@ -458,3 +461,7 @@ trust for new requests within 3 seconds each, including pooled HTTP/2 connection
 HTTPS proxy and API server identities are verified independently; 0 proxy
 connections may bypass certificate verification. Both tests are required in
 strict FIPS evidence. Existing active streams require reconnection to revalidate.
+
+Hardening JWK parsing bound: RSA modulus sizes 2048 and 4096 bits are accepted;
+4097 and 8192 bits are rejected before RSA verification (2/2 oversized rejections).
+`TestJWKRejectsOversizedRSAModulus` must pass in strict FIPS release evidence.

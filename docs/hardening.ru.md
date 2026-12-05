@@ -139,6 +139,12 @@ Evaluation и red-team заменяют setuptools builder на 80.10.2. Runtime
 jaraco.context >=6.1.0, wheel >=0.46.2, включая оба red-team virtualenv.
 Это закрывает CVE-2025-47273, CVE-2026-23949 и CVE-2026-24049; остальные
 находки scan сохраняют фактический VEX status.
+Python runtimes переносят исправленный Debian `libssl3t64` (>=3.5.10-1~deb13u1)
+поверх закреплённой базы distroless Debian 13 вместе с настоящими dpkg metadata.
+Build отвергает старые пакеты; multiarch runtime probe требует загруженный
+OpenSSL >=3.5.10. Shell и package manager не попадают в конечный образ.
+Go JOSE обновлён до v4.1.6 с upstream-пределом JWK RSA modulus 4096 бит;
+более крупные ключи отклоняются, защита от denial of service не ослабляется.
 
 Training добавляет два standard Python-образа: всего 27 release subjects.
 Оба используют distroless Debian 13 и CPython 3.12. CUDA runtime — только amd64,

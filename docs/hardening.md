@@ -203,6 +203,12 @@ checks inspect both installed and vendored distributions and reject setuptools
 below 80.10.2, jaraco.context below 6.1.0, or wheel below 0.46.2, including both
 red-team virtual environments. This covers CVE-2025-47273, CVE-2026-23949 and
 CVE-2026-24049; remaining scan findings retain their actual VEX status.
+Python runtimes overlay Debian's patched `libssl3t64` (>=3.5.10-1~deb13u1)
+onto the pinned Debian 13 distroless base, preserving its real dpkg metadata.
+The build rejects older packages and multiarch runtime probes require the loaded
+OpenSSL library to be >=3.5.10. No package manager or shell enters the final image.
+Go JOSE uses v4.1.6, including the upstream 4096-bit JWK RSA modulus limit;
+larger RSA keys are rejected instead of raising that denial-of-service bound.
 
 Training integration adds two standard Python image subjects (27 total release
 subjects). Both use distroless Debian 13 with CPython 3.12. CUDA training is
