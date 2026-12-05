@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import json
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 import mrm
@@ -35,3 +36,16 @@ class AcceptanceDriverTests(unittest.TestCase):
                 file.seek(0); file.truncate(); json.dump(telemetry, file); file.flush()
                 with self.assertRaises(AssertionError):
                     mrm.check(args)
+
+
+class GuardrailsTelemetryChartTests(unittest.TestCase):
+    def test_both_processes_receive_opt_in_secret(self):
+        args = ["helm", "template", "mrm", "charts/cozyai-platform", "--show-only", "templates/guardrails.yaml",
+                "--set", "guardrails.enabled=true", "--set", "guardrails.transitURL=https://bao.example",
+                "--set", "guardrails.auditURL=https://audit.example"]
+        for field in ("image", "workerImage"):
+            args.extend(["--set", "guardrails." + field + "=example/image@sha256:" + "a" * 64])
+        for enabled, count in (("false", 0), ("true", 2)):
+            rendered = subprocess.check_output(args + ["--set", "telemetry.enabled=" + enabled,
+                                                       "--set", "telemetry.secretName=bank-otel"], text=True)
+            self.assertEqual(rendered.count('secretRef: {name: "bank-otel"}'), count)

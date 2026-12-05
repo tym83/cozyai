@@ -364,7 +364,7 @@ resourceVersion. `mrm-api-evidence` contains the resulting API evidence, clearly
 marked as fixtures rather than an AEP deployment or actual model evaluation.
 
 K10's live driver defaults to every component, including downloader,
-model-artifact, both inference proxy modes, pod-access, redteam and the enterprise CLI.
+model-artifact, both inference proxy modes, pod-access, redteam, guardrails, guardrails-worker and the enterprise CLI.
 For an installation with optional components disabled, pass an explicit
 `--services controller,gateway,...` inventory and retain `servicesChecked` in
 the evidence pack alongside the deployed component inventory.

@@ -94,3 +94,11 @@ evaluation, gateway, serverless, meter, meter-agent, sandbox-api и pod-access
 Red-team runner использует общий Python OTLP wrapper как `cozyai-redteam`.
 Три сигнала содержат только lifecycle metadata; вывод движков, prompts и
 исключения не включаются.
+
+Guardrails экспортирует сигналы `cozyai-guardrails` и `cozyai-guardrails-worker`.
+Оба контейнера получают локальный Secret OTLP только при явном включении
+телеметрии. Добавьте адрес Collector банка в `guardrails.egress`: политика
+запрета исходящего трафика сохраняется. CPU worker записывает фиксированные
+имена операций запуска и запросов, длительности и факт завершения, без
+содержимого запросов и текста исключений. K10 учитывает оба процесса при
+установленном guardrails.

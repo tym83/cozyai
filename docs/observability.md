@@ -137,3 +137,10 @@ client certificates through the telemetry wrapper.
 The red-team runner uses the same metadata-only Python wrapper as evaluation,
 with service name `cozyai-redteam`. Its pinned SDK runs outside the private
 engine stdout/stderr capture; prompts and exceptions remain excluded.
+
+Guardrails emits `cozyai-guardrails` and `cozyai-guardrails-worker` signals.
+Both containers receive the namespace-local OTLP Secret only when telemetry is
+explicitly enabled. Add the bank Collector destination to `guardrails.egress`;
+the deny-all policy remains in effect. The CPU worker records fixed lifecycle
+and request operation names, durations and completion logs, never inspected
+content or exception text. K10 includes both processes when guardrails is deployed.
