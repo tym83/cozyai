@@ -11,6 +11,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	ai "github.com/tym83/cozyai/api/v1alpha1"
@@ -103,6 +104,36 @@ func TestHTTPValidationAndDecisions(t *testing.T) {
 	s.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/guardrails/v1/check", strings.NewReader(`{"phase":"pre","tenant":"tenant-a","model":"model","body":{"text":"sensitive"}}`)))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "REDACTED") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestOrganizationNamedPolicyAndFailureMode(t *testing.T) {
+	for _, mode := range []string{"open", "closed"} {
+		t.Run(mode, func(t *testing.T) {
+			source := policies(t, "nonprod")
+			cl := source.Reader.(client.Client)
+			organization := &ai.AIOrganizationPolicy{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "tenant-a"}, Spec: ai.AIOrganizationPolicySpec{Guardrails: &ai.OrganizationGuardrails{Policy: "bank", FailMode: mode}, ContentLogging: "off"}}
+			if err := cl.Create(t.Context(), organization); err != nil {
+				t.Fatal(err)
+			}
+			log := &recorder{}
+			svc := Service{Policies: source, Recorder: log, Inspector: inspectorFunc(func(context.Context, Request, ai.AIGuardrailsSpec) (Decision, error) {
+				return Decision{}, errors.New("offline")
+			})}
+			// The requested model deliberately differs from the legacy model binding.
+			_, err := svc.Check(t.Context(), Request{Phase: "pre", Tenant: "tenant-a", Model: "another-model", Body: json.RawMessage(`{}`)})
+			if (err == nil) != (mode == "open") {
+				t.Fatal(err)
+			}
+			if len(log.actions) != 1 || log.actions[0] != "filter.failure."+mode {
+				t.Fatal(log.actions)
+			}
+			organization.Spec.Guardrails.Policy = "absent"
+			_ = cl.Update(t.Context(), organization)
+			if _, err := source.Resolve(t.Context(), "tenant-a", "model"); err == nil {
+				t.Fatal("missing reference fell back to legacy binding")
+			}
+		})
 	}
 }
 

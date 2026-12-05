@@ -63,9 +63,10 @@ jobs:
           cluster_name: guardrails-load
       - name: Install load-test policy and AISystem schemas
         run: |
+          kubectl apply -f config/crd/ai.aenix.io_aiorganizationpolicies.yaml
           kubectl apply -f config/crd/ai.aenix.io_aiguardrails.yaml
           kubectl apply -f config/crd/ai.aenix.io_aisystems.yaml
-          kubectl wait --for=condition=Established crd/aisystems.ai.aenix.io crd/aiguardrails.ai.aenix.io --timeout=60s
+          kubectl wait --for=condition=Established crd/aisystems.ai.aenix.io crd/aiguardrails.ai.aenix.io crd/aiorganizationpolicies.ai.aenix.io --timeout=60s
       - name: End-to-end worker, encryption and journal load budget
         env:
           CLASSIFIER_DIR: /tmp/guardrails-model

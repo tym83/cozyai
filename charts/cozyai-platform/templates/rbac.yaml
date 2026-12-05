@@ -72,8 +72,11 @@ metadata:
     {{- include "cozyai.componentLabels" (dict "root" . "name" "gateway") | nindent 4 }}
 rules:
   - apiGroups: ["ai.aenix.io"]
-    resources: ["inferenceendpoints", "usagepolicies", "models", "clustermodels", "ratecards", "agentpolicies", "mcpservers", "aiguardrails"]
+    resources: ["inferenceendpoints", "usagepolicies", "models", "clustermodels", "ratecards", "agentpolicies", "mcpservers", "aiorganizationpolicies", "modelapprovals", "aisystems", "evaluations", "aiguardrails"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["ai.aenix.io"]
+    resources: ["aiorganizationpolicies/status"]
+    verbs: ["get", "update", "patch"]
   - apiGroups: ["authentication.k8s.io"]
     resources: ["tokenreviews"]
     verbs: ["create"]

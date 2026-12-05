@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/netip"
@@ -8,21 +9,24 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/store"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 type Admin struct {
-	Store      store.APIKeys
-	Cache      *keys.Cache
-	Auth       identity.Authenticator
-	Authorizer identity.Authorizer
-	MaxTTL     time.Duration
-	Audit      *Audit
+	Tenant      string
+	ValidateKey func(context.Context, string, ai.APIKeySpec) error
+	Store       store.APIKeys
+	Cache       *keys.Cache
+	Auth        identity.Authenticator
+	Authorizer  identity.Authorizer
+	MaxTTL      time.Duration
+	Audit       *Audit
 }
 type keyView struct {
 	ID        string        `json:"id"`
@@ -50,6 +54,7 @@ func view(k store.APIKey) keyView {
 	}
 	return keyView{ID: k.ID, Name: k.Name, Prefix: k.Prefix, Tenant: k.Tenant, Spec: s, CreatedAt: k.CreatedAt, RevokedAt: k.RevokedAt, Source: k.Source}
 }
+
 func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.Auth == nil || a.Authorizer == nil {
 		apierr.Write(w, apierr.ErrInvalidAPIKey)
@@ -74,6 +79,10 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			apierr.Write(w, apierr.New(400, apierr.CodeInvalidRequest, "X-Tenant is required"))
 			return
 		}
+	}
+	if a.Tenant != "" && tenant != a.Tenant {
+		writeError(w, apierr.New(403, apierr.CodeForbidden, "dedicated gateway tenant mismatch"))
+		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/admin/v1/keys")
 	id = strings.TrimPrefix(id, "/")
@@ -159,6 +168,12 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			k.AllowedCIDRs = append(k.AllowedCIDRs, p)
+		}
+		if a.ValidateKey != nil {
+			if err := a.ValidateKey(r.Context(), tenant, s); err != nil {
+				writeError(w, err)
+				return
+			}
 		}
 		material, prefix, e := keys.Generate()
 		if e != nil {

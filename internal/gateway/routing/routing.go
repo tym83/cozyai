@@ -12,15 +12,16 @@ import (
 	"sync"
 	"time"
 
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/gateway/apierr"
-	"github.com/tym83/cozyai/internal/keymaterial"
-	"github.com/tym83/cozyai/internal/store"
 	coordination "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/gateway/apierr"
+	"github.com/tym83/cozyai/internal/keymaterial"
+	"github.com/tym83/cozyai/internal/store"
 )
 
 type External struct {
@@ -46,6 +47,7 @@ func (t Target) ID() string {
 }
 
 type Router struct {
+	Admission      func(context.Context, store.APIKey, string, Target) error
 	Client         client.Client
 	ProviderTenant string
 	Externals      []External
@@ -56,9 +58,11 @@ type Router struct {
 func Allowed(k store.APIKey, model string) bool {
 	return keymaterial.Allowed(k, model)
 }
+
 func (r *Router) visible(e ai.InferenceEndpoint, tenant string) bool {
 	return e.Spec.Publish != nil && (e.Namespace == tenant || (e.Namespace == r.ProviderTenant && e.Spec.Publish.Visibility == ai.VisibilityPublic))
 }
+
 func (r *Router) List(ctx context.Context, k store.APIKey) ([]string, error) {
 	var list ai.InferenceEndpointList
 	if err := r.Client.List(ctx, &list); err != nil {
@@ -84,16 +88,23 @@ func (r *Router) List(ctx context.Context, k store.APIKey) ([]string, error) {
 	out := []string{}
 	for n := range names {
 		if Allowed(k, n) {
+			if r.Admission != nil {
+				if _, err := r.Resolve(ctx, k, n); err != nil {
+					continue
+				}
+			}
 			out = append(out, n)
 		}
 	}
 	slices.Sort(out)
 	return out, nil
 }
+
 func (r *Router) externalAllowed(p External, tenant string) bool {
 	u, e := url.Parse(p.URL)
 	return e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && p.Region != "" && slices.Contains(r.AllowedRegions, p.Region) && slices.Contains(p.Tenants, tenant)
 }
+
 func (r *Router) Resolve(ctx context.Context, k store.APIKey, model string) (Target, error) {
 	if !Allowed(k, model) {
 		return Target{}, apierr.New(403, apierr.CodeModelNotAllowed, "model is not allowed for this key")
@@ -153,15 +164,27 @@ func (r *Router) Resolve(ctx context.Context, k store.APIKey, model string) (Tar
 			}
 			pick -= v.Weight
 		}
+		if r.Admission != nil {
+			if err := r.Admission(ctx, k, model, t); err != nil {
+				return Target{}, err
+			}
+		}
 		return t, nil
 	}
 	for _, p := range r.Externals {
 		if r.externalAllowed(p, k.Tenant) && slices.Contains(p.Models, model) {
-			return Target{Endpoint: ai.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: p.Name}}, Model: model, URL: p.URL, TokenFile: p.TokenFile, External: true}, nil
+			t := Target{Endpoint: ai.InferenceEndpoint{ObjectMeta: metav1.ObjectMeta{Name: p.Name}}, Model: model, URL: p.URL, TokenFile: p.TokenFile, External: true}
+			if r.Admission != nil {
+				if err := r.Admission(ctx, k, model, t); err != nil {
+					return Target{}, err
+				}
+			}
+			return t, nil
 		}
 	}
 	return Target{}, apierr.New(404, apierr.CodeModelNotFound, "model not found")
 }
+
 func revisionURL(e ai.InferenceEndpoint, name string) string {
 	for _, v := range e.Status.Revisions {
 		if v.Name == name && v.ServiceURL != "" {
@@ -173,6 +196,7 @@ func revisionURL(e ai.InferenceEndpoint, name string) string {
 	}
 	return ""
 }
+
 func StateError(e ai.InferenceEndpoint) error {
 	if e.Annotations["ai.aenix.io/usage-suspended"] != "" {
 		return apierr.New(402, apierr.CodeInsufficientBalance, "tenant usage policy blocks admission")
@@ -213,6 +237,7 @@ type Activator struct {
 func LeaseName(id string) string {
 	return fmt.Sprintf("cozyai-activate-%x", sha256.Sum256([]byte(id)))[:32]
 }
+
 func (a *Activator) lease(ctx context.Context, id string) error {
 	key := types.NamespacedName{Namespace: a.Namespace, Name: LeaseName(id)}
 	var lease coordination.Lease
@@ -239,6 +264,7 @@ func (a *Activator) lease(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
 func (a *Activator) Ready(ctx context.Context, t Target) (Target, error) {
 	if t.External {
 		return t, nil
@@ -331,6 +357,7 @@ func (a *Activator) Ready(ctx context.Context, t Target) (Target, error) {
 		}
 	}
 }
+
 func activating() *apierr.Error {
 	return apierr.New(503, apierr.CodeModelActivating, "model is activating; retry later").WithRetryAfter(5 * time.Second)
 }

@@ -1,0 +1,24 @@
+name: orgpolicy
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  organization-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Install API server test assets
+        run: |
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.23
+          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.35.x!)" >> "$GITHUB_ENV"
+      - name: Admission, real API, dedicated Helm and tenant isolation
+        run: go test -race -count=1 ./internal/orgpolicy ./internal/organizationapi ./internal/gateway ./internal/controller/apikey

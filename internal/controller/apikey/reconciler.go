@@ -9,10 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	ai "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/keymaterial"
-	"github.com/tym83/cozyai/internal/store"
-	"github.com/tym83/cozyai/internal/workload"
 	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -20,18 +16,25 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	ai "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/keymaterial"
+	"github.com/tym83/cozyai/internal/store"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 type Reconciler struct {
-	Client   client.Client
-	Store    store.APIKeys
-	Ring     *keymaterial.Keyring
-	Resolver workload.ClusterResolver
+	Client      client.Client
+	Store       store.APIKeys
+	Ring        *keymaterial.Keyring
+	Resolver    workload.ClusterResolver
+	ValidateKey func(context.Context, string, ai.APIKeySpec) error
 }
 
 func (r *Reconciler) SetupWithManager(m ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(m).For(&ai.APIKey{}).Complete(r)
 }
+
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var obj ai.APIKey
 	if err := r.Client.Get(ctx, req.NamespacedName, &obj); err != nil {
@@ -63,6 +66,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 	}
 	s := obj.Spec
+	if r.ValidateKey != nil && (s.ExpiresAt == nil || s.ExpiresAt.After(time.Now())) {
+		if err := r.ValidateKey(ctx, obj.Namespace, s); err != nil {
+			if revokeErr := r.revokeDeniedKey(ctx, obj.Status.KeyID); revokeErr != nil {
+				return ctrl.Result{}, revokeErr
+			}
+			obj.Status.Phase = ai.APIKeyFailed
+			obj.Status.ObservedGeneration = obj.Generation
+			meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{Type: ai.ConditionSynced, Status: metav1.ConditionFalse, Reason: "OrganizationPolicyDenied", Message: "Key does not satisfy organization policy", ObservedGeneration: obj.Generation})
+			return ctrl.Result{RequeueAfter: 2 * time.Second}, r.Client.Status().Update(ctx, &obj)
+		}
+	}
 	cl := r.Client
 	namespace := obj.Namespace
 	name, key := "", ""
@@ -183,4 +197,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{Type: ai.ConditionSecretWritten, Status: metav1.ConditionTrue, Reason: "MaterialStored", Message: "Material is present in the target Secret", ObservedGeneration: obj.Generation})
 	}
 	return ctrl.Result{RequeueAfter: 2 * time.Second}, r.Client.Status().Update(ctx, &obj)
+}
+
+func (r *Reconciler) revokeDeniedKey(ctx context.Context, id string) error {
+	if id == "" {
+		return nil
+	}
+	if err := r.Store.Revoke(ctx, id, time.Now().UTC()); err != nil {
+		return fmt.Errorf("revoke policy-denied key: %w", err)
+	}
+	return nil
 }

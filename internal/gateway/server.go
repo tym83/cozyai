@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/apierr"
@@ -35,13 +36,17 @@ import (
 	"github.com/tym83/cozyai/internal/usage"
 )
 
-type Recorder interface{ Append(usage.TokenUsage) error }
-type Metrics struct {
-	Requests, Errors *prometheus.CounterVec
-	Tokens           *prometheus.CounterVec
-	TTFT, Activation prometheus.Histogram
-	Queue            prometheus.Gauge
-}
+type (
+	// Recorder persists metered token usage for replay.
+	Recorder interface{ Append(usage.TokenUsage) error }
+	// Metrics records gateway request, token and latency observations.
+	Metrics struct {
+		Requests, Errors *prometheus.CounterVec
+		Tokens           *prometheus.CounterVec
+		TTFT, Activation prometheus.Histogram
+		Queue            prometheus.Gauge
+	}
+)
 
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	m := &Metrics{Requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_gateway_requests_total", Help: "Requests by route."}, []string{"route"}), Errors: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_gateway_errors_total", Help: "Errors by status."}, []string{"status"}), Tokens: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "cozyai_gateway_tokens_total", Help: "Accounted tokens."}, []string{"kind"}), TTFT: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "cozyai_gateway_ttft_seconds", Help: "Time to first upstream event.", Buckets: prometheus.ExponentialBuckets(.01, 2, 16)}), Activation: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "cozyai_gateway_activation_wait_seconds", Help: "Activation wait.", Buckets: prometheus.ExponentialBuckets(.1, 2, 12)}), Queue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "cozyai_gateway_queue_length", Help: "Requests waiting for activation."})}
@@ -50,28 +55,30 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 }
 
 type Server struct {
-	Agents         *agents.Service
-	TrustedProxies []netip.Prefix
-	Keys           *keys.Cache
-	Identity       identity.Authenticator
-	Corporate      *identity.Requests
-	Router         *routing.Router
-	Activator      *routing.Activator
-	Limits         *limits.Manager
-	Policy         *Policy
-	Journal        Recorder
-	Admin          *Admin
-	BreakGlass     http.Handler
-	Batch          *BatchAPI
-	Guard          guardrails.Hook
-	HTTP           *http.Client
-	Metrics        *Metrics
-	Audit          *Audit
-	Replica        string
-	MaxDuration    time.Duration
-	BodyLimits     map[string]int64
-	draining       atomic.Bool
-	failed         atomic.Bool
+	Organizations         http.Handler
+	OrganizationAdmission func(context.Context, string, string) error
+	Agents                *agents.Service
+	TrustedProxies        []netip.Prefix
+	Keys                  *keys.Cache
+	Identity              identity.Authenticator
+	Corporate             *identity.Requests
+	Router                *routing.Router
+	Activator             *routing.Activator
+	Limits                *limits.Manager
+	Policy                *Policy
+	Journal               Recorder
+	Admin                 *Admin
+	BreakGlass            http.Handler
+	Batch                 *BatchAPI
+	Guard                 guardrails.Hook
+	HTTP                  *http.Client
+	Metrics               *Metrics
+	Audit                 *Audit
+	Replica               string
+	MaxDuration           time.Duration
+	BodyLimits            map[string]int64
+	draining              atomic.Bool
+	failed                atomic.Bool
 }
 
 var tritonModelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
@@ -87,11 +94,13 @@ func bearer(r *http.Request) string {
 	}
 	return v[1]
 }
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
 func writeError(w http.ResponseWriter, err error) {
 	var e *apierr.Error
 	if errors.As(err, &e) {
@@ -100,6 +109,7 @@ func writeError(w http.ResponseWriter, err error) {
 	}
 	apierr.Write(w, apierr.ErrInternal)
 }
+
 func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	raw := bearer(r)
 	k, err := s.Keys.Authenticate(r.Context(), raw, s.clientAddress(r))
@@ -124,6 +134,7 @@ func (s *Server) authenticate(r *http.Request) (store.APIKey, error) {
 	}
 	return k, nil
 }
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	deadline := s.MaxDuration
 	if deadline <= 0 {
@@ -166,6 +177,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, apierr.New(503, apierr.CodeUnavailable, "gateway is draining or accounting is unavailable").WithRetryAfter(time.Second))
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/v1/organizations/") && s.Organizations != nil {
+		s.Organizations.ServeHTTP(w, r)
+		return
+	}
 	if r.URL.Path == "/admin/v1/breakglass" && s.BreakGlass != nil {
 		s.BreakGlass.ServeHTTP(w, r)
 		return
@@ -178,6 +193,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.OrganizationAdmission != nil {
+		if err := s.OrganizationAdmission(r.Context(), k.Tenant, r.URL.Path); err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/agents/") && s.Agents != nil {
 		s.Agents.Serve(w, r, k)
@@ -337,7 +358,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-	} else if s.Guard != nil {
+	} else if s.guardEnabled(ctx, k.Tenant) {
 		writeError(w, apierr.New(400, apierr.CodeInvalidRequest, "guardrails requires JSON transcription input"))
 		return
 	}
@@ -412,12 +433,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.Audit != nil {
 			s.Audit.Record(id, "inference", k.Owner, k.Tenant, target.ID(), status)
 		}
-
 	}()
 	target, err = s.Activator.Ready(ctx, target)
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if s.Router.Admission != nil {
+		if err := s.Router.Admission(ctx, k, model, target); err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 	if !target.External {
 		ok, err := s.Limits.Start(ctx, target.ID())
@@ -480,7 +506,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		var streamReader io.Reader = resp.Body
-		if s.Guard != nil {
+		if s.guardEnabled(ctx, k.Tenant) {
 			budget := 5 * time.Second
 			if h, ok := s.Guard.(interface {
 				StreamBudget(context.Context, string, string) (time.Duration, error)
@@ -534,6 +560,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.Exact = false
 	}
 }
+
 func (s *Server) filter(ctx context.Context, phase, tenant, model string, b []byte) ([]byte, error) {
 	if s.Guard == nil {
 		return b, nil
@@ -550,6 +577,7 @@ func (s *Server) filter(ctx context.Context, phase, tenant, model string, b []by
 	}
 	return b, nil
 }
+
 func upstreamRequest(ctx context.Context, t routing.Target, path, contentType string, body []byte) (*http.Request, error) {
 	u, err := url.Parse(t.URL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -600,6 +628,7 @@ func (w *responseStatus) WriteHeader(status int) {
 		w.ResponseWriter.WriteHeader(status)
 	}
 }
+
 func (w *responseStatus) Write(b []byte) (int, error) {
 	if !w.written {
 		w.WriteHeader(200)
@@ -646,4 +675,16 @@ func rewriteMultipart(body []byte, contentType, model string) ([]byte, string, e
 // Forwarded addresses are trusted only from explicitly configured ingress peers.
 func (s *Server) clientAddress(r *http.Request) netip.Addr {
 	return keymaterial.ClientAddress(r, s.TrustedProxies)
+}
+
+func (s *Server) guardEnabled(ctx context.Context, tenant string) bool {
+	if s.Guard == nil {
+		return false
+	}
+	if g, ok := s.Guard.(interface {
+		Enabled(context.Context, string) bool
+	}); ok {
+		return g.Enabled(ctx, tenant)
+	}
+	return true
 }

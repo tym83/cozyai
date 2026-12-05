@@ -21,9 +21,11 @@ type Request struct {
 	Body   json.RawMessage `json:"body"`
 }
 type Decision struct {
-	Action       string          `json:"action"`
-	Body         json.RawMessage `json:"body,omitempty"`
-	StreamMillis int             `json:"streamMillis,omitempty"`
+	PolicyUID        string          `json:"policyUID,omitempty"`
+	PolicyGeneration int64           `json:"policyGeneration,omitempty"`
+	Action           string          `json:"action"`
+	Body             json.RawMessage `json:"body,omitempty"`
+	StreamMillis     int             `json:"streamMillis,omitempty"`
 }
 type Hook interface {
 	Check(context.Context, Request) (Decision, error)
@@ -90,6 +92,7 @@ func (h *HTTP) Check(ctx context.Context, r Request) (Decision, error) {
 	}
 	return h.failure(callerContext, r, errors.New("invalid guardrails decision"))
 }
+
 func (h *HTTP) failure(ctx context.Context, r Request, err error) (Decision, error) {
 	if !r.Strict && h.Failure != nil {
 		return h.Failure(ctx, r, err)

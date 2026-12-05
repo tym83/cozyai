@@ -14,7 +14,7 @@ metadata:
   name: cozyai:guardrails
 rules:
   - apiGroups: [ai.aenix.io]
-    resources: [aiguardrails, aisystems]
+    resources: [aiguardrails, aisystems, aiorganizationpolicies]
     verbs: [get, list]
   - apiGroups: [aep.aenix.io]
     resources: [changerequests]
