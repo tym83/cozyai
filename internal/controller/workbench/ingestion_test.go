@@ -210,6 +210,10 @@ func TestIngestionReconciliationOrderAndWithdrawal(t *testing.T) {
 	if meta.IsStatusConditionTrue(current.Status.Conditions, "Ready") {
 		t.Fatal("migration mistaken for completed ingestion")
 	}
+	testKnowledgeSynchronizationReadiness(t, remote, management, k, reconcile)
+	if err := management.Get(t.Context(), client.ObjectKeyFromObject(k), &current); err != nil {
+		t.Fatal(err)
+	}
 	current.Spec.Sources[0].CredentialsSecretName = "unauthorized-source"
 	if err := management.Update(t.Context(), &current); err != nil {
 		t.Fatal(err)
@@ -317,5 +321,38 @@ func TestIngestionWaitsForCheckedRequestAdmission(t *testing.T) {
 	var problem *knowledgeStatusError
 	if !errors.As(err, &problem) || problem.reason != "ParserAdmissionPending" {
 		t.Fatalf("unchecked policy was not blocked: %v", err)
+	}
+}
+
+// Exercise real reconciliation: migration and retrieval alone cannot set Ready,
+// and a previously successful worker must lose Ready on the next failed probe.
+func testKnowledgeSynchronizationReadiness(t *testing.T, remote, management client.Client, k *api.AIKnowledgeBase, reconcile func()) {
+	t.Helper()
+	setReady := func(name string, count int32) {
+		t.Helper()
+		var workload appsv1.StatefulSet
+		if err := remote.Get(t.Context(), client.ObjectKey{Namespace: k.Namespace, Name: name}, &workload); err != nil {
+			t.Fatal(err)
+		}
+		workload.Status.ObservedGeneration = workload.Generation
+		workload.Status.UpdatedReplicas = 2
+		workload.Status.ReadyReplicas = count
+		workload.Status.CurrentRevision = "current"
+		workload.Status.UpdateRevision = "current"
+		if err := remote.Status().Update(t.Context(), &workload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setReady(knowledgeName(k), 2)
+	for _, count := range []int32{0, 2, 1} {
+		setReady(knowledgeName(k)+"-ingest", count)
+		reconcile()
+		var current api.AIKnowledgeBase
+		if err := management.Get(t.Context(), client.ObjectKeyFromObject(k), &current); err != nil {
+			t.Fatal(err)
+		}
+		if meta.IsStatusConditionTrue(current.Status.Conditions, "Ready") != (count == 2) {
+			t.Fatal("overall readiness did not follow synchronized worker replicas", current.Status.Conditions)
+		}
 	}
 }

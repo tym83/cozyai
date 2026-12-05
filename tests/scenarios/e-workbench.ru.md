@@ -93,3 +93,9 @@ restricted PodSecurity admission шаблона worker.
 ожидающих, выполняемых и неуспешных заданий должно быть ноль. Пропущенный источник,
 смена ревизии, чужой tenant/UID и просроченная инвентаризация дают false. Проверка:
 `TestPostgresDurableQueue/synchronization` в изолированной схеме Postgres CI.
+
+Миграция и retrieval сами по себе не дают Ready. При 2 актуальных готовых retrieval
+репликах и 2 актуальных синхронизированных ingestion репликах Ready становится true.
+Снижение числа готовых ingestion реплик до 1 снимает Ready в этой reconciliation,
+без повторного использования предыдущего True. Проверка:
+`TestIngestionReconciliationOrderAndWithdrawal`; она не заменяет живые probes.

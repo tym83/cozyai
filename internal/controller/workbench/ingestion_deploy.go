@@ -135,7 +135,7 @@ func (r *KnowledgeReconciler) deployIngestionWorker(ctx context.Context, cl clie
 		return fmt.Errorf("ingestion: inspect worker readiness: %w", err)
 	}
 	ready := live.Status.ObservedGeneration == live.Generation && live.Status.UpdatedReplicas == 2 && live.Status.ReadyReplicas == 2 && live.Status.CurrentRevision == live.Status.UpdateRevision
-	core.SetCondition(&k.Status.Conditions, k.Generation, "IngestionRuntimeReady", ready, "WorkerProgress", "worker readiness does not assert completed source synchronization")
+	core.SetCondition(&k.Status.Conditions, k.Generation, "IngestionRuntimeReady", ready, "WorkerProgress", "current workers require a fresh completed inventory and drained source queues")
 	return nil
 }
 

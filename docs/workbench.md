@@ -262,7 +262,8 @@ Qdrant data are retained. Recreating a CR gets a different UID/collection, so it
 cannot expose retained data. Retention/erasure and snapshot policy still require
 the organization's data lifecycle integration. `RetrievalReady=True` acknowledges
 the initialized index and current StatefulSet; `Ready=False/IngestionPending`
-records that complete source synchronization is not yet verified.
+records incomplete or stale source synchronization. `Ready=True/Synchronized`
+requires current retrieval and ingestion replicas with successful durable progress probes.
 `IngestionRuntimeReady` separately reports the deployed S3 ingestion workers.
 
 ### Live grounding corpus gate (K17)

@@ -2,8 +2,8 @@
 
 The workbench parser is the untrusted file-processing stage of ingestion. It is
 implemented independently of source credentials, source ACLs, embeddings and
-Qdrant writes. S3 source ingestion and durable scheduling are implemented; the remaining connectors and complete source-progress verification are unfinished. AIKnowledgeBase therefore continues
-reporting `IngestionPending`.
+Qdrant writes. S3 source ingestion, durable scheduling and source-progress probes are implemented.
+Other source connectors remain unfinished; unsupported approvals fail closed.
 
 The worker uses hash-locked Docling Slim 2.156.0 with PDF, DOCX, HTML and Markdown
 backends. PDF uses Docling's native text pipeline: **no OCR, layout model or table

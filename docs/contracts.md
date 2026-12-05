@@ -672,8 +672,8 @@ ConfigMap `cozyai-workbench-runtime`, keyed by `<tenant>.json`. Tenant CRs canno
 choose runtime trust/credential parameters. Reader and writer keys must be in
 separate workload Secrets. Resource/collection identity includes the CR UID;
 foreign objects are not adopted. The finalizer removes owned runtime objects,
-retaining namespace, Secrets, volumes and index data. Root Ready remains false
-until source ingestion is implemented. Embedding model/dimensions are immutable.
+retaining namespace, Secrets, volumes and index data. Root Ready requires current retrieval replicas and both ingestion replicas ready
+with completed current-revision inventories and no pending/failed source work. Embedding model/dimensions are immutable.
 
 Workbench answer errors distinguish content decisions from availability:
 `422 {"error":{"code":"answer_not_grounded"}}` means the judge result was

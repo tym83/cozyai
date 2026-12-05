@@ -12,6 +12,7 @@ import (
 	netv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,11 +67,15 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	finish := func(runtimeReady bool, reason, message string) (ctrl.Result, error) {
 		k.Status.ObservedGeneration = k.Generation
 		core.SetCondition(&k.Status.Conditions, k.Generation, "RetrievalReady", runtimeReady, reason, message)
-		// Runtime health is not proof of complete source synchronization.
-		// Keep overall readiness false until durable source progress is verified.
+		// Ingestion probes include current-revision durable synchronization.
+		// The condition is reset each pass and only restored by current replicas.
 		core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, reason, message)
 		if runtimeReady {
-			core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, "IngestionPending", "retrieval is available; complete source synchronization is not yet verified")
+			core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, "IngestionPending", "retrieval is available; waiting for current source synchronization")
+			condition := meta.FindStatusCondition(k.Status.Conditions, "IngestionRuntimeReady")
+			if condition != nil && condition.ObservedGeneration == k.Generation && condition.Status == metav1.ConditionTrue {
+				core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", true, "Synchronized", "current retrieval replicas and source synchronization are ready")
+			}
 		}
 		return ctrl.Result{RequeueAfter: requeue}, r.Status().Patch(ctx, &k, client.MergeFrom(before))
 	}

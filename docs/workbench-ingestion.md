@@ -3,7 +3,7 @@
 `internal/workbench/ingestion.Queue` stores synchronization metadata in the
 organization's Cozystack Postgres database. It is a foundation for the source
 pipeline. S3 discovery, the processor and Kubernetes parser staging are supplied;
-the worker executable and scheduler are supplied. Other connectors and controller deployment are pending. `AIKnowledgeBase` must remain `IngestionPending`.
+the worker executable and scheduler are supplied. Controller deployment and durable progress probes are wired. Other connectors remain pending.
 
 Provision a dedicated database/role and a TLS connection with server identity
 verification. A migration Job calls `Migrate` before workers start. An advisory
@@ -289,9 +289,9 @@ a successful pass from every processing/discovery loop. A dependency failure
 removes readiness while preserving liveness so outages do not cause restart loops.
 Credential/configuration rotation removes health before task cancellation/join.
 
-These probes describe a running worker, not complete inventory, source freshness,
-queue drain or AIKnowledgeBase readiness. `IngestionRuntimeReady` reports the current two worker replicas; complete source
-synchronization must be verified separately before overall readiness.
+The synchronization loop additionally requires complete, fresh inventories and
+drained source queues as described below. `IngestionRuntimeReady` reports the
+current two worker replicas; overall readiness also requires current retrieval replicas.
 
 ### Controller-deployed workers
 
@@ -321,8 +321,8 @@ are still stopped. Audit PVCs survive scale-down/deletion and reject ownership o
 storage-class conflicts; changing storage requires explicit migration.
 
 `IngestionRuntimeReady` requires two updated, ready replicas of the current
-StatefulSet revision. `Ready` remains false pending durable source-progress
-verification. Real envtest checks API acceptance of all rendered resources and
+StatefulSet revision. `Ready` also requires current retrieval replicas and successful durable source-progress
+probes. Real envtest checks API acceptance of all rendered resources and
 restricted PodSecurity acceptance of the worker template; it does not execute
 StatefulSet controllers, mount Secrets/PVCs or connect to real sources.
 
@@ -336,5 +336,6 @@ The predicates always include tenant and knowledge UID. Missing, partial, stale,
 foreign or superseded inventory fails closed; a running claim is still pending.
 The query exposes only a boolean and cannot renew an ACL grant. Expected pending
 work clears readiness without emitting a diagnostic every second. Database errors
-also clear readiness. Overall CR readiness remains conservative until controller
-acceptance of this synchronization proof is separately verified.
+also clear readiness. Overall CR readiness requires current retrieval replicas and both current ingestion
+replicas passing these probes. A later failure removes readiness on reconciliation;
+serving authorization continues to enforce ACL expiry independently.

@@ -96,3 +96,9 @@ sources must have completed, unexpired inventories at the exact active revision;
 zero pending/in-flight/failed rows is required. Missing sources, changed revision,
 foreign tenant/knowledge UID and expired inventories must produce false. Exercise
 `TestPostgresDurableQueue/synchronization` against the isolated CI Postgres schema.
+
+Controller readiness must remain false after migration and retrieval alone. With
+2 current ready retrieval replicas and 2 current synchronized ingestion replicas,
+Ready becomes true. Reducing ingestion ready replicas to 1 must clear Ready on
+that reconciliation, without reusing the previous True condition. Covered by
+`TestIngestionReconciliationOrderAndWithdrawal`; this does not replace live probes.
