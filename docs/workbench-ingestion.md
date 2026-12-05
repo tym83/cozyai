@@ -84,3 +84,31 @@ access, group revocation, spoofed metadata, changed/null versions, size limits,
 source timeout, credential/destination isolation and discovery cursor completion.
 Live IAM/KMS and source provisioning acceptance remains not run. SharePoint,
 Confluence and uploads are not implemented by this adapter.
+
+## Processor boundary
+
+`Processor.Once` connects a durable claim to source fetch, isolated parser output,
+fresh authorization and the existing gateway/index ingestion interfaces. The
+binding resolver must read current Kubernetes configuration and supply a revision
+covering the CR, provider settings and referenced credential/config versions.
+The processor checks that revision again before index writes. Job tenant identity
+must match the processor, source ACL and organization queue.
+
+Only attempt ID, format, SHA-256 and bytes cross the `IsolatedParser` interface.
+No group, credential or source URL is sent. The adapter must return output from a
+completed sandbox Job and clean owned staging resources when its stream closes.
+The processor closes that stream before source reauthorization/embedding. It
+rejects changed source versions, incorrect hashes, foreign ACLs and parser-created
+ACL fields. No bytes from a failed source/parser enter returned errors.
+
+Before each upsert the writer checks its lease and current configuration, probes
+source authorization again and compares effective groups. Changed grants revoke
+derived content and fail the attempt. Fresh probes never replace the original
+chunk ACL timestamp. Empty grants revoke without embedding. Processing has a
+270-second deadline measured from before claim acquisition; finishing uses a
+separate bounded context but may not extend the database lease.
+
+This processor is tested with adversarial adapters, but the Kubernetes staging
+adapter, worker executable, discovery scheduler and controller deployment are
+still missing. It is not yet a deployed ingestion service, and must not set
+`AIKnowledgeBase.Ready` true.

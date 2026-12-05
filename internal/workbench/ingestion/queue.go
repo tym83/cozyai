@@ -21,6 +21,7 @@ const MaxAttempts = 8
 
 type Key struct{ KnowledgeUID, Source, Document string }
 type Job struct {
+	Tenant string
 	Key
 	Revision   string
 	Generation int64
@@ -112,7 +113,7 @@ func (q Queue) Claim(ctx context.Context) (Job, error) {
  ) UPDATE workbench_ingestion AS w SET attempt=$2,lease_until=clock_timestamp()+interval '5 minutes',
  attempts=w.attempts+1,updated_at=clock_timestamp() FROM candidate c
  WHERE (w.tenant,w.knowledge_uid,w.source,w.document)=(c.tenant,c.knowledge_uid,c.source,c.document)
- RETURNING w.knowledge_uid,w.source,w.document,w.revision,w.generation,w.attempt::text,w.attempts`, q.Tenant, uuid.NewString()).Scan(&j.KnowledgeUID, &j.Source, &j.Document, &j.Revision, &j.Generation, &j.Attempt, &j.Attempts)
+ RETURNING w.tenant,w.knowledge_uid,w.source,w.document,w.revision,w.generation,w.attempt::text,w.attempts`, q.Tenant, uuid.NewString()).Scan(&j.Tenant, &j.KnowledgeUID, &j.Source, &j.Document, &j.Revision, &j.Generation, &j.Attempt, &j.Attempts)
 	return j, err
 }
 
@@ -121,7 +122,7 @@ func (q Queue) Claim(ctx context.Context) (Job, error) {
 // and ACLs, and preserve the original ACL timestamp on every index write. This
 // queue alone cannot fence an already in-flight external request.
 func (q Queue) Check(ctx context.Context, j Job) error {
-	if !q.valid(j.Key, j.Revision) || j.Generation < 1 {
+	if j.Tenant != q.Tenant || !q.valid(j.Key, j.Revision) || j.Generation < 1 {
 		return ErrLeaseLost
 	}
 	var valid bool
@@ -136,7 +137,7 @@ func (q Queue) Check(ctx context.Context, j Job) error {
 // retry without retaining error text (which may contain source content/secrets).
 // Exhausted rows require a new synchronization request; they are not discarded.
 func (q Queue) Finish(ctx context.Context, j Job, success bool) error {
-	if !q.valid(j.Key, j.Revision) || j.Generation < 1 {
+	if j.Tenant != q.Tenant || !q.valid(j.Key, j.Revision) || j.Generation < 1 {
 		return ErrLeaseLost
 	}
 	tag, err := q.Pool.Exec(ctx, `UPDATE workbench_ingestion SET
