@@ -169,9 +169,10 @@ stamp a real authoritative permission check, including inherited restrictions;
 they may not refresh leases from a cached ACL. The ingestion library replaces
 old document chunks before writing new ones, splits UTF-8 by character, bounds
 embedding batches, preserves ACLs on every chunk and rejects grants that expire
-during embedding. S3, SharePoint, Confluence and file-upload adapters, isolated
-Docling parsing, refresh scheduling and distributed ingestion fencing remain
-unfinished. No untrusted document upload API is exposed.
+during embedding. S3 and file-upload ingestion use isolated Docling parsing,
+durable discovery and distributed ingestion fencing as described below.
+SharePoint and Confluence adapters remain unfinished. File upload uses the user's
+source credential and the organization's encrypted landing bucket.
 
 The grounding helper calls an approved judge through the gateway, requires a
 bounded score and known source IDs, and fails closed on malformed output or
@@ -415,3 +416,53 @@ Compare both users' request IDs and counts against the meter export separately;
 renewal success is not evidence that accounting persisted. Fake-driver tests cover
 stale/foreign tokens, missing usage and duplicate request IDs. Live E6 remains not run.
 `UserEgress` must allow HTTPS to the public notebook ingress and gateway.
+
+### File upload into durable ingestion
+
+`workbench-upload` writes PDF, DOCX, HTML or Markdown (1 byte–16 MiB) to a
+provider-approved `upload` source backed by the organization's S3 bucket. Declare
+`kind: upload` and `uri: s3://<bucket>/<prefix>/` in AIKnowledgeBase; the provider's
+IngestionRuntime source must match the kind, bucket, prefix and credential Secret
+exactly. The worker uses the same durable discovery, isolated parser, gateway
+embeddings and authoritative group-read checks as S3 sources. Uploader metadata
+never grants access. The upload receipt does not assert parsing/indexing success.
+
+The operator provisions versioning, tenant SSE-KMS with OpenBao, source audit and
+bucket policy before enabling uploads. Users receive their own short-lived source
+credentials permitting only `GetBucketVersioning` and `PutObject` to the landing
+prefix with the required KMS key. Do not distribute the ingestion reader/group
+probe credentials. Bucket policy must deny unencrypted writes and changes to
+versioning, encryption, retention or permissions by uploaders. Administrative
+source changes follow GitOps; this command only writes document data.
+
+Provide a private (0600) JSON configuration:
+
+```json
+{"endpoint":"https://s3.example","region":"region","bucket":"organization","prefix":"uploads/","kmsKey":"organization-key"}
+```
+
+The separate private credentials file contains `AccessKey`, `SecretKey` and,
+for temporary credentials, `SessionToken`. Never pass credentials on the command
+line. TLS uses the system trust store (or Go's `SSL_CERT_FILE` for a corporate CA);
+proxying, insecure TLS and cross-origin redirects are unavailable.
+
+```sh
+workbench-upload --config upload.json --credentials source-session.json --file policy.pdf
+```
+
+The command checks versioning, requests SSE-KMS, requires an encrypted response
+and non-null version ID, and prints only an opaque object key, version and SHA256.
+Original filenames are not stored as object metadata. There is a 60-second overall
+network deadline and at most one PUT reaches the transport; retries and redirects
+cannot replay an uncertain write. On failure the object may have committed: inspect
+source audit before another upload; the command never compensates by deleting data.
+No parsing occurs in the uploader. Unsupported/empty/oversized files are rejected
+before network access. Normal source synchronization discovers successful uploads;
+Ready still requires fresh source inventory and drained durable work.
+
+Stand acceptance: upload a public fixture through this command using an actual
+short-lived source credential, retain its version receipt privately, wait for
+AIKnowledgeBase Ready, then run the existing E5 revocation driver with an allowed
+and a denied user. Revoke the allowed group's source read access and verify zero
+chunks after at most 900 seconds. A successful upload alone does not pass E5/S3.
+Live upload/ingestion/KMS acceptance is not replaced by the TLS fixture tests.

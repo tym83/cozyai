@@ -75,7 +75,7 @@ func Decode(data []byte) (Config, error) {
 	}
 	seen := map[string]bool{}
 	for _, s := range c.Sources {
-		if len(validation.IsDNS1123Label(s.Name)) != 0 || seen[s.Name] || s.Kind != "s3" || !https(s.Endpoint) || s.Region == "" || s.Bucket == "" || len(s.Groups) == 0 || len(s.Groups) > 128 {
+		if len(validation.IsDNS1123Label(s.Name)) != 0 || seen[s.Name] || (s.Kind != "s3" && s.Kind != "upload") || !https(s.Endpoint) || s.Region == "" || s.Bucket == "" || len(s.Groups) == 0 || len(s.Groups) > 128 {
 			return c, ErrConfig
 		}
 		seen[s.Name] = true

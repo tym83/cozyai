@@ -25,6 +25,11 @@ import (
 // MaxSourceBytes bounds a source document before isolated parsing.
 const MaxSourceBytes = 16 << 20
 
+const (
+	secureScheme = "https"
+	nullVersion  = "null"
+)
+
 var (
 	// ErrSourceChanged indicates that an immutable source revision is no longer current.
 	ErrSourceChanged = errors.New("source version changed")
@@ -65,7 +70,7 @@ type destinationTransport struct {
 }
 
 func (t destinationTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Scheme != "https" || r.URL.Host != t.host {
+	if r.URL.Scheme != secureScheme || r.URL.Host != t.host {
 		return nil, ErrSourceUnavailable
 	}
 	response, err := t.base.RoundTrip(r)
@@ -79,7 +84,7 @@ func (t destinationTransport) RoundTrip(r *http.Request) (*http.Response, error)
 // deploy or require the excluded MinIO server. Transport must verify server TLS.
 func NewS3(c S3Config, transport *http.Transport) (*S3, error) {
 	u, err := url.Parse(c.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.Region == "" || c.Bucket == "" || c.Tenant == "" || c.KnowledgeBase == "" || len(c.Groups) == 0 || len(c.Groups) > 128 || strings.HasPrefix(c.Prefix, "/") {
+	if err != nil || u.Scheme != secureScheme || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || c.Region == "" || c.Bucket == "" || c.Tenant == "" || c.KnowledgeBase == "" || len(c.Groups) == 0 || len(c.Groups) > 128 || strings.HasPrefix(c.Prefix, "/") {
 		return nil, errors.New("invalid S3 source configuration")
 	}
 	if transport == nil {
@@ -128,7 +133,7 @@ func (s *S3) object(key string) bool {
 }
 
 func versionMatches(info minio.ObjectInfo, revision string) bool {
-	return revision != "" && revision != "null" && info.VersionID == revision && !info.IsDeleteMarker
+	return revision != "" && revision != nullVersion && info.VersionID == revision && !info.IsDeleteMarker
 }
 
 // Authorize probes actual versioned reads, including KMS decrypt authorization,
@@ -137,7 +142,7 @@ func versionMatches(info minio.ObjectInfo, revision string) bool {
 // partially cached grant. CheckedAt precedes all probes, bounding their lifetime.
 func (s *S3) Authorize(ctx context.Context, key, revision string) (rag.ACL, error) {
 	acl := rag.ACL{Tenant: s.config.Tenant, KnowledgeBase: s.config.KnowledgeBase, Document: key, CheckedAt: time.Now().UTC()}
-	if !s.object(key) || revision == "" || revision == "null" {
+	if !s.object(key) || revision == "" || revision == nullVersion {
 		return acl, ErrSourceChanged
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)

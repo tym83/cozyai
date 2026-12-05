@@ -82,6 +82,19 @@ func TestIngestionProviderBinding(t *testing.T) {
 	}
 }
 
+func TestUploadRequiresMatchingProviderBinding(t *testing.T) {
+	k, c := ingestionFixture()
+	k.Spec.Sources[0].Kind = "upload"
+	if _, err := ingestionConfig(k, c); err == nil {
+		t.Fatal("source kind changed without provider authorization")
+	}
+	c.Ingestion[0].Sources[0].Source.Kind = "upload"
+	config, err := ingestionConfig(k, c)
+	if err != nil || config.Sources[0].Kind != "upload" {
+		t.Fatal("authorized upload source rejected", err)
+	}
+}
+
 func TestMigrationPlanCredentialsAndRevision(t *testing.T) {
 	k, c := ingestionFixture()
 	cm, job, err := renderIngestionMigration(k, c)

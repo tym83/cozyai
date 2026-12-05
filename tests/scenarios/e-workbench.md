@@ -126,3 +126,11 @@ servers. Each must complete two distinct gateway requests across initial token
 expiry in less than 900 seconds, preserving subject and tenant and reporting
 positive usage. Compare both request IDs with the actual meter export separately;
 the driver does not infer persisted metering from a gateway usage response.
+
+E5 upload source: `TestUploadEncryptedVersionedLanding` requires zero PUTs when
+versioning is suspended; at most one PUT on denial, retry or redirect; and rejects
+missing SSE-KMS confirmation or version ID. Empty and >16 MiB payloads never reach
+the network. `TestUploadRequiresMatchingProviderBinding` forbids changing a source
+kind without current provider authorization. The uploader sends zero ACL/tag/group
+headers; downstream S3 permission-probe tests remain mandatory. Live 900-second
+revocation procedure is in the file-upload section of the workbench guide.

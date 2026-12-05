@@ -742,3 +742,12 @@ Pod environment. The mounted synchronous notebook helper fetches credentials per
 request, fixes X-Tenant and gateway origin, rejects redirects and disables automatic
 inference retries. Existing servers require one restart to receive the new scope
 and helper. Scope is `custom:cozyai:gateway-token!user`, not `admin:auth_state`.
+
+Workbench `upload` knowledge sources use the same provider-bound S3 location,
+versioned discovery and authoritative effective group-read probes as `s3` sources.
+The file uploader authenticates directly as the uploading user's source identity;
+it never receives ingestion reader/group credentials or assigns chunk ACLs. Its
+receipt identifies only a versioned SSE-KMS object, not completed indexing. Failed
+writes have unknown outcome and are not automatically replayed or deleted. Source
+bucket policy and audit must enforce the provider-approved landing prefix and key;
+client configuration is not an authorization boundary.

@@ -28,6 +28,11 @@ func TestConfigValidation(t *testing.T) {
 	if _, e := Decode(configJSON(t, fixtureConfig())); e != nil {
 		t.Fatal(e)
 	}
+	upload := fixtureConfig()
+	upload.Sources[0].Kind = "upload"
+	if _, e := Decode(configJSON(t, upload)); e != nil {
+		t.Fatal("upload landing source rejected", e)
+	}
 	for _, change := range []func(*Config){
 		func(c *Config) { c.Namespace = "other" }, func(c *Config) { c.ParserImage = "parser:latest" }, func(c *Config) { c.SyncSeconds = 901 }, func(c *Config) { c.GatewayURL = "http://gateway" }, func(c *Config) { c.QdrantURL = "https://user:password@qdrant" }, func(c *Config) { c.Sources[0].Name = "../escape" }, func(c *Config) { c.Sources[0].Kind = "confluence" }, func(c *Config) { c.Sources[0].Groups = []string{"risk"} }, func(c *Config) { c.Sources = append(c.Sources, c.Sources[0]) }, func(c *Config) { c.AISystem = "" },
 	} {
