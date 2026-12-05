@@ -11,6 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	coordinationv1 "k8s.io/api/coordination/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/types"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
@@ -26,6 +31,7 @@ import (
 )
 
 type completingParserClient struct {
+	broker *parser.Broker
 	client.Client
 	failJob bool
 	mutate  string
@@ -33,6 +39,13 @@ type completingParserClient struct {
 }
 
 func (c *completingParserClient) Create(ctx context.Context, o client.Object, opts ...client.CreateOption) error {
+	if o.GetUID() == "" {
+		o.SetUID(types.UID(uuid.NewString()))
+	}
+	if o.GetCreationTimestamp().Time.IsZero() {
+		o.SetCreationTimestamp(metav1.Now())
+	}
+
 	if p, ok := o.(*corev1.Pod); ok {
 		if err := c.preparePod(ctx, p); err != nil {
 			return err
@@ -48,7 +61,31 @@ func (c *completingParserClient) Create(ctx context.Context, o client.Object, op
 		}
 		j.Status.Conditions = []batchv1.JobCondition{{Type: kind, Status: corev1.ConditionTrue}}
 	}
-	return c.Client.Create(ctx, o, opts...)
+	if err := c.Client.Create(ctx, o, opts...); err != nil {
+		return err
+	}
+	if _, ok := o.(*coordinationv1.Lease); ok && c.broker != nil {
+		for range 2 {
+			if err := c.broker.Sync(ctx, time.Now().UTC(), parser.BrokerActive); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (c *completingParserClient) Delete(ctx context.Context, o client.Object, opts ...client.DeleteOption) error {
+	if err := c.Client.Delete(ctx, o, opts...); err != nil {
+		return err
+	}
+	if _, ok := o.(*coordinationv1.Lease); ok && c.broker != nil {
+		for range 2 {
+			if err := c.broker.Sync(ctx, time.Now().UTC(), parser.BrokerActive); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (c *completingParserClient) preparePod(ctx context.Context, p *corev1.Pod) error {
@@ -71,10 +108,12 @@ func (f parserExecFunc) Exec(c context.Context, r *rest.Config, transfer ParserE
 }
 
 func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
-	for _, mode := range []string{"success", "stage-failed", "job-failed", "read-failed", "oversized-output", "existing-namespace", "compute-plane", "bad-digest", "stage-mutated", "job-mutated", "stage-egress", "result-egress"} {
+	for _, mode := range []string{"success", "broker", "stage-failed", "job-failed", "read-failed", "oversized-output", "existing-namespace", "compute-plane", "bad-digest", "stage-mutated", "job-mutated", "stage-egress", "result-egress"} {
 		t.Run(mode, func(t *testing.T) {
 			scheme := runtime.NewScheme()
 			_ = corev1.AddToScheme(scheme)
+			_ = coordinationv1.AddToScheme(scheme)
+			_ = rbacv1.AddToScheme(scheme)
 			_ = batchv1.AddToScheme(scheme)
 			_ = netv1.AddToScheme(scheme)
 			_ = nodev1.AddToScheme(scheme)
@@ -92,6 +131,9 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 			sum := sha256.Sum256(data)
 			digest := hex.EncodeToString(sum[:])
 			cfg := parser.Config{Tenant: "tenant-bank", KnowledgeUID: "uid", Attempt: "attempt-1", Image: "registry.example/parser@sha256:" + strings.Repeat("a", 64), RuntimeClass: "sandbox", EncryptedStorageClass: "encrypted", Format: "md", InputSHA256: digest}
+			if mode == "broker" {
+				cfg.Attempt = "1c845b63-4f37-4f8f-bbb0-2ed636ad47b4"
+			}
 			plan, err := parser.Build(cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -136,6 +178,10 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 				return json.NewEncoder(out).Encode(map[string]any{"schema": 1, "attempt": cfg.Attempt, "input_sha256": digest, "text": "parsed private text"})
 			})
 			p := KubernetesParser{Resolver: pinnedCluster{cluster: cluster}, Config: cfg, Executor: exec}
+			if mode == "broker" {
+				cl.broker = &parser.Broker{Resolver: pinnedCluster{cluster: cluster}, Config: cfg, WorkerServiceAccount: "ingestion"}
+				p.Access = parser.LeaseAccess{Client: cl}
+			}
 			input := ParseInput{Attempt: cfg.Attempt, Format: "md", SHA256: digest, Bytes: data}
 			if mode == "bad-digest" {
 				input.SHA256 = strings.Repeat("0", 64)
@@ -143,7 +189,7 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			output, err := p.Parse(ctx, input)
-			if mode == "success" {
+			if mode == "success" || mode == "broker" {
 				assertParserSuccess(t, output, err, calls)
 			} else if err == nil || output != nil {
 				t.Fatal("failed sandbox accepted", mode)

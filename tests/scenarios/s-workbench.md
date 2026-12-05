@@ -38,3 +38,11 @@ read leaves zero new RoleBindings. Injecting an allow-egress policy during stage
 Pod admission causes zero input exec calls; injecting it during result Pod
 admission causes zero output exec calls. Revocation deletes no namespace data.
 These fake-client checks do not replace live RBAC/admission/CNI acceptance.
+
+Reservation/RBAC gate: two request slots per knowledge UID; a 600-second API-clock
+expiry; acquisition and release bounded by 60 seconds each. Foreign request and
+namespace incarnations receive zero grants. Cleanup removes the finalizer only
+after confirmed namespace deletion. CI `workbench-rbac` runs real Kubernetes
+SelfSubjectAccessReviews: six allowed operations, ten denied operations, denial
+before grant and denial after revocation. No global namespace/Pod listing,
+Secrets, Pod logs, network-policy mutation or RBAC mutation is granted.

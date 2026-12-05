@@ -133,6 +133,19 @@ jobs:
           COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz
         run: go test -race ./internal/workbench/... ./internal/controller/workbench
 
+  workbench-rbac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Real Kubernetes authorization for parser grants
+        env:
+          COZYAI_WORKBENCH_ENVTEST: "1"
+        run: go test -count=1 -run TestParserAccessEnvtest -v ./internal/workbench/parser
+
   workbench-parser:
     runs-on: ubuntu-latest
     timeout-minutes: 20

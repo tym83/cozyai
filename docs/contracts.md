@@ -703,3 +703,12 @@ prepares a content-addressed immutable migration configuration and AppCluster Jo
 with only database DSN/trust credentials, no Kubernetes token. Only JobComplete
 permits subsequent serving; JobFailed wins over conflicting completion. This
 schema-preparation gate does not assert ingestion readiness or deploy workers.
+
+Parser reservations use two fixed coordination.k8s.io/v1 Lease names per knowledge
+UID. The worker creates metadata-only requests; KnowledgeReconciler provisions and
+cleans their AppCluster namespaces. Lease UID and namespace UID are independently
+checked. Controller-owned finalizers protect cleanup, with a ten-minute expiry
+based on API creation time. Namespaced staging rights and exact namespace/runtime
+GET rights are separate grants. No worker namespace or Pod listing is necessary.
+Broker mode disables the worker's namespace-listing orphan reaper. Worker deployment
+and request-creator admission remain prerequisites for enabling this runtime.

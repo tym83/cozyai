@@ -8,6 +8,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -101,6 +102,7 @@ func TestKnowledgeLifecycle(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
+	_ = coordinationv1.AddToScheme(scheme)
 	_ = appsv1.AddToScheme(scheme)
 	_ = batchv1.AddToScheme(scheme)
 	_ = netv1.AddToScheme(scheme)
@@ -253,6 +255,7 @@ func TestKnowledgeRejectsComputePlaneAndForeignObjects(t *testing.T) {
 		scheme := runtime.NewScheme()
 		_ = api.AddToScheme(scheme)
 		_ = corev1.AddToScheme(scheme)
+		_ = coordinationv1.AddToScheme(scheme)
 		_ = appsv1.AddToScheme(scheme)
 		_ = batchv1.AddToScheme(scheme)
 		_ = netv1.AddToScheme(scheme)

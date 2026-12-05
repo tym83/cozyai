@@ -161,13 +161,48 @@ service account and NetworkPolicies. It grants no Secret, RBAC, namespace,
 Pod-log, Pod-list, policy-write or cluster-wide access. The Runner can reuse fully
 prepared isolation without create permission on those existing resources.
 
-This primitive is not yet an executable namespace broker or a deployed worker.
-The trusted AppCluster provisioner, its admission boundary, namespace lifecycle
-handoff and controller deployment remain required. Do not replace them with
-cluster-wide worker Pod/exec permissions.
+The provisioner now runs through KnowledgeReconciler using its existing trusted
+AppCluster connection. Worker deployment, request-creator admission and health/status
+wiring remain required. Do not replace these boundaries with cluster-wide worker
+Pod/exec permissions.
 
 Input and output exec transfers now validate live isolation both before creating
 the transfer Pod and immediately before streaming bytes. An additive egress policy
 introduced while admitting the Pod therefore prevents the transfer. These checks
 complement enforced network policy; they do not make concurrent administrator
 policy changes atomic with a stream already in progress.
+
+### Controller-owned Lease reservations
+
+With `parserBroker: true`, ingestion requests one of two fixed Lease slots in the
+organization namespace. Requests contain only an attempt UUID, a digest of the
+provider parser template and a fixed 600-second lifetime. Document format, content
+fingerprint, source path, content and credentials do not enter the Lease. The
+controller derives the namespace, image, storage and worker service account from
+provider configuration. Creation time comes from the Kubernetes API, not a client
+clock. A new request incarnation cannot adopt an old namespace.
+
+The controller adds a finalizer before provisioning, validates gVisor/Kata and
+isolation, creates the staging grant, and separately grants GET of exactly that
+namespace and configured RuntimeClass through resource-name-restricted RBAC. It
+then publishes the namespace API UID. The worker verifies request/namespace UIDs
+and cleanup protection before using the allocation. It cannot provision namespaces
+or RBAC. The controller polls enabled ingestion every five seconds. Reservation
+acquisition and release each have a 60-second ceiling.
+
+Deleting, expiring or withdrawing a request revokes both grants, deletes only the
+owned namespace with UID/resourceVersion preconditions, and removes the Lease
+finalizer only after a subsequent API read confirms namespace absence. API errors,
+foreign ownership and namespace recreation fail closed. Template changes and
+knowledge suspension/deletion/provider withdrawal initiate cleanup. Provider
+configuration is not needed to finish an already owned cleanup. The worker's
+namespace-listing reaper is disabled in broker mode; controller expiry handles
+abandoned reservations after ten minutes (attempt leases last five minutes).
+
+Unit tests cover the full reservation/staging/result/cleanup path, expiry,
+configuration withdrawal, foreign namespace rejection, slot reuse and cancellation.
+`COZYAI_WORKBENCH_ENVTEST=1 go test -run TestParserAccessEnvtest -v
+./internal/workbench/parser` checks real Kubernetes authorization before grants,
+after grants and after revocation. Run it only in CI or the authorized builder
+pod. This test does not exercise CNI, gVisor/Kata execution or namespace-controller
+cleanup; the live stand driver remains required for those boundaries.

@@ -132,9 +132,13 @@ func (r Runtime) Run(ctx context.Context) error {
 	}
 	queue := ingestion.Queue{Pool: r.Pool, Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID}
 	current := r.currentRevision
+	sandbox, err := r.parserRuntime(ctx)
+	if err != nil {
+		return err
+	}
 	binding := ingestion.Binding{
 		Revision: s.Revision, AISystem: c.AISystem, KnowledgeName: c.KnowledgeName, ChunkCharacters: c.ChunkCharacters,
-		Parser:   ingestion.KubernetesParser{Resolver: r.Resolver, Config: parser.Config{Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID, Image: c.ParserImage, RuntimeClass: c.RuntimeClass, EncryptedStorageClass: c.EncryptedStorageClass}},
+		Parser:   sandbox,
 		Embedder: rag.Gateway{Client: rag.JSONClient{BaseURL: c.GatewayURL, Token: gatewayToken, Tenant: c.Tenant, Transport: upstream}, EmbeddingModel: c.EmbeddingModel, Dimensions: c.Dimensions}, Index: index,
 	}
 	processor := ingestion.Processor{Tenant: c.Tenant, Queue: queue, Audit: r.Audit, Resolve: r.resolveBinding(sources, binding)}
@@ -159,23 +163,10 @@ func (r Runtime) Run(ctx context.Context) error {
 			return nil
 		}},
 	}
-	// Independent bounded source loops prevent a slow source from starving others.
-	for _, source := range c.Sources {
-		name := source.Name
-		inventory := ingestion.Inventory{Audit: r.Audit, Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID, Source: name, Store: queue, Resolve: func(context.Context) (ingestion.InventoryBinding, error) {
-			if e := current(); e != nil {
-				return ingestion.InventoryBinding{}, e
-			}
-			return ingestion.InventoryBinding{AISystem: c.AISystem, Revision: s.Revision, IntervalSeconds: c.SyncSeconds, Source: sources[name]}, nil
-		}}
-		tasks = append(tasks, task{name: "discovery", interval: time.Second, run: func(ctx context.Context) error {
-			_, err := inventory.Once(ctx)
-			if operationErr := err; operationErr != nil {
-				return fmt.Errorf("runtime: once: %w", operationErr)
-			}
-			return nil
-		}})
+	if c.ParserBroker {
+		tasks = tasks[:1]
 	}
+	tasks = append(tasks, r.inventoryTasks(sources, queue, current)...)
 	return runTasks(ctx, current, r.Diagnostic, tasks)
 }
 
@@ -256,4 +247,42 @@ func closeSources(sources map[string]*connectors.S3) {
 	for _, source := range sources {
 		source.Close()
 	}
+}
+
+func (r Runtime) parserRuntime(ctx context.Context) (ingestion.KubernetesParser, error) {
+	c := r.Snapshot.Config
+	sandbox := ingestion.KubernetesParser{Resolver: r.Resolver, Config: parser.Config{Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID, Image: c.ParserImage, RuntimeClass: c.RuntimeClass, EncryptedStorageClass: c.EncryptedStorageClass}}
+	if !c.ParserBroker {
+		return sandbox, nil
+	}
+	cluster, err := r.Resolver.Resolve(ctx, c.Tenant)
+	if err != nil || cluster == nil || cluster.Client == nil || cluster.Kind != workload.KindAppCluster || cluster.TenantNamespace != c.Tenant {
+		return sandbox, ErrConfig
+	}
+	sandbox.Access = parser.LeaseAccess{Client: cluster.Client}
+	return sandbox, nil
+}
+
+func (r Runtime) inventoryTasks(sources map[string]*connectors.S3, queue ingestion.Queue, current func() error) []task {
+	c := r.Snapshot.Config
+	s := r.Snapshot
+	var tasks []task
+	// Independent bounded source loops prevent a slow source from starving others.
+	for _, source := range c.Sources {
+		name := source.Name
+		inventory := ingestion.Inventory{Audit: r.Audit, Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID, Source: name, Store: queue, Resolve: func(context.Context) (ingestion.InventoryBinding, error) {
+			if e := current(); e != nil {
+				return ingestion.InventoryBinding{}, e
+			}
+			return ingestion.InventoryBinding{AISystem: c.AISystem, Revision: s.Revision, IntervalSeconds: c.SyncSeconds, Source: sources[name]}, nil
+		}}
+		tasks = append(tasks, task{name: "discovery", interval: time.Second, run: func(ctx context.Context) error {
+			_, err := inventory.Once(ctx)
+			if operationErr := err; operationErr != nil {
+				return fmt.Errorf("runtime: once: %w", operationErr)
+			}
+			return nil
+		}})
+	}
+	return tasks
 }

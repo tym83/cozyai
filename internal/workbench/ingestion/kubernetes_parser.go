@@ -63,6 +63,7 @@ func (ParserKubernetesExecutor) Exec(ctx context.Context, cfg *rest.Config, tran
 
 // KubernetesParser stages and reads one isolated AppCluster parser attempt.
 type KubernetesParser struct {
+	Access   parser.NamespaceReservations
 	Resolver workload.ClusterResolver
 	Config   parser.Config
 	Executor ParserExecutor
@@ -136,11 +137,12 @@ func (p KubernetesParser) Parse(ctx context.Context, input ParseInput) (output i
 		executor = ParserKubernetesExecutor{}
 	}
 	attempt := parserAttempt{config: cfg, plan: plan, cluster: cluster, executor: executor, runner: parser.Runner{Resolver: pinnedCluster{cluster: cluster}}}
-	plan.Namespace.Annotations = map[string]string{ingestionAttemptAnnotation: labelTrue}
-	if cluster.Client.Create(ctx, plan.Namespace) != nil {
+	reservation, e := p.reserve(ctx, cfg, plan, cluster)
+	if e != nil {
 		return nil, ErrProcessing
 	}
-	// Only atomic Create establishes ownership; preexisting namespaces are untouched.
+	attempt.reservation = reservation
+	// Direct mode owns only an atomic Create; broker mode owns only its Lease UID.
 	cleanup := func() error { return attempt.cleanup(ctx) }
 	defer func() {
 		if err != nil {
@@ -154,17 +156,48 @@ func (p KubernetesParser) Parse(ctx context.Context, input ParseInput) (output i
 	return &parserOutput{Reader: bytes.NewReader(result), cleanup: cleanup}, nil
 }
 
+func (p KubernetesParser) reserve(ctx context.Context, cfg parser.Config, plan parser.Plan, cluster *workload.Cluster) (*parser.Reservation, error) {
+	if p.Access == nil {
+		plan.Namespace.Annotations = map[string]string{ingestionAttemptAnnotation: labelTrue}
+		if cluster.Client.Create(ctx, plan.Namespace) != nil {
+			return nil, ErrProcessing
+		}
+		return nil, nil
+	}
+	reservation, err := p.Access.Reserve(ctx, cfg)
+	if err != nil {
+		return nil, ErrProcessing
+	}
+	if reservation == nil {
+		return nil, ErrProcessing
+	}
+	if reservation.Namespace == nil || reservation.Namespace.Name != plan.Namespace.Name || reservation.Namespace.UID == "" {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		_ = reservation.Release(cleanup)
+		return nil, ErrProcessing
+	}
+	return reservation, nil
+}
+
 type parserAttempt struct {
-	config   parser.Config
-	plan     parser.Plan
-	cluster  *workload.Cluster
-	executor ParserExecutor
-	runner   parser.Runner
+	reservation *parser.Reservation
+	config      parser.Config
+	plan        parser.Plan
+	cluster     *workload.Cluster
+	executor    ParserExecutor
+	runner      parser.Runner
 }
 
 func (a parserAttempt) cleanup(ctx context.Context) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer cancel()
+	if a.reservation != nil {
+		if a.reservation.Release(cleanupCtx) != nil {
+			return ErrProcessing
+		}
+		return nil
+	}
 	if a.runner.Cleanup(cleanupCtx, a.config) != nil {
 		return ErrProcessing
 	}

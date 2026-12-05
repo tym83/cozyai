@@ -22,7 +22,8 @@ const accessName = "ingestion-transfer"
 
 // AccessGrant permits staging only inside one already provisioned parser
 // namespace. It is used by trusted namespace provisioning, never by a worker
-// holding its own credentials. It cannot grant cluster-scoped access or Secrets.
+// holding its own credentials. Grant gives no cluster-scoped access or Secrets;
+// GrantInspection separately permits two exact cluster-scoped GET targets.
 type AccessGrant struct {
 	Client               client.Client
 	Config               Config
@@ -51,14 +52,25 @@ func (g AccessGrant) plan() (Plan, *rbacv1.Role, *rbacv1.RoleBinding, error) {
 }
 
 func (g AccessGrant) namespace(ctx context.Context, desired *corev1.Namespace) error {
-	var live corev1.Namespace
-	if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
-		return fmt.Errorf("parser access: get namespace: %w", err)
+	live, err := g.readNamespace(ctx, desired)
+	if err != nil {
+		return err
 	}
-	if live.UID != g.NamespaceUID || !live.DeletionTimestamp.IsZero() || live.Labels[OwnerLabel] != desired.Labels[OwnerLabel] || live.Labels[AttemptLabel] != g.Config.Attempt || live.Labels[api.LabelTenant] != g.Config.Tenant || live.Labels[api.LabelManaged] != labelTrue || live.Labels["pod-security.kubernetes.io/enforce"] != restrictedPolicy {
-		return errors.New("parser access namespace identity changed")
+	if live.Labels["pod-security.kubernetes.io/enforce"] != restrictedPolicy {
+		return errors.New("parser namespace isolation changed")
 	}
 	return nil
+}
+
+func (g AccessGrant) readNamespace(ctx context.Context, desired *corev1.Namespace) (*corev1.Namespace, error) {
+	var live corev1.Namespace
+	if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
+		return nil, fmt.Errorf("parser access: get namespace: %w", err)
+	}
+	if live.UID != g.NamespaceUID || !live.DeletionTimestamp.IsZero() || live.Labels[OwnerLabel] != desired.Labels[OwnerLabel] || live.Labels[AttemptLabel] != g.Config.Attempt || live.Labels[api.LabelTenant] != g.Config.Tenant || live.Labels[api.LabelManaged] != labelTrue {
+		return nil, errors.New("parser access namespace identity changed")
+	}
+	return &live, nil
 }
 
 // Grant creates a fixed namespaced Role and binding only after namespace identity
@@ -75,63 +87,69 @@ func (g AccessGrant) Grant(ctx context.Context) error {
 	if err := validateIsolation(ctx, g.Client, g.Config, p); err != nil {
 		return err
 	}
-	if err := g.ensureRole(ctx, role); err != nil {
+	if err := g.ensureRBAC(ctx, role); err != nil {
 		return err
 	}
 	if err := g.namespace(ctx, p.Namespace); err != nil {
 		return err
 	}
-	if err := g.ensureBinding(ctx, binding); err != nil {
-		return errors.Join(err, g.removeBinding(ctx, binding))
+	if err := g.ensureRBAC(ctx, binding); err != nil {
+		return errors.Join(err, g.removeGrant(ctx, binding))
 	}
 	if err := g.namespace(ctx, p.Namespace); err != nil {
-		return errors.Join(err, g.removeBinding(ctx, binding))
+		return errors.Join(err, g.removeGrant(ctx, binding))
 	}
 	return nil
 }
 
-func (g AccessGrant) ensureRole(ctx context.Context, desired *rbacv1.Role) error {
-	var live rbacv1.Role
-	err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live)
-	if apierrors.IsNotFound(err) {
-		if err := g.Client.Create(ctx, desired.DeepCopy()); err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("parser access: create role: %w", err)
-		}
-		if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
-			return fmt.Errorf("parser access: read role: %w", err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("parser access: get role: %w", err)
+func (g AccessGrant) ensureRBAC(ctx context.Context, desired client.Object) error {
+	live, ok := desired.DeepCopyObject().(client.Object)
+	if !ok || grantContent(desired) == nil {
+		return errors.New("invalid parser RBAC type")
 	}
-	if !sameGrantOwner(&live, desired) || !reflect.DeepEqual(live.Rules, desired.Rules) {
-		return errors.New("parser access role ownership or permissions changed")
+	created, ok := desired.DeepCopyObject().(client.Object)
+	if !ok {
+		return errors.New("invalid parser RBAC copy")
 	}
-	return nil
-}
-
-func (g AccessGrant) ensureBinding(ctx context.Context, desired *rbacv1.RoleBinding) error {
-	var live rbacv1.RoleBinding
-	err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live)
+	err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), live)
 	if apierrors.IsNotFound(err) {
-		created := desired.DeepCopy()
 		if err := g.Client.Create(ctx, created); err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("parser access: create binding: %w", err)
+			return fmt.Errorf("parser access: create grant: %w", err)
 		}
-		desired.UID = created.UID
-		desired.ResourceVersion = created.ResourceVersion
-
-		if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
-			return fmt.Errorf("parser access: read binding: %w", err)
+		desired.SetUID(created.GetUID())
+		desired.SetResourceVersion(created.GetResourceVersion())
+		if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), live); err != nil {
+			return fmt.Errorf("parser access: read grant: %w", err)
 		}
 	} else if err != nil {
-		return fmt.Errorf("parser access: get binding: %w", err)
+		return fmt.Errorf("parser access: get grant: %w", err)
 	}
-	if !sameGrantOwner(&live, desired) || !reflect.DeepEqual(live.RoleRef, desired.RoleRef) || !reflect.DeepEqual(live.Subjects, desired.Subjects) {
-		return errors.New("parser access binding ownership or subject changed")
+	if !sameGrantOwner(live, desired) || !reflect.DeepEqual(grantContent(live), grantContent(desired)) {
+		return errors.New("parser grant ownership or permissions changed")
 	}
-	desired.UID = live.UID
-	desired.ResourceVersion = live.ResourceVersion
+	desired.SetUID(live.GetUID())
+	desired.SetResourceVersion(live.GetResourceVersion())
 	return nil
+}
+
+type bindingContent struct {
+	Ref      rbacv1.RoleRef
+	Subjects []rbacv1.Subject
+}
+
+func grantContent(object client.Object) any {
+	switch value := object.(type) {
+	case *rbacv1.Role:
+		return value.Rules
+	case *rbacv1.ClusterRole:
+		return value.Rules
+	case *rbacv1.RoleBinding:
+		return bindingContent{value.RoleRef, value.Subjects}
+	case *rbacv1.ClusterRoleBinding:
+		return bindingContent{value.RoleRef, value.Subjects}
+	default:
+		return nil
+	}
 }
 
 func sameGrantOwner(live, desired client.Object) bool {
@@ -145,33 +163,38 @@ func (g AccessGrant) Revoke(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := g.namespace(ctx, p.Namespace); err != nil {
+	return g.revokeGrant(ctx, p.Namespace, desired)
+}
+
+func (g AccessGrant) revokeGrant(ctx context.Context, namespace *corev1.Namespace, desired client.Object) error {
+	if _, err := g.readNamespace(ctx, namespace); err != nil {
 		return err
 	}
-	var live rbacv1.RoleBinding
-	if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), &live); err != nil {
+	live, ok := desired.DeepCopyObject().(client.Object)
+	if !ok {
+		return errors.New("invalid parser grant type")
+	}
+	if err := g.Client.Get(ctx, client.ObjectKeyFromObject(desired), live); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil
 		}
-		return fmt.Errorf("parser access: get binding for revocation: %w", err)
+		return fmt.Errorf("parser access: get grant for revocation: %w", err)
 	}
-	if !sameGrantOwner(&live, desired) || live.UID == "" || live.ResourceVersion == "" {
-		return errors.New("parser access binding ownership changed")
+	if !sameGrantOwner(live, desired) || live.GetUID() == "" || live.GetResourceVersion() == "" {
+		return errors.New("parser grant ownership changed")
 	}
-	if err := g.Client.Delete(ctx, &live, client.Preconditions{UID: &live.UID, ResourceVersion: &live.ResourceVersion}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("parser access: revoke binding: %w", err)
-	}
-	return nil
+	return g.removeGrant(ctx, live)
 }
 
-func (g AccessGrant) removeBinding(ctx context.Context, binding *rbacv1.RoleBinding) error {
-	if binding.UID == "" || binding.ResourceVersion == "" {
+func (g AccessGrant) removeGrant(ctx context.Context, binding client.Object) error {
+	uid, version := binding.GetUID(), binding.GetResourceVersion()
+	if uid == "" || version == "" {
 		return nil
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := g.Client.Delete(cleanup, binding, client.Preconditions{UID: &binding.UID, ResourceVersion: &binding.ResourceVersion}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("parser access: rollback binding: %w", err)
+	if err := g.Client.Delete(cleanup, binding, client.Preconditions{UID: &uid, ResourceVersion: &version}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("parser access: revoke grant: %w", err)
 	}
 	return nil
 }

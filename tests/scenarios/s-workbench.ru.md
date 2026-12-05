@@ -38,3 +38,11 @@ Unit/race gate ограниченного доступа: `go test -race ./inter
 admission stage Pod даёт 0 input exec; при admission result Pod — 0 output exec.
 Отзыв не удаляет данные namespace. Fake-client проверки не заменяют live
 RBAC/admission/CNI acceptance.
+
+Reservation/RBAC gate: два слота на UID базы, expiry 600 секунд по времени API,
+получение и освобождение не более 60 секунд каждое. Чужие экземпляры запроса и
+namespace получают 0 grants. Finalizer снимается только после подтверждённого
+удаления namespace. CI `workbench-rbac` выполняет реальные Kubernetes
+SelfSubjectAccessReviews: шесть разрешённых операций, десять запрещённых,
+отказ до grant и после отзыва. Нет общего namespace/Pod listing, Secrets,
+Pod logs, изменения network policies или RBAC.

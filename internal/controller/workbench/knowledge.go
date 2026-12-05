@@ -61,6 +61,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	before := k.DeepCopy()
+	requeue := 30 * time.Second
 	finish := func(runtimeReady bool, reason, message string) (ctrl.Result, error) {
 		k.Status.ObservedGeneration = k.Generation
 		core.SetCondition(&k.Status.Conditions, k.Generation, "RetrievalReady", runtimeReady, reason, message)
@@ -70,7 +71,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		if runtimeReady {
 			core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, "IngestionPending", "retrieval is available; source ingestion is not yet configured")
 		}
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Patch(ctx, &k, client.MergeFrom(before))
+		return ctrl.Result{RequeueAfter: requeue}, r.Status().Patch(ctx, &k, client.MergeFrom(before))
 	}
 	cl, err := r.Resolver.Resolve(ctx, k.Namespace)
 	if err != nil {
@@ -80,14 +81,14 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return finish(false, "WrongClusterKind", "knowledge runtime requires the organization's application cluster")
 	}
 	if !k.DeletionTimestamp.IsZero() {
-		return r.finalizeKnowledge(ctx, cl.Client, &k, before)
+		return r.finalizeKnowledge(ctx, cl, &k, before)
 	}
 	if !controllerutil.ContainsFinalizer(&k, knowledgeFinalizer) {
 		controllerutil.AddFinalizer(&k, knowledgeFinalizer)
 		return ctrl.Result{RequeueAfter: time.Second}, r.Patch(ctx, &k, client.MergeFrom(before))
 	}
 	if suspended, _ := core.Suspension(&k, k.Spec.Suspended); suspended {
-		if _, err := r.prune(ctx, cl.Client, &k); err != nil {
+		if _, err := r.prune(ctx, cl, &k); err != nil {
 			return ctrl.Result{}, err
 		}
 		return finish(false, "Suspended", "knowledge runtime removed; index data retained")
@@ -100,17 +101,20 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 	if err != nil {
 		// Losing provider authorization must not leave the previous service running.
-		if _, cleanupErr := r.prune(ctx, cl.Client, &k); cleanupErr != nil {
+		if _, cleanupErr := r.prune(ctx, cl, &k); cleanupErr != nil {
 			return ctrl.Result{}, cleanupErr
 		}
 		return finish(false, "RuntimeUnavailable", "valid provider runtime configuration is required")
+	}
+	if len(runtime.Ingestion) > 0 {
+		requeue = 5 * time.Second
 	}
 	return r.reconcileKnowledgeRuntime(ctx, cl, &k, runtime, finish)
 }
 
 type knowledgeFinish func(bool, string, string) (ctrl.Result, error)
 
-func (r *KnowledgeReconciler) finalizeKnowledge(ctx context.Context, cl client.Client, k, before *api.AIKnowledgeBase) (ctrl.Result, error) {
+func (r *KnowledgeReconciler) finalizeKnowledge(ctx context.Context, cl *workload.Cluster, k, before *api.AIKnowledgeBase) (ctrl.Result, error) {
 	remaining, err := r.prune(ctx, cl, k)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -136,7 +140,7 @@ func (r *KnowledgeReconciler) reconcileKnowledgeRuntime(ctx context.Context, cl 
 	desired, job := renderKnowledge(k, runtime)
 	desired = append(desired, job)
 
-	ingestionConfigMap, migration, err := r.planIngestion(ctx, cl.Client, k, runtime)
+	ingestionConfigMap, migration, err := r.planIngestion(ctx, cl, k, runtime)
 	if err != nil {
 		return finishKnowledgeProblem(err, finish)
 	}
@@ -222,7 +226,8 @@ func checkKnowledgeOwner(ctx context.Context, c client.Client, obj client.Object
 	return nil
 }
 
-func (r *KnowledgeReconciler) prune(ctx context.Context, c client.Client, k *api.AIKnowledgeBase) (int, error) {
+func (r *KnowledgeReconciler) prune(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase) (int, error) {
+	c := cl.Client
 	count := 0
 	// Drop the route and serving pods first. No Secret, PVC or namespace is deleted.
 	for _, list := range []client.ObjectList{&corev1.ServiceList{}, &appsv1.DeploymentList{}, &appsv1.StatefulSetList{}, &batchv1.JobList{}, &corev1.ConfigMapList{}, &policyv1.PodDisruptionBudgetList{}, &netv1.NetworkPolicyList{}} {
@@ -232,7 +237,8 @@ func (r *KnowledgeReconciler) prune(ctx context.Context, c client.Client, k *api
 		}
 		count += n
 	}
-	return count, nil
+	pending, err := stopKnowledgeParser(ctx, cl, k)
+	return count + pending, err
 }
 
 func checkAuditSpools(ctx context.Context, cl client.Client, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) error {
@@ -326,12 +332,26 @@ func ensureIngestionMigration(ctx context.Context, cl client.Client, desired *ba
 	return false, nil
 }
 
-func (r *KnowledgeReconciler) planIngestion(ctx context.Context, cl client.Client, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) (*corev1.ConfigMap, *batchv1.Job, error) {
+func (r *KnowledgeReconciler) planIngestion(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) (*corev1.ConfigMap, *batchv1.Job, error) {
 	if len(runtime.Ingestion) == 0 {
+		pending, err := stopKnowledgeParser(ctx, cl, k)
+		if err != nil {
+			return nil, nil, err
+		}
+		if pending > 0 {
+			return nil, nil, &knowledgeStatusError{reason: "ParserCleanup", message: "waiting for revoked parser reservations to be removed"}
+		}
 		return nil, nil, nil
 	}
 	cm, job, err := renderIngestionMigration(k, runtime)
 	if err == nil {
+		config, decodeErr := ingestionConfig(k, runtime)
+		if decodeErr != nil {
+			return nil, nil, decodeErr
+		}
+		if brokerErr := syncKnowledgeParser(ctx, cl, k, config); brokerErr != nil {
+			return nil, nil, brokerErr
+		}
 		return cm, job, nil
 	}
 	if _, cleanupErr := r.prune(ctx, cl, k); cleanupErr != nil {

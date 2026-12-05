@@ -135,13 +135,48 @@ account и NetworkPolicies. Нет прав на Secrets, RBAC, namespaces, Pod 
 изменение policies или cluster-wide доступ. Runner использует готовые isolation
 ресурсы без права create на них.
 
-Это ещё не исполняемый namespace broker и не развёрнутый worker. Нужны доверенный
-AppCluster provisioner, его admission boundary, передача управления lifecycle
-namespace и deployment контроллера. Cluster-wide Pod/exec права worker не являются
-заменой этим частям.
+Provisioner теперь работает через KnowledgeReconciler с его существующим
+доверенным подключением к AppCluster. Deployment worker, admission создателей
+запросов и health/status ещё нужны. Cluster-wide Pod/exec права worker не заменяют
+эти границы.
 
 Передачу input/output через exec теперь предваряет проверка live isolation как
 до создания transfer Pod, так и непосредственно перед потоком байтов. Добавленная
 при admission Pod разрешающая egress policy блокирует передачу. Проверки дополняют
 сетевую изоляцию, но не делают изменения policies администратором атомарными
 с уже выполняющимся потоком.
+
+### Lease reservations под управлением контроллера
+
+При `parserBroker: true` ingestion запрашивает один из двух фиксированных Lease
+слотов в namespace организации. Lease содержит UUID попытки, digest provider
+parser template и фиксированные 600 секунд. Формат документа, fingerprint,
+source path, содержимое и credentials в Lease не попадают. Namespace, образ,
+storage и worker service account выводятся из provider configuration. Время
+создания берётся из Kubernetes API. Новый экземпляр запроса не принимает старый
+namespace во владение.
+
+Контроллер добавляет finalizer до provisioning, проверяет gVisor/Kata и isolation,
+создаёт staging grant и отдельно выдаёт GET только конкретного namespace и
+настроенного RuntimeClass через RBAC с resourceNames. Затем публикует API UID
+namespace. Worker проверяет UID запроса/namespace и finalizer перед использованием.
+Worker не создаёт namespaces или RBAC. Для включённого ingestion контроллер
+выполняет reconcile каждые пять секунд. Получение и освобождение reservation
+ограничены 60 секундами каждое.
+
+Удаление, истечение или отзыв запроса отзывают оба grants и удаляют только owned
+namespace с UID/resourceVersion preconditions. Finalizer Lease снимается только
+после следующего API-чтения, подтвердившего отсутствие namespace. Ошибки API,
+чужое владение и новый UID блокируют операцию. Смена template, suspension/deletion
+базы и отзыв provider configuration запускают cleanup; отозванная конфигурация
+не нужна для завершения уже принадлежащего запросу cleanup. Namespace-listing
+reaper worker отключён в broker mode; контроллер удаляет брошенные reservations
+через десять минут, тогда как lease попытки в очереди ограничен пятью минутами.
+
+Unit-тесты покрывают полный путь reservation/staging/result/cleanup, expiry,
+смену конфигурации, чужой namespace, повторное использование слота и отмену.
+`COZYAI_WORKBENCH_ENVTEST=1 go test -run TestParserAccessEnvtest -v
+./internal/workbench/parser` проверяет реальную Kubernetes authorization до/после
+grants и после отзыва. Запускать только в CI или разрешённом builder pod. Это
+не проверка CNI, выполнения gVisor/Kata или namespace-controller cleanup:
+для них по-прежнему нужен live stand driver.

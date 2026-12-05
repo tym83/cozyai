@@ -48,7 +48,7 @@ func ingestionConfig(k *api.AIKnowledgeBase, c KnowledgeRuntime) (worker.Config,
 	if len(validation.IsDNS1123Subdomain(selected.DatabaseSecret)) != 0 || len(validation.IsDNS1123Subdomain(selected.GatewayTokenSecret)) != 0 {
 		return out, errors.New("ingestion Secret names are required")
 	}
-	out = worker.Config{Tenant: k.Namespace, Namespace: k.Namespace, KnowledgeUID: string(k.UID), KnowledgeName: k.Name, AISystem: k.Spec.AISystem, Collection: knowledgeName(k), GatewayURL: c.GatewayURL, QdrantURL: c.QdrantURL, AuditURL: c.AuditURL, EmbeddingModel: k.Spec.EmbeddingModel, Dimensions: int(k.Spec.Dimensions), ChunkCharacters: int(k.Spec.ChunkCharacters), SyncSeconds: int(k.Spec.SyncSeconds), ParserImage: selected.ParserImage, RuntimeClass: selected.RuntimeClass, EncryptedStorageClass: selected.EncryptedStorageClass, Suspended: k.Spec.Suspended}
+	out = worker.Config{ParserBroker: true, Tenant: k.Namespace, Namespace: k.Namespace, KnowledgeUID: string(k.UID), KnowledgeName: k.Name, AISystem: k.Spec.AISystem, Collection: knowledgeName(k), GatewayURL: c.GatewayURL, QdrantURL: c.QdrantURL, AuditURL: c.AuditURL, EmbeddingModel: k.Spec.EmbeddingModel, Dimensions: int(k.Spec.Dimensions), ChunkCharacters: int(k.Spec.ChunkCharacters), SyncSeconds: int(k.Spec.SyncSeconds), ParserImage: selected.ParserImage, RuntimeClass: selected.RuntimeClass, EncryptedStorageClass: selected.EncryptedStorageClass, Suspended: k.Spec.Suspended}
 	if out.ChunkCharacters == 0 {
 		out.ChunkCharacters = 1024
 	}

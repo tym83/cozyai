@@ -31,6 +31,7 @@ type Source struct {
 
 // Config contains projected Kubernetes settings for one knowledge worker.
 type Config struct {
+	ParserBroker          bool     `json:"parserBroker"`
 	Tenant                string   `json:"tenant"`
 	KnowledgeUID          string   `json:"knowledgeUID"`
 	KnowledgeName         string   `json:"knowledgeName"`
