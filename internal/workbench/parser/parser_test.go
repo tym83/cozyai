@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tym83/cozyai/internal/workbench/rag"
-	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
@@ -16,6 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/tym83/cozyai/internal/workbench/rag"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func fixture() Config {

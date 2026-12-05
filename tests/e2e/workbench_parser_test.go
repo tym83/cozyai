@@ -1,11 +1,13 @@
-package main
+package workbenche2e
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/tym83/cozyai/internal/workload"
+	"strings"
+	"testing"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	nodev1 "k8s.io/api/node/v1"
@@ -13,8 +15,8 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"strings"
-	"testing"
+
+	"github.com/tym83/cozyai/internal/workload"
 
 	"github.com/tym83/cozyai/internal/workbench/parser"
 )
@@ -23,6 +25,7 @@ func configFixture() fixtureConfig {
 	sum := sha256.Sum256([]byte(fixtureText))
 	return fixtureConfig{Parser: parser.Config{Tenant: "tenant-workbench-e2e-parser", KnowledgeUID: "fixture", Attempt: "attempt-one", Image: "registry.example/parser@sha256:" + strings.Repeat("a", 64), RuntimeClass: "gvisor", EncryptedStorageClass: "encrypted", Format: "md", InputSHA256: hex.EncodeToString(sum[:])}, Targets: []destination{{IP: "192.0.2.1", Port: 443}}}
 }
+
 func TestStandDriverRejectsUnsafeFixturesBeforeAccess(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -49,6 +52,7 @@ func TestStandDriverRejectsUnsafeFixturesBeforeAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestProbeRetainsSandboxWithoutDocumentMounts(t *testing.T) {
 	c := configFixture()
 	plan, err := parser.Build(c.Parser)
@@ -90,6 +94,7 @@ func (c *completingClient) Create(ctx context.Context, obj client.Object, opts .
 	}
 	return nil
 }
+
 func TestStandDriverFailureAndCleanup(t *testing.T) {
 	for _, failPod := range []string{"", "baseline", "denied", "baseline-after", "stage", "verify"} {
 		t.Run("failure-"+failPod, func(t *testing.T) {

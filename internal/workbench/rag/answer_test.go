@@ -18,7 +18,7 @@ func TestGenerationRejectsUntrustedOutput(t *testing.T) {
 		{"no answer", `{"answer":"","citations":[]}`, "stop"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": tc.finish, "message": map[string]string{"content": tc.content}}}})
 			}))
 			defer s.Close()

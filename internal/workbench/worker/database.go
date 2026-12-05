@@ -43,6 +43,8 @@ func DatabaseConfig(raw, ca []byte) (*pgxpool.Config, error) {
 	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
 	return cfg, nil
 }
+
+// OpenDatabase connects to the organization database with verified TLS.
 func OpenDatabase(ctx context.Context, s Snapshot) (*pgxpool.Pool, error) {
 	cfg, e := DatabaseConfig(s.Secrets["database-dsn"], s.Secrets["ca.crt"])
 	if e != nil {

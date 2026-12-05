@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
@@ -38,6 +38,7 @@ type Knowledge struct {
 // AuditSink must durably persist metadata before returning success.
 type AuditSink interface{ Append(audit.Event) error }
 
+// Server serves authenticated, audited and permission-filtered knowledge requests.
 type Server struct {
 	Audit     AuditSink
 	Tenant    string
@@ -48,25 +49,32 @@ type Server struct {
 	Logger    *slog.Logger
 }
 
+// Handler constructs the knowledge HTTP routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("POST /v1/search", s.search)
 	mux.HandleFunc("POST /v1/answer", s.answer)
 	return mux
 }
-func (s *Server) search(w http.ResponseWriter, r *http.Request) { s.respond(w, r, false) }
-func (s *Server) answer(w http.ResponseWriter, r *http.Request) { s.respond(w, r, true) }
-func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested bool) {
+func (s *Server) search(w http.ResponseWriter, r *http.Request) { s.respond(w, r, searchRequest) }
+func (s *Server) answer(w http.ResponseWriter, r *http.Request) { s.respond(w, r, answerRequest) }
+
+type requestKind string
+
+const (
+	searchRequest requestKind = "knowledge.search"
+	answerRequest requestKind = "knowledge.answer"
+)
+
+func (s *Server) respond(w http.ResponseWriter, r *http.Request, kind requestKind) {
+	answerRequested := kind == answerRequest
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	requestID := uuid.NewString()
 	var actor, knowledge, aiSystem string
-	action := "knowledge.search"
-	if answerRequested {
-		action = "knowledge.answer"
-	}
+	action := string(kind)
 	record := func(phase, resource, result string) error {
 		if s.Audit == nil {
 			return errors.New("audit unavailable")
@@ -102,26 +110,9 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 		fail(503, "answer_unavailable")
 		return
 	}
-	var input struct {
-		Query string `json:"query"`
-		Limit int    `json:"limit"`
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&input); err != nil {
-		fail(400, "invalid_request")
-		return
-	}
-	var extra any
-	if err = decoder.Decode(&extra); !errors.Is(err, io.EOF) || len(input.Query) == 0 || len(input.Query) > 32768 {
-		fail(400, "invalid_request")
-		return
-	}
-	if input.Limit == 0 {
-		input.Limit = 10
-	}
-	if input.Limit < 1 || input.Limit > 100 {
-		fail(400, "invalid_limit")
+	input, problem := decodeKnowledgeInput(w, r)
+	if problem != nil {
+		fail(problem.status, problem.code)
 		return
 	}
 	if err = record("requested", k.Name, "accepted"); err != nil {
@@ -131,127 +122,8 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, answerRequested
 	gateway := s.Gateway
 	gateway.Token = raw
 	gateway.Tenant = s.Tenant
-	g := rag.Gateway{Client: gateway, EmbeddingModel: k.EmbeddingModel, Dimensions: k.Dimensions}
-	vectors, err := g.Embed(ctx, []string{input.Query})
-	if err != nil {
-		fail(502, "embedding_failed")
-		return
-	}
-	chunks, err := s.Index.Search(ctx, p, k.Name, vectors[0], input.Limit, time.Now().UTC())
-	if err != nil {
-		fail(503, "retrieval_failed")
-		return
-	}
-	// Persist evidence identity before a model can consume it, even if
-	// generation or grounding subsequently fails and no answer is released.
-	for _, chunk := range chunks {
-		if err = record("retrieved", chunk.ID, "authorized"); err != nil {
-			fail(503, "audit_unavailable")
-			return
-		}
-	}
-	var answer rag.Answer
-	if answerRequested {
-		if len(chunks) == 0 {
-			fail(422, "insufficient_evidence")
-			return
-		}
-		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {
-			fail(403, "source_access_changed")
-			return
-		}
-		maxTokens := k.MaxAnswerTokens
-		if maxTokens == 0 {
-			maxTokens = 1024
-		}
-		answer, err = g.Generate(ctx, k.AnswerModel, input.Query, chunks, maxTokens)
-		if err != nil {
-			fail(502, "answer_generation_failed")
-			return
-		}
-		cited := make([]rag.Chunk, 0, len(answer.Citations))
-		for _, id := range answer.Citations {
-			for _, chunk := range chunks {
-				if chunk.ID == id {
-					cited = append(cited, chunk)
-					break
-				}
-			}
-		}
-		// Reauthorize all model inputs, not merely the citations: an answer can be
-		// influenced by uncited evidence whose source was revoked during generation.
-		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {
-			fail(403, "source_access_changed")
-			return
-		}
-		g.GroundingModel = k.GroundingModel
-		threshold := k.GroundingThresholdPercent
-		if threshold == 0 {
-			threshold = 90
-		}
-		if err = g.Grounding(ctx, answer.Text, cited, threshold); err != nil {
-			if errors.Is(err, rag.ErrUngrounded) {
-				fail(422, "answer_not_grounded")
-			} else {
-				fail(502, "grounding_unavailable")
-			}
-			return
-		}
-		if err = s.Index.Reauthorize(ctx, p, k.Name, chunks, time.Now); err != nil {
-			fail(403, "source_access_changed")
-			return
-		}
-		current, loadErr := s.Knowledge()
-		if loadErr != nil || current != k {
-			fail(503, "knowledge_changed")
-			return
-		}
-	}
-	// Record authorization decisions before releasing any source content. These
-	// events do not claim the client received a response. Each chunk has its own
-	// metadata-only event; partial append failure cannot release a partial body.
-	for _, chunk := range chunks {
-		if err = record("source", chunk.ID, "authorized"); err != nil {
-			fail(503, "audit_unavailable")
-			return
-		}
-	}
-	if err = record("release", k.Name, "authorized"); err != nil {
-		fail(503, "audit_unavailable")
-		return
-	}
-	if ctx.Err() != nil {
-		fail(503, "request_expired")
-		return
-	}
-	current, loadErr := s.Knowledge()
-	if loadErr != nil || current != k {
-		fail(503, "knowledge_changed")
-		return
-	}
-	// Recheck immediately before serialization so request latency cannot extend
-	// an ACL lease. Do not stream partial results before all checks succeed.
-	now := time.Now().UTC()
-	ids := make([]string, 0, len(chunks))
-	for _, chunk := range chunks {
-		if rag.Authorize(p, k.Name, chunk.ACL, now) != nil {
-			fail(403, "authorization_expired")
-			return
-		}
-		ids = append(ids, chunk.ID)
-	}
-	if s.Logger != nil {
-		event := "knowledge_search"
-		if answerRequested {
-			event = "knowledge_answer"
-		}
-		s.Logger.InfoContext(ctx, event, "tenant", s.Tenant, "subject", p.Subject, "knowledge_base", k.Name, "chunk_ids", ids)
-	}
-	if answerRequested {
-		_ = json.NewEncoder(w).Encode(answer)
-		return
-	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"chunks": chunks})
+	call := knowledgeCall{server: s, writer: w, principal: p, knowledge: k, input: input, answerRequested: answerRequested, record: record, fail: fail, gateway: rag.Gateway{Client: gateway, EmbeddingModel: k.EmbeddingModel, Dimensions: k.Dimensions}}
+	call.run(ctx)
 }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
@@ -259,11 +131,11 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	k, err := s.Knowledge()
 	if s.Audit == nil || err != nil || k.Name == "" || k.Suspended || k.Dimensions < 1 || k.Dimensions > 65536 || k.EmbeddingModel == "" {
-		http.Error(w, "not ready", 503)
+		http.Error(w, "not ready", http.StatusServiceUnavailable)
 		return
 	}
 	if err = s.Index.CheckCollection(ctx, rag.CollectionConfig{Dimensions: k.Dimensions, Replicas: 3, WriteConsistency: 2}); err != nil {
-		http.Error(w, "not ready", 503)
+		http.Error(w, "not ready", http.StatusServiceUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusOK)

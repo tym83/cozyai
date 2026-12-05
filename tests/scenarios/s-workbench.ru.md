@@ -25,7 +25,7 @@ Unit-тесты не заменяют уничтожение ключей S3 и�
   gVisor/Kata и CNI: 100 обращений к DNS, metadata, gateway и источникам — 0 успехов.
   Docker network=none не доказывает работу Kubernetes NetworkPolicy.
 
-Исполняемый стендовый драйвер: `go run ./tests/e2e --config ... --kubeconfig ...
+Исполняемый стендовый драйвер: `go run ./cmd/workbench-e2e --config ... --kubeconfig ...
 --context ...`. Пороги: 200 успешных baseline-соединений (100 до/100 после), 100 отказов из sandbox,
 разбор открытого Unicode-fixture <=185 с, подтверждённое удаление namespace
 <=60 с. Валидация конфигурации покрыта unit-тестами; реальный стендовый запуск

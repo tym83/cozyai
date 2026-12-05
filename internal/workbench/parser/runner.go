@@ -3,20 +3,23 @@ package parser
 import (
 	"context"
 	"errors"
-	"github.com/tym83/cozyai/internal/workbench/rag"
+	"fmt"
 	"io"
 	"reflect"
 	"strings"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/workload"
+	"github.com/tym83/cozyai/internal/workbench/rag"
+
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	nodev1 "k8s.io/api/node/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 // Runner is used by trusted staging/orchestration, not by the parser image.
@@ -24,29 +27,31 @@ import (
 type Runner struct{ Resolver workload.ClusterResolver }
 
 func (r Runner) destination(ctx context.Context, c Config) (client.Client, Plan, error) {
-	return r.resolve(ctx, c, true)
+	cl, p, err := r.resolve(ctx, c)
+	if err != nil {
+		return nil, p, err
+	}
+	var runtime nodev1.RuntimeClass
+	if err := cl.Get(ctx, client.ObjectKey{Name: c.RuntimeClass}, &runtime); err != nil {
+		return nil, p, err
+	}
+	if runtime.Handler != "runsc" && runtime.Handler != "kata" && !strings.HasPrefix(runtime.Handler, "kata-") {
+		return nil, p, errors.New("parser requires gVisor or Kata runtime handler")
+	}
+	return cl, p, nil
 }
-func (r Runner) resolve(ctx context.Context, c Config, checkRuntime bool) (client.Client, Plan, error) {
+
+func (r Runner) resolve(ctx context.Context, c Config) (client.Client, Plan, error) {
 	p, err := Build(c)
 	if err != nil {
 		return nil, p, err
 	}
 	cl, err := r.Resolver.Resolve(ctx, c.Tenant)
 	if err != nil {
-		return nil, p, err
+		return nil, p, fmt.Errorf("runner: resolve: %w", err)
 	}
-	if cl.Kind != workload.KindAppCluster || cl.TenantNamespace != c.Tenant {
+	if cl == nil || cl.Client == nil || cl.Kind != workload.KindAppCluster || cl.TenantNamespace != c.Tenant {
 		return nil, p, errors.New("parser requires organization AppCluster")
-	}
-	if !checkRuntime {
-		return cl.Client, p, nil
-	}
-	var runtime nodev1.RuntimeClass
-	if err := cl.Client.Get(ctx, client.ObjectKey{Name: c.RuntimeClass}, &runtime); err != nil {
-		return nil, p, err
-	}
-	if runtime.Handler != "runsc" && runtime.Handler != "kata" && !strings.HasPrefix(runtime.Handler, "kata-") {
-		return nil, p, errors.New("parser requires gVisor or Kata runtime handler")
 	}
 	return cl.Client, p, nil
 }
@@ -60,9 +65,12 @@ func (r Runner) Prepare(ctx context.Context, c Config) (string, error) {
 	}
 	objects := append([]client.Object{p.Namespace}, p.Prepare...)
 	for _, obj := range objects {
-		current := obj.DeepCopyObject().(client.Object)
+		current, ok := obj.DeepCopyObject().(client.Object)
+		if !ok {
+			return "", errors.New("invalid parser resource type")
+		}
 		err = cl.Get(ctx, client.ObjectKeyFromObject(obj), current)
-		if err == nil && (current.GetLabels()[OwnerLabel] != p.Namespace.Labels[OwnerLabel] || current.GetLabels()[api.LabelManaged] != "true") {
+		if err == nil && (current.GetLabels()[OwnerLabel] != p.Namespace.Labels[OwnerLabel] || current.GetLabels()[api.LabelManaged] != labelTrue) {
 			return "", errors.New("parser resource ownership conflict")
 		}
 		if err != nil && !apierrors.IsNotFound(err) {
@@ -78,6 +86,7 @@ func (r Runner) Prepare(ctx context.Context, c Config) (string, error) {
 	return p.Namespace.Name, nil
 }
 
+// Start creates the immutable parser Job after checking live isolation resources.
 func (r Runner) Start(ctx context.Context, c Config) (*batchv1.Job, error) {
 	cl, p, err := r.destination(ctx, c)
 	if err != nil {
@@ -96,17 +105,21 @@ func (r Runner) Start(ctx context.Context, c Config) (*batchv1.Job, error) {
 	if err := cl.List(ctx, &policies, client.InNamespace(ns.Name)); err != nil {
 		return nil, err
 	}
-	if len(policies.Items) != 1 || policies.Items[0].Labels[OwnerLabel] != ns.Labels[OwnerLabel] || !reflect.DeepEqual(policies.Items[0].Spec, p.Prepare[0].(*netv1.NetworkPolicy).Spec) {
+	expectedPolicy, ok := p.Prepare[0].(*netv1.NetworkPolicy)
+	if !ok {
+		return nil, errors.New("invalid parser isolation plan")
+	}
+	if len(policies.Items) != 1 || policies.Items[0].Labels[OwnerLabel] != ns.Labels[OwnerLabel] || !reflect.DeepEqual(policies.Items[0].Spec, expectedPolicy.Spec) {
 		return nil, errors.New("parser network isolation changed")
 	}
 	var sa corev1.ServiceAccount
-	if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: "parser"}, &sa); err != nil {
+	if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: parserName}, &sa); err != nil {
 		return nil, err
 	}
 	if sa.Labels[OwnerLabel] != ns.Labels[OwnerLabel] || sa.AutomountServiceAccountToken == nil || *sa.AutomountServiceAccountToken || len(sa.Secrets) > 0 || len(sa.ImagePullSecrets) > 0 {
 		return nil, errors.New("parser service account changed")
 	}
-	for _, name := range []string{"input", "output"} {
+	for _, name := range []string{inputVolumeName, outputVolumeName} {
 		var pvc corev1.PersistentVolumeClaim
 		if err := cl.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: name}, &pvc); err != nil {
 			return nil, err
@@ -158,7 +171,7 @@ func (r Runner) Result(ctx context.Context, c Config, output io.Reader, acl rag.
 // Cleanup removes only the per-attempt namespace after the trusted orchestrator
 // has consumed/discarded the result. No organization namespace is a valid target.
 func (r Runner) Cleanup(ctx context.Context, c Config) error {
-	cl, p, err := r.resolve(ctx, c, false)
+	cl, p, err := r.resolve(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -166,7 +179,7 @@ func (r Runner) Cleanup(ctx context.Context, c Config) error {
 	if err := cl.Get(ctx, client.ObjectKeyFromObject(p.Namespace), &ns); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	if ns.Labels[OwnerLabel] != p.Namespace.Labels[OwnerLabel] || ns.Labels[api.LabelTenant] != c.Tenant || ns.Labels[api.LabelManaged] != "true" {
+	if ns.Labels[OwnerLabel] != p.Namespace.Labels[OwnerLabel] || ns.Labels[api.LabelTenant] != c.Tenant || ns.Labels[api.LabelManaged] != labelTrue {
 		return errors.New("parser namespace ownership conflict")
 	}
 	return cl.Delete(ctx, &ns, client.Preconditions{UID: &ns.UID, ResourceVersion: &ns.ResourceVersion})

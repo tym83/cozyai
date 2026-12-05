@@ -10,12 +10,13 @@ import (
 	"io"
 	"os"
 
-	"github.com/tym83/cozyai/internal/workbench/parser"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/workbench/parser"
 )
 
 func main() {
@@ -24,6 +25,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	path := flag.String("config", "", "Trusted parser attempt JSON file")
 	phase := flag.String("phase", "prepare", "Render prepare resources or run Job (prepare|run)")
@@ -49,7 +51,7 @@ func run() error {
 	}
 	plan, err := parser.Build(config)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench-parser-plan: build: %w", err)
 	}
 	var objects []client.Object
 	switch *phase {
@@ -71,5 +73,8 @@ func run() error {
 	}
 	out := json.NewEncoder(os.Stdout)
 	out.SetIndent("", "  ")
-	return out.Encode(list)
+	if operationErr := out.Encode(list); operationErr != nil {
+		return fmt.Errorf("workbench-parser-plan: encode: %w", operationErr)
+	}
+	return nil
 }

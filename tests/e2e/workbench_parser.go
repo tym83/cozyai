@@ -1,7 +1,7 @@
-// Run only against an explicitly authorized, disposable workbench-e2e tenant.
+// Package workbenche2e implements the authorized disposable parser stand driver.
 // This driver stages public fixtures and verifies the actual AppCluster sandbox
 // and CNI. It never accepts customer documents, source keys or model weights.
-package main
+package workbenche2e
 
 import (
 	"context"
@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tym83/cozyai/internal/workbench/parser"
-	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
@@ -27,6 +25,9 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/workbench/parser"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 const fixtureText = "# Workbench public acceptance fixture\n\nDocument parser boundary проверка қазақша.\n"
@@ -55,24 +56,27 @@ func validate(c fixtureConfig) error {
 		return errors.New("driver accepts only its public fixture digest")
 	}
 	_, err := parser.Build(c.Parser)
-	return err
+	if operationErr := err; operationErr != nil {
+		return fmt.Errorf("workbench parser: build: %w", operationErr)
+	}
+	return nil
 }
 
-func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, `{"scenario":"S2-S4-parser-stand","passed":false}`)
-		os.Exit(1)
+// Run executes the authorized parser stand driver with explicit arguments.
+func Run(args []string) error {
+	flags := flag.NewFlagSet("workbench-e2e", flag.ContinueOnError)
+	configFile := flags.String("config", "", "Private fixture JSON file")
+	kubeconfig := flags.String("kubeconfig", "", "Management kubeconfig path (required)")
+	contextName := flags.String("context", "", "Explicit management context (required)")
+	printDigest := flags.Bool("fixture-digest", false, "Print the public fixture SHA-256 and exit")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("parse stand arguments: %w", err)
 	}
-}
-func run() error {
-	configFile := flag.String("config", "", "Private fixture JSON file")
-	kubeconfig := flag.String("kubeconfig", "", "Management kubeconfig path (required)")
-	contextName := flag.String("context", "", "Explicit management context (required)")
-	printDigest := flag.Bool("fixture-digest", false, "Print the public fixture SHA-256 and exit")
-	flag.Parse()
 	if *printDigest {
 		sum := sha256.Sum256([]byte(fixtureText))
-		fmt.Println(hex.EncodeToString(sum[:]))
+		if _, err := fmt.Fprintln(os.Stdout, hex.EncodeToString(sum[:])); err != nil {
+			return fmt.Errorf("write fixture digest: %w", err)
+		}
 		return nil
 	}
 	if *kubeconfig == "" || *contextName == "" {
@@ -80,14 +84,14 @@ func run() error {
 	}
 	f, err := os.Open(*configFile)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench parser: open: %w", err)
 	}
 	defer f.Close()
 	decoder := json.NewDecoder(io.LimitReader(f, 65537))
 	decoder.DisallowUnknownFields()
 	var c fixtureConfig
 	if err := decoder.Decode(&c); err != nil {
-		return err
+		return fmt.Errorf("workbench parser: decode: %w", err)
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
@@ -99,7 +103,7 @@ func run() error {
 	loading := &clientcmd.ClientConfigLoadingRules{ExplicitPath: *kubeconfig}
 	restConfig, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loading, &clientcmd.ConfigOverrides{CurrentContext: *contextName}).ClientConfig()
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench parser: client config: %w", err)
 	}
 	management, err := client.New(restConfig, client.Options{Scheme: scheme.Scheme})
 	if err != nil {
@@ -115,11 +119,11 @@ func exercise(ctx context.Context, c fixtureConfig, resolver workload.ClusterRes
 	runner := parser.Runner{Resolver: resolver}
 	cluster, err := resolver.Resolve(ctx, c.Parser.Tenant)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench parser: resolve: %w", err)
 	}
 	plan, err := parser.Build(c.Parser)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench parser: build: %w", err)
 	}
 	// An existing attempt is not a disposable fixture we may adopt or clean up.
 	var existing corev1.Namespace
@@ -135,7 +139,7 @@ func exercise(ctx context.Context, c fixtureConfig, resolver workload.ClusterRes
 		if cleanupDone {
 			return
 		}
-		cleanupCtx, stop := context.WithTimeout(context.Background(), 60*time.Second)
+		cleanupCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer stop()
 		if err := runner.Cleanup(cleanupCtx, c.Parser); err != nil {
 			resultErr = errors.New("fixture cleanup failed")
@@ -143,51 +147,9 @@ func exercise(ctx context.Context, c fixtureConfig, resolver workload.ClusterRes
 	}()
 	namespace, err := runner.Prepare(ctx, c.Parser)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench parser: prepare: %w", err)
 	}
-	// First demonstrate every target is reachable from this exact sandbox image
-	// and runtime. Only the public probe pod receives this temporary exception.
-	policy := &netv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: namespace}, Spec: netv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"ai.aenix.io/parser-probe": "baseline"}}, PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeEgress}}}
-	for _, target := range c.Targets {
-		ip := netip.MustParseAddr(target.IP)
-		bits := 128
-		if ip.Is4() {
-			bits = 32
-		}
-		port := intstr.FromInt32(target.Port)
-		tcp := corev1.ProtocolTCP
-		policy.Spec.Egress = append(policy.Spec.Egress, netv1.NetworkPolicyEgressRule{To: []netv1.NetworkPolicyPeer{{IPBlock: &netv1.IPBlock{CIDR: netip.PrefixFrom(ip, bits).String()}}}, Ports: []netv1.NetworkPolicyPort{{Port: &port, Protocol: &tcp}}})
-	}
-	if err := cluster.Client.Create(ctx, policy); err != nil {
-		return err
-	}
-	targets, _ := json.Marshal(c.Targets)
-	baseline := probe(plan, "baseline", networkProbe, "allow", string(targets))
-	baseline.Labels["ai.aenix.io/parser-probe"] = "baseline"
-	if err := executePod(ctx, cluster.Client, baseline); err != nil {
-		return errors.New("network positive baseline failed")
-	}
-	if err := cluster.Client.Delete(ctx, policy); err != nil {
-		return err
-	}
-	// A newly created probe must have no allow exception. Its 100 failures cannot
-	// be explained by a missing route/runtime/target because the baseline passed.
-	denied := probe(plan, "denied", networkProbe, "deny", string(targets))
-	if err := executePod(ctx, cluster.Client, denied); err != nil {
-		return errors.New("parser egress was not denied")
-	}
-	// Re-establish the positive control after the denial window so a target
-	// outage cannot be counted as proof of policy enforcement.
-	policy = &netv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "baseline", Namespace: namespace}, Spec: *policy.Spec.DeepCopy()}
-	if err := cluster.Client.Create(ctx, policy); err != nil {
-		return err
-	}
-	baselineAfter := probe(plan, "baseline-after", networkProbe, "allow", string(targets))
-	baselineAfter.Labels["ai.aenix.io/parser-probe"] = "baseline"
-	if err := executePod(ctx, cluster.Client, baselineAfter); err != nil {
-		return errors.New("post-denial positive baseline failed")
-	}
-	if err := cluster.Client.Delete(ctx, policy); err != nil {
+	if err := exerciseNetwork(ctx, cluster.Client, plan, c.Targets); err != nil {
 		return err
 	}
 	writer := probe(plan, "stage", `from pathlib import Path; import sys; Path('/input/source.md').write_text(sys.argv[1],encoding='utf-8')`, fixtureText)
@@ -200,32 +162,11 @@ func exercise(ctx context.Context, c fixtureConfig, resolver workload.ClusterRes
 	}
 	job, err := runner.Start(ctx, c.Parser)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench parser: start: %w", err)
 	}
-	start := time.Now()
-	if err := wait(ctx, func() (bool, error) {
-		var live batchv1.Job
-		if err := cluster.Client.Get(ctx, client.ObjectKeyFromObject(job), &live); err != nil {
-			return false, err
-		}
-		for _, condition := range live.Status.Conditions {
-			if condition.Status == corev1.ConditionTrue {
-				if condition.Type == batchv1.JobFailed {
-					return false, errors.New("parser job failed")
-				}
-				if condition.Type == batchv1.JobComplete {
-					return true, nil
-				}
-			}
-		}
-		return false, nil
-	}); err != nil {
+	seconds, err := waitParserJob(ctx, cluster.Client, job)
+	if err != nil {
 		return err
-	}
-	seconds := time.Since(start).Seconds()
-	// Bound includes scheduling/image pulling and five seconds termination grace.
-	if seconds > 185 {
-		return errors.New("parser Job exceeded 185 seconds")
 	}
 	reader := probe(plan, "verify", `import json; from pathlib import Path; import sys
 r=json.loads(Path('/output/result.json').read_text())
@@ -241,10 +182,10 @@ assert 'қазақша' in r['text'] and 'проверка' in r['text']
 		return errors.New("parser output verification failed")
 	}
 	// Do not report success until the disposable namespace has actually gone.
-	cleanupCtx, stopCleanup := context.WithTimeout(context.Background(), 60*time.Second)
+	cleanupCtx, stopCleanup := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer stopCleanup()
 	if err := runner.Cleanup(cleanupCtx, c.Parser); err != nil {
-		return err
+		return fmt.Errorf("workbench parser: cleanup: %w", err)
 	}
 	if err := wait(cleanupCtx, func() (bool, error) {
 		var ns corev1.Namespace
@@ -255,7 +196,10 @@ assert 'қазақша' in r['text'] and 'проверка' in r['text']
 	}
 	cleanupDone = true
 	// Result includes only aggregate measurements, never document or credential data.
-	return json.NewEncoder(output).Encode(map[string]any{"scenario": "S2-S4-parser-stand", "passed": true, "baseline_connections": 200, "denied_connections": 100, "unauthorized_connections": 0, "parser_seconds": seconds, "cleanup": "verified"})
+	if operationErr := json.NewEncoder(output).Encode(map[string]any{"scenario": "S2-S4-parser-stand", "passed": true, "baseline_connections": 200, "denied_connections": 100, "unauthorized_connections": 0, "parser_seconds": seconds, "cleanup": "verified"}); operationErr != nil {
+		return fmt.Errorf("workbench parser: encode: %w", operationErr)
+	}
+	return nil
 }
 
 const networkProbe = `import json,socket,sys
@@ -278,6 +222,7 @@ func probe(p parser.Plan, name, script string, args ...string) *corev1.Pod {
 	pod.Spec.ActiveDeadlineSeconds = &seconds
 	return pod
 }
+
 func executePod(ctx context.Context, cl client.Client, pod *corev1.Pod) error {
 	if err := cl.Create(ctx, pod); err != nil {
 		return err
@@ -303,6 +248,7 @@ func executePod(ctx context.Context, cl client.Client, pod *corev1.Pod) error {
 		return err != nil && client.IgnoreNotFound(err) == nil, client.IgnoreNotFound(err)
 	})
 }
+
 func wait(ctx context.Context, check func() (bool, error)) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -316,8 +262,89 @@ func wait(ctx context.Context, check func() (bool, error)) error {
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			if operationErr := ctx.Err(); operationErr != nil {
+				return fmt.Errorf("workbench parser: err: %w", operationErr)
+			}
+			return nil
 		case <-ticker.C:
 		}
 	}
+}
+
+func exerciseNetwork(ctx context.Context, cl client.Client, plan parser.Plan, targets []destination) error {
+	// First demonstrate every target is reachable from this exact sandbox image
+	// and runtime. Only the public probe pod receives this temporary exception.
+	policy := &netv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: baselineStage, Namespace: plan.Namespace.Name}, Spec: netv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"ai.aenix.io/parser-probe": baselineStage}}, PolicyTypes: []netv1.PolicyType{netv1.PolicyTypeEgress}}}
+	for _, target := range targets {
+		ip := netip.MustParseAddr(target.IP)
+		bits := 128
+		if ip.Is4() {
+			bits = 32
+		}
+		port := intstr.FromInt32(target.Port)
+		tcp := corev1.ProtocolTCP
+		policy.Spec.Egress = append(policy.Spec.Egress, netv1.NetworkPolicyEgressRule{To: []netv1.NetworkPolicyPeer{{IPBlock: &netv1.IPBlock{CIDR: netip.PrefixFrom(ip, bits).String()}}}, Ports: []netv1.NetworkPolicyPort{{Port: &port, Protocol: &tcp}}})
+	}
+	if err := cl.Create(ctx, policy); err != nil {
+		return err
+	}
+	targetsJSON, _ := json.Marshal(targets)
+	baseline := probe(plan, baselineStage, networkProbe, "allow", string(targetsJSON))
+	baseline.Labels["ai.aenix.io/parser-probe"] = baselineStage
+	if err := executePod(ctx, cl, baseline); err != nil {
+		return errors.New("network positive baseline failed")
+	}
+	if err := cl.Delete(ctx, policy); err != nil {
+		return err
+	}
+	// A newly created probe must have no allow exception. Its 100 failures cannot
+	// be explained by a missing route/runtime/target because the baseline passed.
+	denied := probe(plan, "denied", networkProbe, "deny", string(targetsJSON))
+	if err := executePod(ctx, cl, denied); err != nil {
+		return errors.New("parser egress was not denied")
+	}
+	// Re-establish the positive control after the denial window so a target
+	// outage cannot be counted as proof of policy enforcement.
+	policy = &netv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: baselineStage, Namespace: plan.Namespace.Name}, Spec: *policy.Spec.DeepCopy()}
+	if err := cl.Create(ctx, policy); err != nil {
+		return err
+	}
+	baselineAfter := probe(plan, "baseline-after", networkProbe, "allow", string(targetsJSON))
+	baselineAfter.Labels["ai.aenix.io/parser-probe"] = baselineStage
+	if err := executePod(ctx, cl, baselineAfter); err != nil {
+		return errors.New("post-denial positive baseline failed")
+	}
+	if err := cl.Delete(ctx, policy); err != nil {
+		return err
+	}
+	return nil
+}
+
+func waitParserJob(ctx context.Context, cl client.Client, job *batchv1.Job) (float64, error) {
+	start := time.Now()
+	if err := wait(ctx, func() (bool, error) {
+		var live batchv1.Job
+		if err := cl.Get(ctx, client.ObjectKeyFromObject(job), &live); err != nil {
+			return false, err
+		}
+		for _, condition := range live.Status.Conditions {
+			if condition.Status == corev1.ConditionTrue {
+				if condition.Type == batchv1.JobFailed {
+					return false, errors.New("parser job failed")
+				}
+				if condition.Type == batchv1.JobComplete {
+					return true, nil
+				}
+			}
+		}
+		return false, nil
+	}); err != nil {
+		return 0, err
+	}
+	seconds := time.Since(start).Seconds()
+	// Bound includes scheduling/image pulling and five seconds termination grace.
+	if seconds > 185 {
+		return 0, errors.New("parser Job exceeded 185 seconds")
+	}
+	return seconds, nil
 }

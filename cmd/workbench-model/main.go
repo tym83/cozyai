@@ -37,7 +37,7 @@ func execute(args []string, output io.Writer) error {
 	tier := flags.String("tier", "", "AEP organization tier (prod|nonprod); approval mode only")
 	justification := flags.String("justification", "", "Human justification; approval mode only")
 	if err := flags.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("workbench-model: parse: %w", err)
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
@@ -51,11 +51,11 @@ func execute(args []string, output io.Writer) error {
 		c := registry.Client{BaseURL: *endpoint, Token: os.Getenv("MLFLOW_TRACKING_TOKEN")}
 		v, err := c.Get(context.Background(), *name, *version)
 		if err != nil {
-			return err
+			return fmt.Errorf("workbench-model: get: %w", err)
 		}
 		result, err = registry.Candidate(v, *namespace, *target)
 		if err != nil {
-			return err
+			return fmt.Errorf("workbench-model: candidate: %w", err)
 		}
 	case "approval":
 		if *endpoint != "" || *name != "" || *version != "" || *namespace != "" || *target != "" {
@@ -67,14 +67,17 @@ func execute(args []string, output io.Writer) error {
 		}
 		result, err = registry.ApprovalPayload(m, *org, *tier, *justification)
 		if err != nil {
-			return err
+			return fmt.Errorf("workbench-model: approval payload: %w", err)
 		}
 	default:
 		return errors.New("mode must be candidate or approval")
 	}
 	enc := json.NewEncoder(output)
 	enc.SetIndent("", "  ")
-	return enc.Encode(result)
+	if operationErr := enc.Encode(result); operationErr != nil {
+		return fmt.Errorf("workbench-model: encode: %w", operationErr)
+	}
+	return nil
 }
 
 func readScannedModel(path string) (*api.Model, error) {

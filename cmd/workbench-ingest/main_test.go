@@ -1,8 +1,9 @@
 package main
 
 import (
-	"github.com/tym83/cozyai/internal/workload"
 	"testing"
+
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func TestLocalResolverRejectsForeignTenantAndCluster(t *testing.T) {

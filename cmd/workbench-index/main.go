@@ -22,6 +22,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	endpoint := flag.String("qdrant", "", "Organization Qdrant HTTPS endpoint")
 	collection := flag.String("collection", "", "Immutable knowledge collection name")
@@ -34,21 +35,28 @@ func run() error {
 	flag.Parse()
 	material, err := os.ReadFile(*keyPath)
 	if err != nil {
-		return errors.New("Qdrant writer key unavailable")
+		return errors.New("qdrant writer key unavailable")
 	}
 	key := strings.TrimSpace(string(material))
 	if key == "" {
-		return errors.New("Qdrant writer key is empty")
+		return errors.New("qdrant writer key is empty")
 	}
 	certificate, err := tls.LoadX509KeyPair(*certPath, *certKeyPath)
 	if err != nil {
 		return errors.New("mTLS credentials unavailable")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return errors.New("default HTTP transport unavailable")
+	}
+	transport := base.Clone()
 	defer transport.CloseIdleConnections()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
 	q := rag.Qdrant{Collection: *collection, Client: rag.JSONClient{BaseURL: *endpoint, APIKey: key, Transport: transport}}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	return q.EnsureCollection(ctx, rag.CollectionConfig{Dimensions: *dimensions, Replicas: *replicas, WriteConsistency: *consistency})
+	if operationErr := q.EnsureCollection(ctx, rag.CollectionConfig{Dimensions: *dimensions, Replicas: *replicas, WriteConsistency: *consistency}); operationErr != nil {
+		return fmt.Errorf("workbench-index: ensure collection: %w", operationErr)
+	}
+	return nil
 }

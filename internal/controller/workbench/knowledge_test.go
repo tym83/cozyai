@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/workload"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -20,14 +18,20 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func runtimeFixture() KnowledgeRuntime {
+	//nolint:gosec // These are Kubernetes Secret resource names, not credential material.
 	return KnowledgeRuntime{AuditURL: "https://audit.example/cozyai", AuditTokenSecret: "audit-token", AuditStorageClass: "encrypted", Image: "registry.example/workbench@sha256:" + strings.Repeat("a", 64), GatewayURL: "https://gateway.example/v1", QdrantURL: "https://qdrant.example:6333", IssuerURL: "https://id.example/realms/bank", Audience: "gateway", Group: "bank-users", ReadKeySecret: "qdrant-reader", WriteKeySecret: "qdrant-writer", ServingTLSSecret: "serving-tls", ClientTLSSecret: "client-tls", TrustBundleSecret: "trust", Egress: []api.WorkbenchEgress{{CIDR: "192.0.2.1/32", Port: 443}}}
 }
+
 func knowledgeFixture() *api.AIKnowledgeBase {
 	return &api.AIKnowledgeBase{ObjectMeta: metav1.ObjectMeta{Name: "policies", Namespace: "tenant-bank", UID: "knowledge-one", Generation: 1}, Spec: api.AIKnowledgeBaseSpec{AISystem: "risk", Dimensions: 1024, EmbeddingModel: "embed", GroundingModel: "judge", AnswerModel: "answer"}}
 }
+
 func TestProviderRuntimeValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -61,6 +65,7 @@ func TestProviderRuntimeValidation(t *testing.T) {
 		t.Fatal("trailing config accepted")
 	}
 }
+
 func TestKnowledgeRenderSeparatesWriter(t *testing.T) {
 	k := knowledgeFixture()
 	c := runtimeFixture()
@@ -91,6 +96,7 @@ func TestKnowledgeRenderSeparatesWriter(t *testing.T) {
 		t.Fatal("new knowledge incarnation reused old collection")
 	}
 }
+
 func TestKnowledgeLifecycle(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = api.AddToScheme(scheme)

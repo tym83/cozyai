@@ -35,6 +35,7 @@ func TestGatewayMeteringTokenAndEmbeddingOrder(t *testing.T) {
 		t.Fatal("invalid dimensions accepted")
 	}
 }
+
 func TestSearchPrefiltersAndRejectsIndexDisclosure(t *testing.T) {
 	now := time.Now().UTC()
 	p := Principal{Tenant: "bank", Subject: "u", Groups: []string{"risk"}, ValidUntil: now.Add(time.Hour)}
@@ -63,6 +64,7 @@ func TestSearchPrefiltersAndRejectsIndexDisclosure(t *testing.T) {
 		t.Fatal("index leaked another tenant")
 	}
 }
+
 func TestHTTPFailClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -72,7 +74,7 @@ func TestHTTPFailClosed(t *testing.T) {
 		{"redirect", 302, ""}, {"unavailable", 503, "secret token in error"}, {"malformed", 200, "not JSON"}, {"oversized", 200, strings.Repeat("x", (8<<20)+1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Location", "https://evil.invalid")
 				w.WriteHeader(tc.code)
 				_, _ = w.Write([]byte(tc.body))
@@ -91,6 +93,7 @@ func TestHTTPFailClosed(t *testing.T) {
 		t.Fatal("cleartext allowed")
 	}
 }
+
 func TestIngestionRejectsStaleACL(t *testing.T) {
 	q := Qdrant{Collection: "bank"}
 	now := time.Now()

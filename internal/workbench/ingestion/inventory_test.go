@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 )
 
@@ -18,6 +19,7 @@ type inventoryFixture struct {
 func (f *inventoryFixture) BeginDiscovery(context.Context, string, string, string) (DiscoveryCheckpoint, error) {
 	return f.c, f.beginErr
 }
+
 func (f *inventoryFixture) CommitDiscovery(_ context.Context, _ DiscoveryCheckpoint, refs []connectors.Reference, next string, interval int) error {
 	f.commits++
 	if len(refs) != 1 || next != "next" || interval != 300 {
@@ -25,6 +27,7 @@ func (f *inventoryFixture) CommitDiscovery(_ context.Context, _ DiscoveryCheckpo
 	}
 	return f.commitErr
 }
+
 func (f *inventoryFixture) Discover(_ context.Context, after string, limit int) ([]connectors.Reference, string, error) {
 	f.discoveries++
 	if after != "cursor" || limit != 1000 {
@@ -32,6 +35,7 @@ func (f *inventoryFixture) Discover(_ context.Context, after string, limit int) 
 	}
 	return []connectors.Reference{{Key: "document", Revision: "v1"}}, "next", f.sourceErr
 }
+
 func TestInventory(t *testing.T) {
 	for _, name := range []string{"success", "not-due", "foreign", "source-error", "config-change", "commit-error", "cancelled"} {
 		t.Run(name, func(t *testing.T) {

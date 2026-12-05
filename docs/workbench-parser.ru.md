@@ -95,8 +95,8 @@ digest, неизменяемость результата, отсутствие 
 `tests/e2e/workbench_parser.go` проверяет реальные CNI и sandbox runtime:
 
 ```sh
-GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e --fixture-digest
-GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e \
+GOFLAGS=-p=2 nice -n 10 go run ./cmd/workbench-e2e --fixture-digest
+GOFLAGS=-p=2 nice -n 10 go run ./cmd/workbench-e2e \
   --kubeconfig /secure/management.kubeconfig --context approved-management \
   --config /secure/parser-stand.json
 ```

@@ -22,10 +22,15 @@ func TestJupyterChartRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(values, data, 0600); err != nil {
+	if err = os.WriteFile(values, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("helm", "template", "notebooks", chart, "--namespace", "tenant-bank", "-f", values)
+	chart, err = filepath.Abs(chart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // The absolute fixture chart path cannot become a flag and is passed without a shell.
+	cmd := exec.CommandContext(t.Context(), "helm", "template", "notebooks", chart, "--namespace", "tenant-bank", "-f", values)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

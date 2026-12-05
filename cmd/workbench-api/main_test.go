@@ -5,16 +5,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"testing"
 	"time"
 
 	"github.com/tym83/cozyai/internal/audit"
-	"path/filepath"
-	"testing"
 )
 
 func TestAuditConfiguration(t *testing.T) {
 	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte("audit-token\n"), 0600); err != nil {
+	if err := os.WriteFile(token, []byte("audit-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, endpoint := range []string{"", "http://audit.example", "https://user:secret@audit.example", "https://audit.example?token=secret", "https://audit.example#fragment"} {
@@ -25,7 +25,7 @@ func TestAuditConfiguration(t *testing.T) {
 	if _, err := newAudit(t.TempDir(), "https://audit.example/cozyai", token); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(token, []byte("token\nInjected"), 0600); err != nil {
+	if err := os.WriteFile(token, []byte("token\nInjected"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := newAudit(t.TempDir(), "https://audit.example", token); err == nil {
@@ -39,7 +39,7 @@ func TestAuditConfiguration(t *testing.T) {
 func TestAuditSingleWriter(t *testing.T) {
 	dir := t.TempDir()
 	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte("token"), 0600); err != nil {
+	if err := os.WriteFile(token, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := newAudit(dir, "https://audit.example", token)
@@ -81,10 +81,10 @@ func TestReplayRetainedAudit(t *testing.T) {
 			ids = append(ids, e.ID)
 		}
 		if fail {
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(204)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer receiver.Close()
 	previous := http.DefaultTransport
@@ -92,7 +92,7 @@ func TestReplayRetainedAudit(t *testing.T) {
 	defer func() { http.DefaultTransport = previous }()
 	dir := t.TempDir()
 	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte("recovery-token"), 0600); err != nil {
+	if err := os.WriteFile(token, []byte("recovery-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := newAudit(dir, receiver.URL, token)

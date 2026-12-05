@@ -22,7 +22,7 @@ func TestGrounding(t *testing.T) {
 		{"out of range", `{"supported_percent":101,"citations":["c"]}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": tc.response}}}})
 			}))
 			defer s.Close()
@@ -41,7 +41,7 @@ func TestGroundingRejectsIncompleteOrRefusedJudgment(t *testing.T) {
 		`{"choices":[{"finish_reason":"stop","message":{"refusal":"refused","content":"{\"supported_percent\":100,\"citations\":[\"c\"]}"}}]}`,
 		`{"choices":[{"finish_reason":"stop","message":{"tool_calls":[{}],"content":"{\"supported_percent\":100,\"citations\":[\"c\"]}"}}]}`,
 	} {
-		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(envelope)) }))
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(envelope)) }))
 		g := Gateway{Client: JSONClient{BaseURL: server.URL, Token: "user", Transport: server.Client().Transport}, GroundingModel: "judge"}
 		if err := g.Grounding(t.Context(), "claim", []Chunk{{ID: "c", Text: "source"}}, 90); err == nil {
 			t.Error("unsafe judgment accepted")

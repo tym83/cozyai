@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tym83/cozyai/internal/workbench/parser"
-	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
@@ -22,6 +20,9 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/tym83/cozyai/internal/workbench/parser"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 type completingParserClient struct {
@@ -52,10 +53,10 @@ func (c *completingParserClient) Create(ctx context.Context, o client.Object, op
 	return c.Client.Create(ctx, o, opts...)
 }
 
-type parserExecFunc func(context.Context, *rest.Config, string, string, []string, io.Reader, io.Writer) error
+type parserExecFunc func(context.Context, *rest.Config, ParserExec) error
 
-func (f parserExecFunc) Exec(c context.Context, r *rest.Config, n, p string, a []string, in io.Reader, out io.Writer) error {
-	return f(c, r, n, p, a, in, out)
+func (f parserExecFunc) Exec(c context.Context, r *rest.Config, transfer ParserExec) error {
+	return f(c, r, transfer)
 }
 
 func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
@@ -92,7 +93,8 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 			}
 			cluster := &workload.Cluster{Name: "app", Kind: kind, TenantNamespace: cfg.Tenant, Config: &rest.Config{Host: "https://app.example"}, Client: cl}
 			calls := 0
-			exec := parserExecFunc(func(_ context.Context, r *rest.Config, ns, pod string, args []string, in io.Reader, out io.Writer) error {
+			exec := parserExecFunc(func(_ context.Context, r *rest.Config, transfer ParserExec) error {
+				ns, pod, args, in, out := transfer.Namespace, transfer.Pod, transfer.Command, transfer.Stdin, transfer.Stdout
 				calls++
 				if r.Host != "https://app.example" || ns != plan.Namespace.Name || len(args) < 3 || args[1] != "/transfer.py" {
 					t.Fatal("transfer escaped pinned destination")
@@ -128,22 +130,7 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 			defer cancel()
 			output, err := p.Parse(ctx, input)
 			if mode == "success" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				body, e := io.ReadAll(output)
-				if e != nil || !strings.Contains(string(body), "parsed private text") {
-					t.Fatal("result missing", e)
-				}
-				if err = output.Close(); err != nil {
-					t.Fatal(err)
-				}
-				if err = output.Close(); err != nil {
-					t.Fatal("close not idempotent", err)
-				}
-				if calls != 2 {
-					t.Fatal("unexpected transfer count", calls)
-				}
+				assertParserSuccess(t, output, err, calls)
 			} else if err == nil || output != nil {
 				t.Fatal("failed sandbox accepted", mode)
 			}
@@ -174,5 +161,25 @@ func TestKubernetesParserTransfersOnlyOverExec(t *testing.T) {
 				t.Fatal("private diagnostic returned")
 			}
 		})
+	}
+}
+
+func assertParserSuccess(t *testing.T, output io.ReadCloser, err error, calls int) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, e := io.ReadAll(output)
+	if e != nil || !strings.Contains(string(body), "parsed private text") {
+		t.Fatal("result missing", e)
+	}
+	if err = output.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = output.Close(); err != nil {
+		t.Fatal("close not idempotent", err)
+	}
+	if calls != 2 {
+		t.Fatal("unexpected transfer count", calls)
 	}
 }

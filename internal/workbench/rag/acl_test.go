@@ -17,14 +17,14 @@ func TestAuthorization(t *testing.T) {
 		denied bool
 	}{
 		{"authorized", func(*Principal, *ACL) {}, false},
-		{"tenant", func(p *Principal, a *ACL) { p.Tenant = "bank-b" }, true},
-		{"group", func(p *Principal, a *ACL) { p.Groups = []string{"retail"} }, true},
-		{"empty ACL", func(p *Principal, a *ACL) { a.Groups = nil }, true},
-		{"knowledge base", func(p *Principal, a *ACL) { a.KnowledgeBase = "other" }, true},
-		{"expired", func(p *Principal, a *ACL) { a.CheckedAt = now.Add(-MaxACLAge) }, true},
-		{"future", func(p *Principal, a *ACL) { a.CheckedAt = now.Add(time.Second) }, true},
-		{"identity expiring during request", func(p *Principal, a *ACL) { p.ValidUntil = now.Add(MaxRequestDuration) }, true},
-		{"anonymous", func(p *Principal, a *ACL) { p.Subject = "" }, true},
+		{"tenant", func(p *Principal, _ *ACL) { p.Tenant = "bank-b" }, true},
+		{"group", func(p *Principal, _ *ACL) { p.Groups = []string{"retail"} }, true},
+		{"empty ACL", func(_ *Principal, a *ACL) { a.Groups = nil }, true},
+		{"knowledge base", func(_ *Principal, a *ACL) { a.KnowledgeBase = "other" }, true},
+		{"expired", func(_ *Principal, a *ACL) { a.CheckedAt = now.Add(-MaxACLAge) }, true},
+		{"future", func(_ *Principal, a *ACL) { a.CheckedAt = now.Add(time.Second) }, true},
+		{"identity expiring during request", func(p *Principal, _ *ACL) { p.ValidUntil = now.Add(MaxRequestDuration) }, true},
+		{"anonymous", func(p *Principal, _ *ACL) { p.Subject = "" }, true},
 		{"empty group", func(p *Principal, a *ACL) { p.Groups = []string{""}; a.Groups = []string{""} }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,7 +64,7 @@ func TestRevocationDeadlineDuringConnectorOutage(t *testing.T) {
 	p := Principal{Tenant: "a", Subject: "u", Groups: []string{"risk"}, ValidUntil: now.Add(time.Hour)}
 	acl := ACL{Tenant: "a", KnowledgeBase: "kb", Document: "d", Groups: p.Groups, CheckedAt: now}
 	// No successful synchronization follows a revocation at time zero.
-	for seconds := 0; seconds <= 900; seconds++ {
+	for seconds := range 901 {
 		err := Authorize(p, "kb", acl, now.Add(time.Duration(seconds)*time.Second))
 		if seconds >= 840 && err == nil {
 			t.Fatalf("stale grant at %ds", seconds)

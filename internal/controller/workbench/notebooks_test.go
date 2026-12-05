@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -14,6 +12,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func notebook() *api.AINotebooks {
@@ -23,6 +24,7 @@ func notebook() *api.AINotebooks {
 		Host: "notebooks.example", GatewayURL: "https://ai.example/v1", TLSSecretName: "tls", HubImage: image, ProxyImage: image, EncryptedStorageClass: "encrypted", Profiles: []api.NotebookProfile{{Name: "gpu", Image: image, GPU: api.GPURequest{Class: "h100", Count: 1}}},
 	}}
 }
+
 func TestNotebookReconcile(t *testing.T) {
 	for _, kind := range []workload.Kind{workload.KindAppCluster, workload.KindComputePlane} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -77,6 +79,7 @@ func TestNotebookReconcile(t *testing.T) {
 		})
 	}
 }
+
 func TestNotebookValues(t *testing.T) {
 	n := notebook()
 	v := notebookValues(n, []any{})
@@ -97,6 +100,7 @@ func TestNotebookValues(t *testing.T) {
 		t.Fatal("no idle culling")
 	}
 }
+
 func TestReadinessMustAcknowledgeGeneration(t *testing.T) {
 	u := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"observedGeneration": int64(1), "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}}}
 	u.SetGeneration(2)

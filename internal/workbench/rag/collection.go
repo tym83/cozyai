@@ -15,10 +15,13 @@ type CollectionConfig struct {
 	WriteConsistency int
 }
 
-var ErrCollectionPending = errors.New("collection or ACL indexes are not ready")
-var requiredIndexes = []struct{ name, kind string }{
-	{"tenant", "keyword"}, {"knowledge_base", "keyword"}, {"document", "keyword"}, {"groups", "keyword"}, {"acl_checked_at", "integer"},
-}
+var (
+	// ErrCollectionPending indicates that the required collection schema is not ready.
+	ErrCollectionPending = errors.New("collection or ACL indexes are not ready")
+	requiredIndexes      = []struct{ name, kind string }{
+		{"tenant", keywordIndex}, {"knowledge_base", keywordIndex}, {"document", keywordIndex}, {"groups", keywordIndex}, {"acl_checked_at", "integer"},
+	}
+)
 
 type collectionInfo struct {
 	Result struct {
@@ -48,10 +51,12 @@ func (q Qdrant) collection(ctx context.Context) (collectionInfo, error) {
 	err = q.Client.call(ctx, http.MethodGet, path, nil, &info)
 	return info, err
 }
+
 func isStatus(err error, code int) bool {
 	var status *HTTPStatusError
 	return errors.As(err, &status) && status.Code == code
 }
+
 func validateCollection(info collectionInfo, want CollectionConfig) error {
 	p := info.Result.Config.Params
 	if p.Vectors.Size != want.Dimensions || p.Vectors.Distance != "Cosine" || p.Replicas != want.Replicas || p.WriteConsistency != want.WriteConsistency {

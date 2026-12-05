@@ -11,7 +11,7 @@ func TestOrganizationChartSecurity(t *testing.T) {
 		t.Skip("helm not installed")
 	}
 	base := []string{"template", "bank", "../../../charts/cozyai-workbench", "--namespace", "tenant-bank", "-f", "../../../charts/ci/workbench.yaml"}
-	out, err := exec.Command("helm", base...).CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "helm", base...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -24,7 +24,7 @@ func TestOrganizationChartSecurity(t *testing.T) {
 	for _, override := range []string{"qdrant.replicas=1", "qdrant.image=qdrant:latest", "mlflow.image=mlflow:latest", "mlflow.s3Endpoint=http://s3.example", "mlflow.replicas=1"} {
 		t.Run(override, func(t *testing.T) {
 			args := append(append([]string{}, base...), "--set", override)
-			if _, err := exec.Command("helm", args...).CombinedOutput(); err == nil {
+			if _, err := exec.CommandContext(t.Context(), "helm", args...).CombinedOutput(); err == nil {
 				t.Fatal("unsafe configuration accepted")
 			}
 		})

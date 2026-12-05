@@ -8,10 +8,12 @@ import (
 	"net/netip"
 	"net/url"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
+// RuntimeConfigName identifies the provider-owned workbench settings ConfigMap.
 const RuntimeConfigName = "cozyai-workbench-runtime"
 
 // KnowledgeRuntime is provider-owned configuration in the controller namespace.
@@ -54,7 +56,7 @@ func parseKnowledgeRuntime(raw string) (KnowledgeRuntime, error) {
 	}
 	for _, s := range []string{c.GatewayURL, c.QdrantURL, c.IssuerURL, c.AuditURL} {
 		u, err := url.Parse(s)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		if err != nil || u.Scheme != schemeHTTPS || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return c, errors.New("provider upstream URLs must be HTTPS without credentials, query or fragment")
 		}
 	}
@@ -72,14 +74,21 @@ func parseKnowledgeRuntime(raw string) (KnowledgeRuntime, error) {
 	if c.ReadKeySecret == c.WriteKeySecret {
 		return c, errors.New("reader and writer credentials require separate Secrets")
 	}
-	if len(c.Egress) == 0 || len(c.Egress) > 64 {
-		return c, errors.New("explicit upstream egress rules are required")
-	}
-	for _, rule := range c.Egress {
-		p, err := netip.ParsePrefix(rule.CIDR)
-		if err != nil || p.Bits() == 0 || rule.Port < 1 || rule.Port > 65535 {
-			return c, errors.New("egress requires a specific CIDR and TCP port")
-		}
+	if err := validateKnowledgeEgress(c.Egress); err != nil {
+		return c, err
 	}
 	return c, nil
+}
+
+func validateKnowledgeEgress(rules []api.WorkbenchEgress) error {
+	if len(rules) == 0 || len(rules) > 64 {
+		return errors.New("explicit upstream egress rules are required")
+	}
+	for _, rule := range rules {
+		p, err := netip.ParsePrefix(rule.CIDR)
+		if err != nil || p.Bits() == 0 || rule.Port < 1 || rule.Port > 65535 {
+			return errors.New("egress requires a specific CIDR and TCP port")
+		}
+	}
+	return nil
 }

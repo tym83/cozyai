@@ -28,6 +28,7 @@ func (q *queueFixture) Check(context.Context, Job) error {
 	}
 	return nil
 }
+
 func (q *queueFixture) Finish(_ context.Context, _ Job, ok bool) error {
 	q.finished = true
 	q.success = ok
@@ -45,6 +46,7 @@ type sourceFixture struct {
 func (s sourceFixture) Fetch(context.Context, string, string) (connectors.Snapshot, error) {
 	return s.fetch()
 }
+
 func (s sourceFixture) Authorize(context.Context, string, string) (rag.ACL, error) { return s.auth() }
 
 type parserFunc func(context.Context, ParseInput) (io.ReadCloser, error)
@@ -68,6 +70,7 @@ func (i *indexFixture) Revoke(context.Context, string, string, string) error {
 	}
 	return nil
 }
+
 func (i *indexFixture) Upsert(_ context.Context, c []rag.Chunk, _ [][]float64, _ time.Time) error {
 	i.upserts++
 	i.chunks = append(i.chunks, c...)
@@ -140,7 +143,7 @@ func TestProcessorPermissionAndLeaseBoundaries(t *testing.T) {
 				b, _ := json.Marshal(result)
 				return closeFixture{Reader: strings.NewReader(string(b)), closed: &closed}, nil
 			})
-			embed := embedFunc(func(_ context.Context, text []string) ([][]float64, error) {
+			embed := embedFunc(func(_ context.Context, _ []string) ([][]float64, error) {
 				embedded++
 				if mode == "lease-lost" {
 					q.lost = true

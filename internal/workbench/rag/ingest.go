@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,9 +19,12 @@ type Document struct {
 	ACL  ACL
 }
 
+// Embedder converts bounded text batches into vectors.
 type Embedder interface {
 	Embed(context.Context, []string) ([][]float64, error)
 }
+
+// Writer replaces derived document chunks while preserving source permissions.
 type Writer interface {
 	Revoke(context.Context, string, string, string) error
 	Upsert(context.Context, []Chunk, [][]float64, time.Time) error
@@ -38,7 +42,7 @@ func Ingest(ctx context.Context, d Document, chunkCharacters int, embed Embedder
 		return ErrDenied
 	}
 	if err := index.Revoke(ctx, d.ACL.Tenant, d.ACL.KnowledgeBase, d.ACL.Document); err != nil {
-		return err
+		return fmt.Errorf("ingest: revoke: %w", err)
 	}
 	groups := []string{}
 	for _, g := range d.ACL.Groups {
@@ -50,6 +54,10 @@ func Ingest(ctx context.Context, d Document, chunkCharacters int, embed Embedder
 		return nil
 	}
 	d.ACL.Groups = groups
+	return ingestChunks(ctx, d, chunkCharacters, embed, index, now)
+}
+
+func ingestChunks(ctx context.Context, d Document, chunkCharacters int, embed Embedder, index Writer, now func() time.Time) error {
 	text := []rune(d.Text)
 	chunks := make([]Chunk, 0, 128)
 	texts := make([]string, 0, 128)
@@ -59,14 +67,14 @@ func Ingest(ctx context.Context, d Document, chunkCharacters int, embed Embedder
 		}
 		vectors, err := embed.Embed(ctx, texts)
 		if err != nil {
-			return err
+			return fmt.Errorf("ingest: embed: %w", err)
 		}
 		// Slow parsing/embedding cannot renew a stale source grant.
 		if !d.ACL.CheckedAt.After(now().Add(-MaxACLAge)) {
 			return ErrDenied
 		}
 		if err = index.Upsert(ctx, chunks, vectors, now()); err != nil {
-			return err
+			return fmt.Errorf("ingest: upsert: %w", err)
 		}
 		chunks = chunks[:0]
 		texts = texts[:0]
@@ -89,6 +97,7 @@ func Ingest(ctx context.Context, d Document, chunkCharacters int, embed Embedder
 	}
 	return flush()
 }
+
 func chunkID(a ACL, offset int, body string) string {
 	// UUIDv8 is a custom SHA-256 identifier; tenant/KB/document separation keeps
 	// repeated text from overwriting another organization's point.

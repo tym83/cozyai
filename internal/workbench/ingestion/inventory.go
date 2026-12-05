@@ -7,16 +7,22 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 )
 
+// Discoverer returns bounded lexical pages of immutable source references.
 type Discoverer interface {
 	Discover(context.Context, string, int) ([]connectors.Reference, string, error)
 }
+
+// InventoryStore atomically persists source pages and their checkpoints.
 type InventoryStore interface {
 	BeginDiscovery(context.Context, string, string, string) (DiscoveryCheckpoint, error)
 	CommitDiscovery(context.Context, DiscoveryCheckpoint, []connectors.Reference, string, int) error
 }
+
+// InventoryBinding binds discovery to a current provider configuration revision.
 type InventoryBinding struct {
 	AISystem        string
 	Revision        string
@@ -33,8 +39,10 @@ type Inventory struct {
 	Resolve                      func(context.Context) (InventoryBinding, error)
 }
 
+// ErrInventory is a content-free source inventory failure.
 var ErrInventory = errors.New("source inventory failed")
 
+// Once discovers and commits at most one bounded source page.
 func (i Inventory) Once(ctx context.Context) (bool, error) {
 	if i.Tenant == "" || i.KnowledgeUID == "" || i.Source == "" || i.Store == nil || i.Resolve == nil || i.Audit == nil {
 		return false, ErrInventory
@@ -52,8 +60,8 @@ func (i Inventory) Once(ctx context.Context) (bool, error) {
 	if err != nil || c.Tenant != i.Tenant || c.KnowledgeUID != i.KnowledgeUID || c.Source != i.Source || c.Revision != b.Revision {
 		return false, ErrInventory
 	}
-	record := ingestionAudit{sink: i.Audit, aiSystem: b.AISystem, job: Job{Tenant: i.Tenant, Key: Key{KnowledgeUID: i.KnowledgeUID, Source: i.Source, Document: "inventory"}, Attempt: uuid.NewString()}}
-	if record.append("inventory") != nil || ctx.Err() != nil {
+	record := ingestionAudit{sink: i.Audit, aiSystem: b.AISystem, job: Job{Tenant: i.Tenant, Key: Key{KnowledgeUID: i.KnowledgeUID, Source: i.Source, Document: inventoryIdentity}, Attempt: uuid.NewString()}}
+	if record.append(inventoryIdentity) != nil || ctx.Err() != nil {
 		return true, ErrInventory
 	}
 	currentBefore, e := i.Resolve(ctx)

@@ -10,9 +10,13 @@ import (
 
 // MaxACLAge is a hard ceiling, including a failed or stalled connector. The
 // safety margin leaves time for in-flight requests within the 15 minute SLO.
-const MaxACLAge = 14 * time.Minute
-const MaxRequestDuration = 30 * time.Second
+const (
+	MaxACLAge = 14 * time.Minute
+	// MaxRequestDuration bounds exposure during an authenticated retrieval request.
+	MaxRequestDuration = 30 * time.Second
+)
 
+// ErrDenied rejects unauthorized or expired source access.
 var ErrDenied = errors.New("knowledge access denied")
 
 // Principal contains freshly verified, transitively expanded Keycloak groups.
@@ -68,11 +72,11 @@ func Filter(p Principal, kb string, now time.Time) (map[string]any, error) {
 		return nil, ErrDenied
 	}
 	match := func(key string, value any) any {
-		return map[string]any{"key": key, "match": map[string]any{"value": value}}
+		return map[string]any{filterKeyField: key, matchField: map[string]any{"value": value}}
 	}
 	return map[string]any{"must": []any{
 		match("tenant", p.Tenant), match("knowledge_base", kb),
-		map[string]any{"key": "groups", "match": map[string]any{"any": groups}},
-		map[string]any{"key": "acl_checked_at", "range": map[string]any{"gt": now.Add(-MaxACLAge).UnixMilli(), "lte": now.UnixMilli()}},
+		map[string]any{filterKeyField: "groups", matchField: map[string]any{"any": groups}},
+		map[string]any{filterKeyField: "acl_checked_at", "range": map[string]any{"gt": now.Add(-MaxACLAge).UnixMilli(), "lte": now.UnixMilli()}},
 	}}, nil
 }

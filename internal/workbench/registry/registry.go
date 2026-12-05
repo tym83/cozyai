@@ -14,11 +14,13 @@ import (
 	"strings"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
+// Version describes an immutable MLflow draft model version.
 type Version struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -36,9 +38,12 @@ type Client struct {
 	Transport      http.RoundTripper
 }
 
-var versionNumber = regexp.MustCompile(`^[1-9][0-9]*$`)
-var ociReference = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$`)
+var (
+	versionNumber = regexp.MustCompile(`^[1-9][0-9]*$`)
+	ociReference  = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$`)
+)
 
+// Get fetches a bounded version record from the organization registry.
 func (c Client) Get(ctx context.Context, name, version string) (Version, error) {
 	var out struct {
 		ModelVersion Version `json:"model_version"`
@@ -51,9 +56,9 @@ func (c Client) Get(ctx context.Context, name, version string) (Version, error) 
 	u.RawQuery = url.Values{"name": {name}, "version": {version}}.Encode()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return Version{}, err
+		return Version{}, fmt.Errorf("registry: new request with context: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	h := http.Client{Transport: c.Transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -62,7 +67,7 @@ func (c Client) Get(ctx context.Context, name, version string) (Version, error) 
 		return Version{}, errors.New("MLflow unavailable")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		return Version{}, fmt.Errorf("MLflow returned HTTP %d", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
@@ -70,7 +75,7 @@ func (c Client) Get(ctx context.Context, name, version string) (Version, error) 
 		return Version{}, errors.New("invalid MLflow response size")
 	}
 	if err = json.Unmarshal(b, &out); err != nil {
-		return Version{}, err
+		return Version{}, fmt.Errorf("registry: unmarshal: %w", err)
 	}
 	if out.ModelVersion.Name != name || out.ModelVersion.Version != version || out.ModelVersion.Status != "READY" || out.ModelVersion.RunID == "" {
 		return Version{}, errors.New("MLflow version is not the requested ready version")

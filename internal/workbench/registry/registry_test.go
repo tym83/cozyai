@@ -2,11 +2,12 @@ package registry
 
 import (
 	"encoding/json"
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 func TestDraftCannotBecomeApproval(t *testing.T) {
@@ -45,6 +46,7 @@ func TestDraftCannotBecomeApproval(t *testing.T) {
 		t.Fatal("executable artifact allowed")
 	}
 }
+
 func TestMLflowExplicitVersion(t *testing.T) {
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("version") != "3" || r.Header.Get("Authorization") != "Bearer user" {

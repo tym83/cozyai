@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -21,10 +18,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 const knowledgeFinalizer = "ai.aenix.io/knowledge-runtime"
 
+// KnowledgeReconciler reconciles organization knowledge runtimes in their AppCluster.
 type KnowledgeReconciler struct {
 	client.Client
 	Resolver  workload.ClusterResolver
@@ -36,6 +38,7 @@ func setupKnowledge(mgr ctrl.Manager, opts core.Options) error {
 	r := &KnowledgeReconciler{Client: mgr.GetClient(), Resolver: opts.Resolver, Namespace: opts.WithDefaults().ControllerNamespace, Apply: core.Apply}
 	return ctrl.NewControllerManagedBy(mgr).Named("workbench-knowledge").For(&api.AIKnowledgeBase{}).Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.runtimeChanged)).Complete(r)
 }
+
 func (r *KnowledgeReconciler) runtimeChanged(ctx context.Context, obj client.Object) []reconcile.Request {
 	if obj.GetNamespace() != r.Namespace || obj.GetName() != RuntimeConfigName {
 		return nil
@@ -50,6 +53,8 @@ func (r *KnowledgeReconciler) runtimeChanged(ctx context.Context, obj client.Obj
 	}
 	return out
 }
+
+// Reconcile maintains ownership, isolation and readiness of a knowledge runtime.
 func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var k api.AIKnowledgeBase
 	if err := r.Get(ctx, req.NamespacedName, &k); err != nil {
@@ -75,15 +80,7 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return finish(false, "WrongClusterKind", "knowledge runtime requires the organization's application cluster")
 	}
 	if !k.DeletionTimestamp.IsZero() {
-		remaining, err := r.prune(ctx, cl.Client, &k, nil)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if remaining > 0 {
-			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
-		}
-		controllerutil.RemoveFinalizer(&k, knowledgeFinalizer)
-		return ctrl.Result{}, r.Patch(ctx, &k, client.MergeFrom(before))
+		return r.finalizeKnowledge(ctx, cl.Client, &k, before)
 	}
 	if !controllerutil.ContainsFinalizer(&k, knowledgeFinalizer) {
 		controllerutil.AddFinalizer(&k, knowledgeFinalizer)
@@ -108,37 +105,43 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		return finish(false, "RuntimeUnavailable", "valid provider runtime configuration is required")
 	}
+	return r.reconcileKnowledgeRuntime(ctx, cl, &k, runtime, finish)
+}
+
+type knowledgeFinish func(bool, string, string) (ctrl.Result, error)
+
+func (r *KnowledgeReconciler) finalizeKnowledge(ctx context.Context, cl client.Client, k, before *api.AIKnowledgeBase) (ctrl.Result, error) {
+	remaining, err := r.prune(ctx, cl, k, nil)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if remaining > 0 {
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	}
+	controllerutil.RemoveFinalizer(k, knowledgeFinalizer)
+	return ctrl.Result{}, r.Patch(ctx, k, client.MergeFrom(before))
+}
+
+func (r *KnowledgeReconciler) reconcileKnowledgeRuntime(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase, runtime KnowledgeRuntime, finish knowledgeFinish) (ctrl.Result, error) {
 	// Retire the pre-audit Deployment before exposing the durable runtime.
 	// Only this knowledge UID's owned resources can be removed.
-	if n, err := core.PruneList(ctx, cl.Client, &appsv1.DeploymentList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: "true"}, nil); err != nil {
-		return ctrl.Result{}, err
+	if n, err := core.PruneList(ctx, cl.Client, &appsv1.DeploymentList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, nil); err != nil {
+		return ctrl.Result{}, fmt.Errorf("knowledge: prune list: %w", err)
 	} else if n > 0 {
 		return finish(false, "AuditMigration", "retiring runtime without persistent audit")
 	}
-	// StatefulSet PVCs survive restarts and suspension. Never attach another
-	// owner's retained spool or silently change its encryption/storage class.
-	for ordinal := 0; ordinal < 2; ordinal++ {
-		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metadata(&k, fmt.Sprintf("audit-spool-%s-%d", knowledgeName(&k), ordinal))}
-		if err := checkKnowledgeOwner(ctx, cl.Client, pvc, &k); err != nil {
-			return finish(false, "OwnershipConflict", err.Error())
-		}
-		if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(pvc), pvc); err == nil {
-			if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != runtime.AuditStorageClass || !pvc.DeletionTimestamp.IsZero() {
-				return finish(false, "AuditStorageConflict", "retained audit volume requires an explicit storage migration")
-			}
-		} else if !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, err
-		}
+	if err := checkAuditSpools(ctx, cl.Client, k, runtime); err != nil {
+		return finishKnowledgeProblem(err, finish)
 	}
-	desired, job := renderKnowledge(&k, runtime)
+	desired, job := renderKnowledge(k, runtime)
 	desired = append(desired, job)
 	// Validate ownership of the entire plan before changing any derived object.
 	for _, object := range desired {
-		if err := checkKnowledgeOwner(ctx, cl.Client, object, &k); err != nil {
+		if err := checkKnowledgeOwner(ctx, cl.Client, object, k); err != nil {
 			return finish(false, "OwnershipConflict", err.Error())
 		}
 	}
-	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: k.Namespace, Labels: map[string]string{api.LabelManaged: "true", api.LabelTenant: k.Namespace, "pod-security.kubernetes.io/enforce": "baseline"}}}
+	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: k.Namespace, Labels: map[string]string{api.LabelManaged: labelTrue, api.LabelTenant: k.Namespace, "pod-security.kubernetes.io/enforce": "baseline"}}}
 	if err := r.Apply(ctx, cl.Client, namespace); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -148,60 +151,45 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, err
 		}
 	}
-	liveJob := &batchv1.Job{}
-	err = cl.Client.Get(ctx, client.ObjectKeyFromObject(job), liveJob)
-	if apierrors.IsNotFound(err) {
-		if err := core.DeleteIgnoreNotFound(ctx, cl.Client, desired[4]); err != nil {
-			return ctrl.Result{}, err
-		}
-		// Jobs are immutable; create once. Concurrent reconciles may race safely.
-		if err = cl.Client.Create(ctx, job, client.FieldOwner(api.FieldManagerController)); err != nil && !apierrors.IsAlreadyExists(err) {
-			return ctrl.Result{}, err
-		}
-		return finish(false, "IndexInitializing", "waiting for collection and ACL indexes")
-	}
+	ready, reason, message, err := ensureKnowledgeIndex(ctx, cl.Client, job, desired[4])
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	done := false
-	for _, condition := range liveJob.Status.Conditions {
-		if condition.Type == batchv1.JobFailed && condition.Status == corev1.ConditionTrue {
-			if err := core.DeleteIgnoreNotFound(ctx, cl.Client, desired[4]); err != nil {
-				return ctrl.Result{}, err
-			}
-			return finish(false, "IndexInitializationFailed", "inspect the organization index Job; schema mismatches require explicit migration")
-		}
-		if condition.Type == batchv1.JobComplete && condition.Status == corev1.ConditionTrue {
-			done = true
-		}
+	if !ready {
+		return finish(false, reason, message)
 	}
-	if !done {
-		if err := core.DeleteIgnoreNotFound(ctx, cl.Client, desired[4]); err != nil {
-			return ctrl.Result{}, err
-		}
-		return finish(false, "IndexInitializing", "waiting for collection and ACL indexes")
+	return r.serveKnowledge(ctx, cl, k, desired[4], job, finish)
+}
+
+func (r *KnowledgeReconciler) serveKnowledge(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase, serving client.Object, job *batchv1.Job, finish knowledgeFinish) (ctrl.Result, error) {
+	deployment, ok := serving.(*appsv1.StatefulSet)
+	if !ok {
+		return ctrl.Result{}, errors.New("invalid retrieval workload plan")
 	}
-	deployment := desired[4].(*appsv1.StatefulSet)
 	if err := r.Apply(ctx, cl.Client, deployment); err != nil {
 		return ctrl.Result{}, err
 	}
 	keep := map[string]bool{job.Name: true}
-	if _, err := core.PruneList(ctx, cl.Client, &batchv1.JobList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: "true"}, keep); err != nil {
-		return ctrl.Result{}, err
+	if _, err := core.PruneList(ctx, cl.Client, &batchv1.JobList{}, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, keep); err != nil {
+		return ctrl.Result{}, fmt.Errorf("knowledge: prune list: %w", err)
 	}
 	var live appsv1.StatefulSet
 	if err := cl.Client.Get(ctx, client.ObjectKeyFromObject(deployment), &live); err != nil {
 		return ctrl.Result{}, err
 	}
 	k.Status.Workload = api.WorkloadRef{Cluster: cl.Name, Namespace: k.Namespace}
-	k.Status.URL = fmt.Sprintf("https://%s.%s.svc:8443", knowledgeName(&k), k.Namespace)
+	k.Status.URL = fmt.Sprintf("https://%s.%s.svc:8443", knowledgeName(k), k.Namespace)
 	if live.Status.ObservedGeneration != live.Generation || live.Status.UpdatedReplicas != 2 || live.Status.ReadyReplicas != 2 || live.Status.CurrentRevision != live.Status.UpdateRevision {
 		return finish(false, "Deploying", "waiting for current retrieval replicas and mTLS readiness")
 	}
 	return finish(true, "RetrievalAvailable", "retrieval and index runtime are ready")
 }
+
 func checkKnowledgeOwner(ctx context.Context, c client.Client, obj client.Object, k *api.AIKnowledgeBase) error {
-	old := obj.DeepCopyObject().(client.Object)
+	old, ok := obj.DeepCopyObject().(client.Object)
+	if !ok {
+		return errors.New("invalid knowledge resource type")
+	}
 	err := c.Get(ctx, client.ObjectKeyFromObject(obj), old)
 	if apierrors.IsNotFound(err) {
 		return nil
@@ -209,20 +197,87 @@ func checkKnowledgeOwner(ctx context.Context, c client.Client, obj client.Object
 	if err != nil {
 		return err
 	}
-	if old.GetLabels()[knowledgeOwner] != string(k.UID) || old.GetLabels()[api.LabelManaged] != "true" {
+	if old.GetLabels()[knowledgeOwner] != string(k.UID) || old.GetLabels()[api.LabelManaged] != labelTrue {
 		return errors.New("derived resource belongs to another owner")
 	}
 	return nil
 }
+
 func (r *KnowledgeReconciler) prune(ctx context.Context, c client.Client, k *api.AIKnowledgeBase, keep map[string]bool) (int, error) {
 	count := 0
 	// Drop the route and serving pods first. No Secret, PVC or namespace is deleted.
 	for _, list := range []client.ObjectList{&corev1.ServiceList{}, &appsv1.DeploymentList{}, &appsv1.StatefulSetList{}, &batchv1.JobList{}, &corev1.ConfigMapList{}, &policyv1.PodDisruptionBudgetList{}, &netv1.NetworkPolicyList{}} {
-		n, err := core.PruneList(ctx, c, list, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: "true"}, keep)
+		n, err := core.PruneList(ctx, c, list, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, keep)
 		if err != nil {
-			return count, err
+			return count, fmt.Errorf("knowledge: prune list: %w", err)
 		}
 		count += n
 	}
 	return count, nil
+}
+
+func checkAuditSpools(ctx context.Context, cl client.Client, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) error {
+	// StatefulSet PVCs survive restarts and suspension. Never attach another
+	// owner's retained spool or silently change its encryption/storage class.
+	for ordinal := range 2 {
+		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metadata(k, fmt.Sprintf("audit-spool-%s-%d", knowledgeName(k), ordinal))}
+		if err := checkKnowledgeOwner(ctx, cl, pvc, k); err != nil {
+			return &knowledgeStatusError{reason: "OwnershipConflict", message: err.Error()}
+		}
+		if err := cl.Get(ctx, client.ObjectKeyFromObject(pvc), pvc); err == nil {
+			if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != runtime.AuditStorageClass || !pvc.DeletionTimestamp.IsZero() {
+				return &knowledgeStatusError{reason: "AuditStorageConflict", message: "retained audit volume requires an explicit storage migration"}
+			}
+		} else if !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureKnowledgeIndex(ctx context.Context, cl client.Client, job *batchv1.Job, serving client.Object) (bool, string, string, error) {
+	liveJob := &batchv1.Job{}
+	err := cl.Get(ctx, client.ObjectKeyFromObject(job), liveJob)
+	if apierrors.IsNotFound(err) {
+		if err := core.DeleteIgnoreNotFound(ctx, cl, serving); err != nil {
+			return false, "", "", fmt.Errorf("knowledge: delete ignore not found: %w", err)
+		}
+		// Jobs are immutable; create once. Concurrent reconciles may race safely.
+		if err = cl.Create(ctx, job, client.FieldOwner(api.FieldManagerController)); err != nil && !apierrors.IsAlreadyExists(err) {
+			return false, "", "", err
+		}
+		return false, "IndexInitializing", "waiting for collection and ACL indexes", nil
+	}
+	if err != nil {
+		return false, "", "", err
+	}
+	done := false
+	for _, condition := range liveJob.Status.Conditions {
+		if condition.Type == batchv1.JobFailed && condition.Status == corev1.ConditionTrue {
+			if err := core.DeleteIgnoreNotFound(ctx, cl, serving); err != nil {
+				return false, "", "", fmt.Errorf("knowledge: delete ignore not found: %w", err)
+			}
+			return false, "IndexInitializationFailed", "inspect the organization index Job; schema mismatches require explicit migration", nil
+		}
+		if condition.Type == batchv1.JobComplete && condition.Status == corev1.ConditionTrue {
+			done = true
+		}
+	}
+	if !done {
+		if err := core.DeleteIgnoreNotFound(ctx, cl, serving); err != nil {
+			return false, "", "", fmt.Errorf("knowledge: delete ignore not found: %w", err)
+		}
+		return false, "IndexInitializing", "waiting for collection and ACL indexes", nil
+	}
+	return true, "", "", nil
+}
+
+type knowledgeStatusError struct{ reason, message string }
+
+func (p *knowledgeStatusError) Error() string { return p.message }
+func finishKnowledgeProblem(err error, finish knowledgeFinish) (ctrl.Result, error) {
+	if problem, ok := errors.AsType[*knowledgeStatusError](err); ok {
+		return finish(false, problem.reason, problem.message)
+	}
+	return ctrl.Result{}, err
 }

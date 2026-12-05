@@ -14,6 +14,7 @@ import (
 func fixtureConfig() Config {
 	return Config{Tenant: "tenant-bank", Namespace: "tenant-bank", KnowledgeUID: "kb-uid", KnowledgeName: "policies", AISystem: "assistant", Collection: "kb_collection", GatewayURL: "https://gateway.example/v1", QdrantURL: "https://qdrant.example", AuditURL: "https://audit.example", EmbeddingModel: "embedding", Dimensions: 2, ChunkCharacters: 1024, SyncSeconds: 300, ParserImage: "example/parser@sha256:" + strings.Repeat("a", 64), RuntimeClass: "sandbox", EncryptedStorageClass: "encrypted", Sources: []Source{{Name: "policies", Kind: "s3", Endpoint: "https://s3.example", Region: "region", Bucket: "bucket", Groups: []string{"/bank/risk"}}}}
 }
+
 func configJSON(t *testing.T, c Config) []byte {
 	t.Helper()
 	b, e := json.Marshal(c)
@@ -22,6 +23,7 @@ func configJSON(t *testing.T, c Config) []byte {
 	}
 	return b
 }
+
 func TestConfigValidation(t *testing.T) {
 	if _, e := Decode(configJSON(t, fixtureConfig())); e != nil {
 		t.Fatal(e)
@@ -41,12 +43,13 @@ func TestConfigValidation(t *testing.T) {
 		}
 	}
 }
+
 func TestProjectedCredentialRotation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	write := func(name string, b []byte) {
 		t.Helper()
-		if e := os.WriteFile(filepath.Join(dir, name), b, 0600); e != nil {
+		if e := os.WriteFile(filepath.Join(dir, name), b, 0o600); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -81,6 +84,7 @@ func TestProjectedCredentialRotation(t *testing.T) {
 		t.Fatal("missing credential accepted")
 	}
 }
+
 func TestSourceSecretCannotGrantUnprojectedGroups(t *testing.T) {
 	s := Snapshot{Config: fixtureConfig(), Secrets: map[string][]byte{"source-policies.json": []byte(`{"reader":{"AccessKey":"reader","SecretKey":"secret"},"groups":{"/bank/risk":{"AccessKey":"risk","SecretKey":"secret"}}}`)}}
 	transport := &http.Transport{}
@@ -92,6 +96,7 @@ func TestSourceSecretCannotGrantUnprojectedGroups(t *testing.T) {
 		t.Fatal("unprojected group identity accepted")
 	}
 }
+
 func TestDatabaseTLSNeverFallsBack(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
@@ -114,7 +119,7 @@ func TestMigrationCredentialsAreMinimal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	for name, data := range map[string][]byte{"config.json": configJSON(t, fixtureConfig()), "database-dsn": []byte("private database URL"), "ca.crt": []byte("database trust")} {
-		if e := os.WriteFile(filepath.Join(dir, name), data, 0600); e != nil {
+		if e := os.WriteFile(filepath.Join(dir, name), data, 0o600); e != nil {
 			t.Fatal(e)
 		}
 	}

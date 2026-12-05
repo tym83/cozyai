@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -29,12 +30,15 @@ func (a *ingestionAudit) append(phase string) error {
 		result = "failed"
 	}
 	a.sequence++
-	return a.sink.Append(audit.Event{
+	if operationErr := a.sink.Append(audit.Event{
 		ID:   "ingestion/" + a.job.Attempt + "/" + strconv.Itoa(a.sequence),
 		Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "cozyai.workbench", Action: "ingestion." + phase,
 		Actor: "service:workbench-ingest", Organization: a.job.Tenant, Resource: resource,
 		Details: audit.Details{RequestID: a.job.Attempt, AISystem: a.aiSystem, Policy: a.job.KnowledgeUID, Result: result},
-	})
+	}); operationErr != nil {
+		return fmt.Errorf("audit: append: %w", operationErr)
+	}
+	return nil
 }
 
 // indexedDocument separates equal source-local paths in different connectors or

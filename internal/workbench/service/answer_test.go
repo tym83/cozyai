@@ -48,7 +48,7 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 					case "judge":
 						judged++
 						if scenario == "judge-unavailable" {
-							w.WriteHeader(503)
+							w.WriteHeader(http.StatusServiceUnavailable)
 							return
 						}
 						content = `{"supported_percent":95,"citations":["c1"]}`
@@ -105,7 +105,7 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 					return sink.Append(e)
 				})
 			}
-			r := httptest.NewRequest("POST", "/v1/answer", strings.NewReader(`{"query":"private-question"}`))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/answer", strings.NewReader(`{"query":"private-question"}`))
 			r.Header.Set("Authorization", "Bearer alice")
 			w := httptest.NewRecorder()
 			server.Handler().ServeHTTP(w, r)

@@ -51,7 +51,13 @@ func TestAuditReleaseBoundary(t *testing.T) {
 				}
 				if strings.HasSuffix(e.Action, ".release") {
 					if mode == "expires-during-spool" {
-						time.Sleep(time.Until(expiry.Add(-rag.MaxRequestDuration)) + 10*time.Millisecond)
+						timer := time.NewTimer(time.Until(expiry.Add(-rag.MaxRequestDuration)) + 10*time.Millisecond)
+						defer timer.Stop()
+						select {
+						case <-timer.C:
+						case <-t.Context().Done():
+							return t.Context().Err()
+						}
 					}
 					if mode == "config-during-spool" {
 						k.Suspended = true
@@ -65,7 +71,7 @@ func TestAuditReleaseBoundary(t *testing.T) {
 			if mode == "missing" {
 				s.Audit = nil
 			}
-			req := httptest.NewRequest("POST", "/v1/search", strings.NewReader(`{"query":"private-question"}`))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/search", strings.NewReader(`{"query":"private-question"}`))
 			req.Header.Set("Authorization", "Bearer private-token")
 			w := httptest.NewRecorder()
 			s.Handler().ServeHTTP(w, req)
@@ -101,10 +107,10 @@ func TestAuditRestartDelivery(t *testing.T) {
 		}
 		received = append(received, batch...)
 		if fail {
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(204)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer receiver.Close()
 	c, err := audit.New(dir, receiver.URL, "receiver-token")

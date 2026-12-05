@@ -35,12 +35,14 @@ func TestRuntimeJoinsTasksOnRotation(t *testing.T) {
 		t.Fatal("rotation did not stop/join tasks", err, finished.Load())
 	}
 }
+
 func TestRuntimeRejectsStaleConfigBeforeTasks(t *testing.T) {
 	err := runTasks(t.Context(), func() error { return ErrConfig }, nil, []task{{run: func(context.Context) error { t.Fatal("task started with stale config"); return nil }}})
 	if !errors.Is(err, ErrConfig) {
 		t.Fatal(err)
 	}
 }
+
 func TestRuntimeDiagnosticExcludesUnderlyingError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

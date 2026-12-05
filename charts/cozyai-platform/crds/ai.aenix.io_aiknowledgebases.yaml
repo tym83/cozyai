@@ -17,8 +17,8 @@ spec:
   - name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: AIKnowledgeBase is the GitOps source of truth; the index is derived
-          state.
+        description: AIKnowledgeBase is the GitOps source of truth for a derived knowledge
+          index.
         properties:
           apiVersion:
             description: |-

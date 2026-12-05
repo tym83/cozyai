@@ -21,18 +21,20 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/sys/unix"
+
 	"github.com/tym83/cozyai/internal/audit"
 	"github.com/tym83/cozyai/internal/workbench/rag"
 	"github.com/tym83/cozyai/internal/workbench/service"
-	"golang.org/x/sys/unix"
 )
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("workbench stopped", "error", err)
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("workbench stopped", "error", err)
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	tenant := flag.String("tenant", "", "Organization tier namespace")
 	group := flag.String("group", "", "Required fully qualified Keycloak organization group")
@@ -58,12 +60,7 @@ func run() error {
 		return probeReady(*probeName, *clientCert, *clientKey)
 	}
 	if *replay {
-		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer cancel()
-		if err := replayAudit(ctx, *auditDir, *auditURL, *auditTokenFile); err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]bool{"drained": true})
+		return replayAndReport(*auditDir, *auditURL, *auditTokenFile)
 	}
 	if *tenant == "" || *group == "" || *audience == "" || *collection == "" {
 		return errors.New("tenant, group, audience and collection are required")
@@ -95,7 +92,11 @@ func run() error {
 	if !roots.AppendCertsFromPEM(ca) {
 		return errors.New("incoming mTLS CA is invalid")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return errors.New("default HTTP transport unavailable")
+	}
+	transport := base.Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
 	// JWKS refresh outlives initial discovery; timeout individual HTTP calls,
 	// not the persistent RemoteKeySet context.
@@ -108,20 +109,10 @@ func run() error {
 	if secret == "" {
 		return errors.New("QDRANT_API_KEY is required")
 	}
-	s := &service.Server{Audit: auditClient, Tenant: *tenant, Auth: service.OIDC{Verifier: provider.Verifier(&oidc.Config{ClientID: *audience}), Tenant: *tenant, RequiredGroup: *group},
+	s := &service.Server{
+		Audit: auditClient, Tenant: *tenant, Auth: service.OIDC{Verifier: provider.Verifier(&oidc.Config{ClientID: *audience}), Tenant: *tenant, RequiredGroup: *group},
 		Gateway: rag.JSONClient{BaseURL: *gateway, Transport: transport}, Index: rag.Qdrant{Client: rag.JSONClient{BaseURL: *qdrant, APIKey: secret, Transport: transport}, Collection: *collection}, Logger: slog.Default(),
-		Knowledge: func() (service.Knowledge, error) {
-			var k service.Knowledge
-			b, err := os.ReadFile(*config)
-			if err != nil {
-				return k, err
-			}
-			if len(b) > 1<<20 {
-				return k, errors.New("configuration too large")
-			}
-			err = json.Unmarshal(b, &k)
-			return k, err
-		},
+		Knowledge: func() (service.Knowledge, error) { return loadKnowledge(*config) },
 	}
 	server := &http.Server{Addr: ":8443", Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
 	done := make(chan error, 1)
@@ -130,9 +121,12 @@ func run() error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 40*time.Second)
 		defer cancel()
-		return server.Shutdown(shutdown)
+		if operationErr := server.Shutdown(shutdown); operationErr != nil {
+			return fmt.Errorf("workbench-api: shutdown: %w", operationErr)
+		}
+		return nil
 	}
 }
 
@@ -144,18 +138,28 @@ func probeReady(serverName, certPath, keyPath string) error {
 	if err != nil {
 		return errors.New("probe credentials unavailable")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return errors.New("default HTTP transport unavailable")
+	}
+	transport := base.Clone()
 	defer transport.CloseIdleConnections()
 	// Local probes must never send mTLS credentials through an external proxy.
 	transport.Proxy = nil
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName, Certificates: []tls.Certificate{cert}}
 	client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Get("https://127.0.0.1:8443/readyz")
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://127.0.0.1:8443/readyz", nil)
+	if err != nil {
+		return errors.New("invalid readiness probe")
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return errors.New("readiness probe failed")
 	}
 	defer response.Body.Close()
-	if response.StatusCode != 200 {
+	if response.StatusCode != http.StatusOK {
 		return errors.New("knowledge runtime is not ready")
 	}
 	return nil
@@ -176,7 +180,7 @@ func newAudit(dir, endpoint, tokenFile string) (*auditRuntime, error) {
 	}
 	// The stable ordinal and recovery command share this process lock. RWO
 	// alone does not prevent two writers on the same node.
-	fd, err := unix.Open(filepath.Join(dir, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	fd, err := unix.Open(filepath.Join(dir, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, errors.New("audit writer lock unavailable")
 	}
@@ -209,6 +213,33 @@ func replayAudit(ctx context.Context, dir, endpoint, tokenFile string) error {
 	defer cancel()
 	if err = c.Flush(ctx); err != nil {
 		return errors.New("audit replay incomplete; retained records require retry")
+	}
+	return nil
+}
+
+func loadKnowledge(path string) (service.Knowledge, error) {
+	var k service.Knowledge
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return k, fmt.Errorf("read knowledge projection: %w", err)
+	}
+	if len(b) > 1<<20 {
+		return k, errors.New("knowledge projection too large")
+	}
+	if err = json.Unmarshal(b, &k); err != nil {
+		return k, fmt.Errorf("decode knowledge projection: %w", err)
+	}
+	return k, nil
+}
+
+func replayAndReport(dir, endpoint, tokenFile string) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := replayAudit(ctx, dir, endpoint, tokenFile); err != nil {
+		return err
+	}
+	if operationErr := json.NewEncoder(os.Stdout).Encode(map[string]bool{"drained": true}); operationErr != nil {
+		return fmt.Errorf("workbench-api: encode: %w", operationErr)
 	}
 	return nil
 }

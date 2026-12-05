@@ -120,8 +120,8 @@ infer an approved dependency inventory from a successful image build.
 `tests/e2e/workbench_parser.go` exercises the actual CNI and sandbox runtime:
 
 ```sh
-GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e --fixture-digest
-GOFLAGS=-p=2 nice -n 10 go run ./tests/e2e \
+GOFLAGS=-p=2 nice -n 10 go run ./cmd/workbench-e2e --fixture-digest
+GOFLAGS=-p=2 nice -n 10 go run ./cmd/workbench-e2e \
   --kubeconfig /secure/management.kubeconfig --context approved-management \
   --config /secure/parser-stand.json
 ```

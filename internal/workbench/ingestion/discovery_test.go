@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 )
 
@@ -17,7 +18,10 @@ func TestDiscoveryValidation(t *testing.T) {
 		next    string
 		seconds int
 	}{
-		{nil, "b", 300}, {nil, "a", 300}, {nil, "c", 29}, {nil, "c", 601},
+		{nil, "b", 300},
+		{nil, "a", 300},
+		{nil, "c", 29},
+		{nil, "c", 601},
 		{[]connectors.Reference{{Key: "a", Revision: "v1"}}, "c", 300},
 		{[]connectors.Reference{{Key: "c", Revision: ""}}, "d", 300},
 		{[]connectors.Reference{{Key: "d", Revision: "v1"}, {Key: "c", Revision: "v1"}}, "e", 300},
@@ -127,5 +131,4 @@ func testDiscoveryPostgres(t *testing.T, q Queue) {
 	if err = scoped.Finish(ctx, job, true); !errors.Is(err, ErrLeaseLost) {
 		t.Fatal("cross-knowledge acknowledgement", err)
 	}
-
 }

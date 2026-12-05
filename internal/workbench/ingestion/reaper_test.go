@@ -8,14 +8,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tym83/cozyai/internal/workbench/parser"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/tym83/cozyai/internal/workbench/parser"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 type leaseProbe struct {
@@ -45,6 +46,7 @@ func (c *guardedDelete) Delete(ctx context.Context, o client.Object, opts ...cli
 	c.deletes++
 	return c.Client.Delete(ctx, o, opts...)
 }
+
 func TestReaperOwnershipAndLiveLease(t *testing.T) {
 	for _, mode := range []string{"orphan", "active", "database-error", "young", "standalone", "wrong-knowledge", "wrong-owner", "wrong-name", "invalid-attempt", "terminating", "compute-plane"} {
 		t.Run(mode, func(t *testing.T) {

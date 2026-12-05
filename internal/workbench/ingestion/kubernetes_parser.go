@@ -5,14 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/tym83/cozyai/internal/workbench/connectors"
-	"github.com/tym83/cozyai/internal/workbench/parser"
-	"github.com/tym83/cozyai/internal/workload"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
@@ -23,26 +21,47 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/workbench/connectors"
+	"github.com/tym83/cozyai/internal/workbench/parser"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
+// ParserExecutor transfers private data over Kubernetes exec streams.
 type ParserExecutor interface {
-	Exec(context.Context, *rest.Config, string, string, []string, io.Reader, io.Writer) error
+	// Exec streams parser input/output without using ordinary container logs.
+	Exec(context.Context, *rest.Config, ParserExec) error
 }
+
+// ParserKubernetesExecutor implements credential-free parser container transfers.
 type ParserKubernetesExecutor struct{}
 
-func (ParserKubernetesExecutor) Exec(ctx context.Context, cfg *rest.Config, ns, pod string, command []string, in io.Reader, out io.Writer) error {
-	cl, err := kubernetes.NewForConfig(cfg)
-	if err != nil {
-		return err
-	}
-	req := cl.CoreV1().RESTClient().Post().Resource("pods").Namespace(ns).Name(pod).SubResource("exec").VersionedParams(&corev1.PodExecOptions{Container: "parser", Command: command, Stdin: in != nil, Stdout: true, Stderr: true, TTY: false}, scheme.ParameterCodec)
-	executor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
-	if err != nil {
-		return err
-	}
-	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: in, Stdout: out, Stderr: io.Discard})
+// ParserExec describes one private stream transfer into an isolated parser pod.
+type ParserExec struct {
+	Namespace, Pod string
+	Command        []string
+	Stdin          io.Reader
+	Stdout         io.Writer
 }
 
+// Exec streams data without using the container's ordinary stdout/stderr logs.
+func (ParserKubernetesExecutor) Exec(ctx context.Context, cfg *rest.Config, transfer ParserExec) error {
+	cl, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return fmt.Errorf("kubernetes parser: new for config: %w", err)
+	}
+	req := cl.CoreV1().RESTClient().Post().Resource("pods").Namespace(transfer.Namespace).Name(transfer.Pod).SubResource("exec").VersionedParams(&corev1.PodExecOptions{Container: "parser", Command: transfer.Command, Stdin: transfer.Stdin != nil, Stdout: true, Stderr: true, TTY: false}, scheme.ParameterCodec)
+	executor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
+	if err != nil {
+		return fmt.Errorf("kubernetes parser: new spdyexecutor: %w", err)
+	}
+	if operationErr := executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: transfer.Stdin, Stdout: transfer.Stdout, Stderr: io.Discard}); operationErr != nil {
+		return fmt.Errorf("kubernetes parser: stream with context: %w", operationErr)
+	}
+	return nil
+}
+
+// KubernetesParser stages and reads one isolated AppCluster parser attempt.
 type KubernetesParser struct {
 	Resolver workload.ClusterResolver
 	Config   parser.Config
@@ -66,7 +85,11 @@ func (b *boundedBuffer) Write(data []byte) (int, error) {
 	if len(data) > b.limit-b.Len() {
 		return 0, ErrProcessing
 	}
-	return b.Buffer.Write(data)
+	n, err := b.Buffer.Write(data)
+	if err != nil {
+		return n, fmt.Errorf("buffer parser output: %w", err)
+	}
+	return n, nil
 }
 
 type parserOutput struct {
@@ -112,120 +135,148 @@ func (p KubernetesParser) Parse(ctx context.Context, input ParseInput) (output i
 	if executor == nil {
 		executor = ParserKubernetesExecutor{}
 	}
-	runner := parser.Runner{Resolver: pinnedCluster{cluster: cluster}}
-	cl := cluster.Client
-	plan.Namespace.Annotations = map[string]string{ingestionAttemptAnnotation: "true"}
-	if e = cl.Create(ctx, plan.Namespace); e != nil {
+	attempt := parserAttempt{config: cfg, plan: plan, cluster: cluster, executor: executor, runner: parser.Runner{Resolver: pinnedCluster{cluster: cluster}}}
+	plan.Namespace.Annotations = map[string]string{ingestionAttemptAnnotation: labelTrue}
+	if cluster.Client.Create(ctx, plan.Namespace) != nil {
 		return nil, ErrProcessing
 	}
-	// Atomic namespace creation owns the attempt; never adopt a concurrent or
-	// preexisting namespace. Cleanup also covers partially prepared resources.
-	cleanup := func() error {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
-		defer cancel()
-		if e := runner.Cleanup(cleanupCtx, cfg); e != nil {
-			return ErrProcessing
-		}
-		return poll(cleanupCtx, func() (bool, error) {
-			e := cl.Get(cleanupCtx, client.ObjectKeyFromObject(plan.Namespace), &corev1.Namespace{})
-			if apierrors.IsNotFound(e) {
-				return true, nil
-			}
-			return false, e
-		})
-	}
+	// Only atomic Create establishes ownership; preexisting namespaces are untouched.
+	cleanup := func() error { return attempt.cleanup(ctx) }
 	defer func() {
 		if err != nil {
 			_ = cleanup()
 		}
 	}()
-	if _, e = runner.Prepare(ctx, cfg); e != nil {
+	result, e := attempt.execute(ctx, input.Bytes)
+	if e != nil {
 		return nil, ErrProcessing
 	}
-	stage := transferPod(plan, "stage", true)
-	if e = cl.Create(ctx, stage.DeepCopy()); e != nil {
+	return &parserOutput{Reader: bytes.NewReader(result), cleanup: cleanup}, nil
+}
+
+type parserAttempt struct {
+	config   parser.Config
+	plan     parser.Plan
+	cluster  *workload.Cluster
+	executor ParserExecutor
+	runner   parser.Runner
+}
+
+func (a parserAttempt) cleanup(ctx context.Context) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	defer cancel()
+	if a.runner.Cleanup(cleanupCtx, a.config) != nil {
+		return ErrProcessing
+	}
+	return poll(cleanupCtx, func() (bool, error) {
+		e := a.cluster.Client.Get(cleanupCtx, client.ObjectKeyFromObject(a.plan.Namespace), &corev1.Namespace{})
+		if apierrors.IsNotFound(e) {
+			return true, nil
+		}
+		return false, e
+	})
+}
+
+func (a parserAttempt) execute(ctx context.Context, data []byte) ([]byte, error) {
+	if _, e := a.runner.Prepare(ctx, a.config); e != nil {
 		return nil, ErrProcessing
 	}
-	if e = waitTransfer(ctx, cl, stage); e != nil {
+	if a.stage(ctx, data) != nil {
 		return nil, ErrProcessing
 	}
-	if e = executor.Exec(ctx, cluster.Config, stage.Namespace, stage.Name, []string{"python", "/transfer.py", "stage", "--format=" + cfg.Format, "--sha256=" + cfg.InputSHA256}, bytes.NewReader(input.Bytes), io.Discard); e != nil {
+	if _, e := a.runner.Start(ctx, a.config); e != nil {
 		return nil, ErrProcessing
 	}
-	if e = cl.Delete(ctx, stage); e != nil {
+	if a.waitJob(ctx) != nil {
 		return nil, ErrProcessing
 	}
-	if e = poll(ctx, func() (bool, error) {
+	return a.read(ctx)
+}
+
+func (a parserAttempt) stage(ctx context.Context, data []byte) error {
+	stage := transferPod(a.plan, "stage", transferInput)
+	cl := a.cluster.Client
+	// Preserve the desired spec separately from admission-mutated Create responses.
+	if cl.Create(ctx, stage.DeepCopy()) != nil || waitTransfer(ctx, cl, stage) != nil {
+		return ErrProcessing
+	}
+	transfer := ParserExec{Namespace: stage.Namespace, Pod: stage.Name, Command: []string{parserPython, "/transfer.py", "stage", "--format=" + a.config.Format, "--sha256=" + a.config.InputSHA256}, Stdin: bytes.NewReader(data), Stdout: io.Discard}
+	if a.executor.Exec(ctx, a.cluster.Config, transfer) != nil || cl.Delete(ctx, stage) != nil {
+		return ErrProcessing
+	}
+	return poll(ctx, func() (bool, error) {
 		e := cl.Get(ctx, client.ObjectKeyFromObject(stage), &corev1.Pod{})
 		if apierrors.IsNotFound(e) {
 			return true, nil
 		}
 		return false, e
-	}); e != nil {
-		return nil, ErrProcessing
-	}
-	if _, e = runner.Start(ctx, cfg); e != nil {
-		return nil, ErrProcessing
-	}
-	if e = poll(ctx, func() (bool, error) {
+	})
+}
+
+func (a parserAttempt) waitJob(ctx context.Context) error {
+	return poll(ctx, func() (bool, error) {
 		var job batchv1.Job
-		if e := cl.Get(ctx, client.ObjectKeyFromObject(plan.Job), &job); e != nil {
+		if e := a.cluster.Client.Get(ctx, client.ObjectKeyFromObject(a.plan.Job), &job); e != nil {
 			return false, e
 		}
-		if job.Labels[parser.OwnerLabel] != plan.Job.Labels[parser.OwnerLabel] || !job.DeletionTimestamp.IsZero() || !sameSandboxSpec(job.Spec.Template.Spec, plan.Job.Spec.Template.Spec) {
+		if job.Labels[parser.OwnerLabel] != a.plan.Job.Labels[parser.OwnerLabel] || !job.DeletionTimestamp.IsZero() || !sameSandboxSpec(job.Spec.Template.Spec, a.plan.Job.Spec.Template.Spec) {
 			return false, ErrProcessing
 		}
-		for _, c := range job.Status.Conditions {
-			if c.Status == corev1.ConditionTrue && c.Type == batchv1.JobFailed {
+		complete := false
+		for _, condition := range job.Status.Conditions {
+			if condition.Type == batchv1.JobFailed && condition.Status == corev1.ConditionTrue {
 				return false, ErrProcessing
 			}
-		}
-		for _, c := range job.Status.Conditions {
-			if c.Status == corev1.ConditionTrue && c.Type == batchv1.JobComplete {
-				return true, nil
+			if condition.Type == batchv1.JobComplete && condition.Status == corev1.ConditionTrue {
+				complete = true
 			}
 		}
-		return false, nil
-	}); e != nil {
-		return nil, ErrProcessing
-	}
-	reader := transferPod(plan, "result", false)
-	if e = cl.Create(ctx, reader.DeepCopy()); e != nil {
-		return nil, ErrProcessing
-	}
-	if e = waitTransfer(ctx, cl, reader); e != nil {
+		return complete, nil
+	})
+}
+
+func (a parserAttempt) read(ctx context.Context) ([]byte, error) {
+	reader := transferPod(a.plan, "result", transferOutput)
+	cl := a.cluster.Client
+	if cl.Create(ctx, reader.DeepCopy()) != nil || waitTransfer(ctx, cl, reader) != nil {
 		return nil, ErrProcessing
 	}
 	var result boundedBuffer
 	result.limit = parser.MaxResultBytes
-	if e = executor.Exec(ctx, cluster.Config, reader.Namespace, reader.Name, []string{"python", "/transfer.py", "read"}, nil, &result); e != nil {
+	transfer := ParserExec{Namespace: reader.Namespace, Pod: reader.Name, Command: []string{parserPython, "/transfer.py", "read"}, Stdout: &result}
+	if a.executor.Exec(ctx, a.cluster.Config, transfer) != nil {
 		return nil, ErrProcessing
 	}
-	return &parserOutput{Reader: bytes.NewReader(result.Bytes()), cleanup: cleanup}, nil
+	return result.Bytes(), nil
 }
 
-func transferPod(plan parser.Plan, name string, stage bool) *corev1.Pod {
+type transferMode string
+
+const (
+	transferInput  transferMode = "input"
+	transferOutput transferMode = "output"
+)
+
+func transferPod(plan parser.Plan, name string, mode transferMode) *corev1.Pod {
 	spec := plan.Job.Spec.Template.Spec.DeepCopy()
 	deadline := int64(240)
 	spec.ActiveDeadlineSeconds = &deadline
-	spec.Containers[0].Command = []string{"python", "-c", "import time; time.sleep(240)"}
+	spec.Containers[0].Command = []string{parserPython, "-c", "import time; time.sleep(240)"}
 	spec.Containers[0].Args = nil
 	// The main process has no document stdout. Transfer occurs only in exec.
-	volume := "output"
-	if stage {
-		volume = "input"
-	}
+	volume := string(mode)
 	for _, v := range spec.Volumes {
 		if v.Name == volume {
-			copy := *v.DeepCopy()
-			copy.PersistentVolumeClaim.ReadOnly = !stage
-			spec.Volumes = []corev1.Volume{copy}
+			mountedVolume := *v.DeepCopy()
+			mountedVolume.PersistentVolumeClaim.ReadOnly = mode == transferOutput
+			spec.Volumes = []corev1.Volume{mountedVolume}
 			break
 		}
 	}
-	spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: volume, MountPath: "/" + volume, ReadOnly: !stage}}
+	spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: volume, MountPath: "/" + volume, ReadOnly: mode == transferOutput}}
 	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: plan.Namespace.Name, Labels: plan.Job.Spec.Template.Labels}, Spec: *spec}
 }
+
 func waitTransfer(ctx context.Context, cl client.Client, pod *corev1.Pod) error {
 	return poll(ctx, func() (bool, error) {
 		var live corev1.Pod
@@ -241,10 +292,14 @@ func waitTransfer(ctx context.Context, cl client.Client, pod *corev1.Pod) error 
 		return live.Status.Phase == corev1.PodRunning, nil
 	})
 }
+
 func poll(ctx context.Context, check func() (bool, error)) error {
 	for {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			if operationErr := ctx.Err(); operationErr != nil {
+				return fmt.Errorf("kubernetes parser: err: %w", operationErr)
+			}
+			return nil
 		}
 		done, err := check()
 		if err != nil {
@@ -257,7 +312,10 @@ func poll(ctx context.Context, check func() (bool, error)) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ctx.Err()
+			if operationErr := ctx.Err(); operationErr != nil {
+				return fmt.Errorf("kubernetes parser: err: %w", operationErr)
+			}
+			return nil
 		case <-timer.C:
 		}
 	}

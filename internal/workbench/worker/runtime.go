@@ -5,12 +5,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/tym83/cozyai/internal/workbench/connectors"
 	"github.com/tym83/cozyai/internal/workbench/ingestion"
 	"github.com/tym83/cozyai/internal/workbench/parser"
@@ -23,6 +25,7 @@ type sourceCredentials struct {
 	Groups map[string]connectors.Credential `json:"groups"`
 }
 
+// Runtime runs discovery, processing and cleanup for one knowledge base.
 type Runtime struct {
 	Snapshot Snapshot
 	Pool     *pgxpool.Pool
@@ -53,7 +56,11 @@ func (s Snapshot) transports() (*http.Transport, *http.Transport, error) {
 	if e != nil {
 		return nil, nil, ErrConfig
 	}
-	source := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, nil, ErrConfig
+	}
+	source := base.Clone()
 	source.Proxy = nil
 	source.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	source.ResponseHeaderTimeout = 15 * time.Second
@@ -67,7 +74,7 @@ func (s Snapshot) sources(transport *http.Transport) (map[string]*connectors.S3,
 	out := map[string]*connectors.S3{}
 	for _, source := range s.Config.Sources {
 		var credentials sourceCredentials
-		if decode(s.Secrets["source-"+source.Name+".json"], &credentials) != nil {
+		if decodeStrict(s.Secrets["source-"+source.Name+".json"], &credentials) != nil {
 			return nil, ErrConfig
 		}
 		// Secret contents cannot add groups beyond the provider-approved projection.
@@ -110,11 +117,7 @@ func (r Runtime) Run(ctx context.Context) error {
 	if e != nil {
 		return ErrConfig
 	}
-	defer func() {
-		for _, source := range sources {
-			source.Close()
-		}
-	}()
+	defer closeSources(sources)
 	gatewayToken, e := token(s.Secrets["gateway-token"])
 	if e != nil {
 		return e
@@ -128,38 +131,32 @@ func (r Runtime) Run(ctx context.Context) error {
 		return errors.New("ingestion index unavailable")
 	}
 	queue := ingestion.Queue{Pool: r.Pool, Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID}
-	current := func() error {
-		next, e := r.Current()
-		if e != nil || next.Revision != s.Revision {
-			return ErrConfig
-		}
-		return nil
-	}
-	binding := ingestion.Binding{Revision: s.Revision, AISystem: c.AISystem, KnowledgeName: c.KnowledgeName, ChunkCharacters: c.ChunkCharacters,
+	current := r.currentRevision
+	binding := ingestion.Binding{
+		Revision: s.Revision, AISystem: c.AISystem, KnowledgeName: c.KnowledgeName, ChunkCharacters: c.ChunkCharacters,
 		Parser:   ingestion.KubernetesParser{Resolver: r.Resolver, Config: parser.Config{Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID, Image: c.ParserImage, RuntimeClass: c.RuntimeClass, EncryptedStorageClass: c.EncryptedStorageClass}},
-		Embedder: rag.Gateway{Client: rag.JSONClient{BaseURL: c.GatewayURL, Token: gatewayToken, Tenant: c.Tenant, Transport: upstream}, EmbeddingModel: c.EmbeddingModel, Dimensions: c.Dimensions}, Index: index}
-	processor := ingestion.Processor{Tenant: c.Tenant, Queue: queue, Audit: r.Audit, Resolve: func(_ context.Context, j ingestion.Job) (ingestion.Binding, error) {
-		if j.Tenant != c.Tenant || j.KnowledgeUID != c.KnowledgeUID || current() != nil {
-			return ingestion.Binding{}, ErrConfig
-		}
-		source, ok := sources[j.Source]
-		if !ok {
-			return ingestion.Binding{}, ErrConfig
-		}
-		b := binding
-		b.Source = source
-		return b, nil
-	}}
+		Embedder: rag.Gateway{Client: rag.JSONClient{BaseURL: c.GatewayURL, Token: gatewayToken, Tenant: c.Tenant, Transport: upstream}, EmbeddingModel: c.EmbeddingModel, Dimensions: c.Dimensions}, Index: index,
+	}
+	processor := ingestion.Processor{Tenant: c.Tenant, Queue: queue, Audit: r.Audit, Resolve: r.resolveBinding(sources, binding)}
 	reaper := ingestion.Reaper{Tenant: c.Tenant, KnowledgeUID: c.KnowledgeUID, Resolver: r.Resolver, Leases: queue}
 
 	tasks := []task{
-		{name: "processing", interval: time.Second, run: func(ctx context.Context) error { _, err := processor.Once(ctx); return err }},
+		{name: "processing", interval: time.Second, run: func(ctx context.Context) error {
+			_, err := processor.Once(ctx)
+			if operationErr := err; operationErr != nil {
+				return fmt.Errorf("runtime: once: %w", operationErr)
+			}
+			return nil
+		}},
 		{name: "cleanup", interval: time.Minute, run: func(ctx context.Context) error {
 			if current() != nil {
 				return ErrConfig
 			}
 			_, err := reaper.Once(ctx, time.Now().UTC())
-			return err
+			if operationErr := err; operationErr != nil {
+				return fmt.Errorf("runtime: once: %w", operationErr)
+			}
+			return nil
 		}},
 	}
 	// Independent bounded source loops prevent a slow source from starving others.
@@ -171,7 +168,13 @@ func (r Runtime) Run(ctx context.Context) error {
 			}
 			return ingestion.InventoryBinding{AISystem: c.AISystem, Revision: s.Revision, IntervalSeconds: c.SyncSeconds, Source: sources[name]}, nil
 		}}
-		tasks = append(tasks, task{name: "discovery", interval: time.Second, run: func(ctx context.Context) error { _, err := inventory.Once(ctx); return err }})
+		tasks = append(tasks, task{name: "discovery", interval: time.Second, run: func(ctx context.Context) error {
+			_, err := inventory.Once(ctx)
+			if operationErr := err; operationErr != nil {
+				return fmt.Errorf("runtime: once: %w", operationErr)
+			}
+			return nil
+		}})
 	}
 	return runTasks(ctx, current, r.Diagnostic, tasks)
 }
@@ -209,7 +212,10 @@ func runTasks(ctx context.Context, current func() error, diagnostic func(string)
 			break
 		}
 	}
-	return ctx.Err()
+	if operationErr := ctx.Err(); operationErr != nil {
+		return fmt.Errorf("runtime: err: %w", operationErr)
+	}
+	return nil
 }
 
 func pause(ctx context.Context, d time.Duration) bool {
@@ -220,5 +226,34 @@ func pause(ctx context.Context, d time.Duration) bool {
 		return false
 	case <-timer.C:
 		return true
+	}
+}
+
+func (r Runtime) currentRevision() error {
+	next, e := r.Current()
+	if e != nil || next.Revision != r.Snapshot.Revision {
+		return ErrConfig
+	}
+	return nil
+}
+
+func (r Runtime) resolveBinding(sources map[string]*connectors.S3, binding ingestion.Binding) func(context.Context, ingestion.Job) (ingestion.Binding, error) {
+	return func(_ context.Context, j ingestion.Job) (ingestion.Binding, error) {
+		if j.Tenant != r.Snapshot.Config.Tenant || j.KnowledgeUID != r.Snapshot.Config.KnowledgeUID || r.currentRevision() != nil {
+			return ingestion.Binding{}, ErrConfig
+		}
+		source, ok := sources[j.Source]
+		if !ok {
+			return ingestion.Binding{}, ErrConfig
+		}
+		b := binding
+		b.Source = source
+		return b, nil
+	}
+}
+
+func closeSources(sources map[string]*connectors.S3) {
+	for _, source := range sources {
+		source.Close()
 	}
 }

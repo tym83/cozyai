@@ -2,6 +2,7 @@ package rag
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -22,10 +23,12 @@ func (w *writer) Revoke(context.Context, string, string, string) error {
 	w.chunks = nil
 	return nil
 }
-func (w *writer) Upsert(_ context.Context, c []Chunk, v [][]float64, _ time.Time) error {
+
+func (w *writer) Upsert(_ context.Context, c []Chunk, _ [][]float64, _ time.Time) error {
 	w.chunks = append(w.chunks, c...)
 	return nil
 }
+
 func TestIngestUnicodeAndACL(t *testing.T) {
 	now := time.Now()
 	d := Document{Text: strings.Repeat("қазақша ", 4000), ACL: ACL{Tenant: "a", KnowledgeBase: "kb", Document: "doc", Groups: []string{"risk"}, CheckedAt: now}}
@@ -67,6 +70,7 @@ func TestIngestUnicodeAndACL(t *testing.T) {
 		t.Fatal("revoked document embedded")
 	}
 }
+
 func TestSlowEmbeddingCannotRenewACL(t *testing.T) {
 	start := time.Now()
 	now := start
@@ -76,7 +80,7 @@ func TestSlowEmbeddingCannotRenewACL(t *testing.T) {
 		now = start.Add(15 * time.Minute)
 		return [][]float64{{1}}, nil
 	})
-	if err := Ingest(t.Context(), d, 128, e, w, func() time.Time { return now }); err != ErrDenied || len(w.chunks) != 0 {
+	if err := Ingest(t.Context(), d, 128, e, w, func() time.Time { return now }); !errors.Is(err, ErrDenied) || len(w.chunks) != 0 {
 		t.Fatal("stale permission renewed")
 	}
 }

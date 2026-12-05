@@ -15,14 +15,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tym83/cozyai/internal/audit"
-	"github.com/tym83/cozyai/internal/workbench/ingestion"
-	"github.com/tym83/cozyai/internal/workbench/worker"
-	"github.com/tym83/cozyai/internal/workload"
 	"golang.org/x/sys/unix"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/tym83/cozyai/internal/audit"
+	"github.com/tym83/cozyai/internal/workbench/ingestion"
+	"github.com/tym83/cozyai/internal/workbench/worker"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func main() {
@@ -31,6 +32,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	path := flag.String("config", "/etc/workbench/ingestion.json", "Projected provider-approved ingestion configuration")
 	credentials := flag.String("credentials", "/etc/workbench/ingestion-credentials", "Projected workload-local credentials directory")
@@ -54,13 +56,16 @@ func run() error {
 	}
 	pool, err := worker.OpenDatabase(ctx, snapshot)
 	if err != nil {
-		return err
+		return fmt.Errorf("workbench-ingest: open database: %w", err)
 	}
 	defer pool.Close()
 	if *migrate {
 		migration, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		return (ingestion.Queue{Pool: pool, Tenant: snapshot.Config.Tenant}).Migrate(migration)
+		if operationErr := (ingestion.Queue{Pool: pool, Tenant: snapshot.Config.Tenant}).Migrate(migration); operationErr != nil {
+			return fmt.Errorf("workbench-ingest: migrate: %w", operationErr)
+		}
+		return nil
 	}
 	cl, err := client.New(cfg, client.Options{Scheme: scheme.Scheme})
 	if err != nil {
@@ -75,7 +80,7 @@ func run() error {
 	if err != nil {
 		return worker.ErrConfig
 	}
-	fd, err := unix.Open(filepath.Join(*spool, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	fd, err := unix.Open(filepath.Join(*spool, ".writer.lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return worker.ErrConfig
 	}
@@ -87,11 +92,16 @@ func run() error {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = auditClient.Run(delivery) }()
 	defer func() { cancelDelivery(); <-done }()
-	runtime := worker.Runtime{Diagnostic: func(stage string) { slog.Warn("ingestion operation failed", slog.String("stage", stage)) }, Snapshot: snapshot, Pool: pool, Resolver: resolver, Audit: auditClient, Current: func() (worker.Snapshot, error) { return worker.Load(*path, *credentials) }}
+	runtime := worker.Runtime{Diagnostic: func(stage string) {
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).WarnContext(ctx, "ingestion operation failed", "stage", stage)
+	}, Snapshot: snapshot, Pool: pool, Resolver: resolver, Audit: auditClient, Current: func() (worker.Snapshot, error) { return worker.Load(*path, *credentials) }}
 	if err = runtime.Run(ctx); errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		return nil
 	}
-	return err
+	if operationErr := err; operationErr != nil {
+		return fmt.Errorf("workbench-ingest: run: %w", operationErr)
+	}
+	return nil
 }
 
 type localAppCluster struct{ cluster *workload.Cluster }

@@ -21,31 +21,32 @@ func TestCollectionProvisioning(t *testing.T) {
 			if scenario == "wrong-index" {
 				schema["groups"] = map[string]string{"data_type": "text"}
 			}
+			dimensions := 2
+			if scenario == "wrong-dimension" {
+				dimensions = 3
+			}
+			status := "green"
+			if scenario == "red" {
+				status = "red"
+			}
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("api-key") != "writer" {
 					t.Error("writer credential missing")
 				}
-				if r.Method == "GET" {
+				if r.Method == http.MethodGet {
 					if scenario == "unavailable" {
-						w.WriteHeader(503)
+						w.WriteHeader(http.StatusServiceUnavailable)
 						return
 					}
 					if !exists {
-						w.WriteHeader(404)
+						w.WriteHeader(http.StatusNotFound)
 						return
 					}
-					dimensions := 2
-					if scenario == "wrong-dimension" {
-						dimensions = 3
-					}
-					status := "green"
-					if scenario == "red" {
-						status = "red"
-					}
+
 					_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"status": status, "config": map[string]any{"params": map[string]any{"vectors": map[string]any{"size": dimensions, "distance": "Cosine"}, "replication_factor": 3, "write_consistency_factor": 2}}, "payload_schema": schema}})
 					return
 				}
-				if r.Method != "PUT" {
+				if r.Method != http.MethodPut {
 					t.Fatal("destructive method", r.Method)
 				}
 				puts++
@@ -59,7 +60,7 @@ func TestCollectionProvisioning(t *testing.T) {
 						t.Error("weak replication")
 					}
 					if scenario == "conflict" {
-						w.WriteHeader(409)
+						w.WriteHeader(http.StatusConflict)
 						return
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"result": scenario != "unacknowledged"})
@@ -100,6 +101,7 @@ func TestCollectionProvisioning(t *testing.T) {
 		})
 	}
 }
+
 func TestInvalidCollectionPolicyMakesNoCalls(t *testing.T) {
 	q := Qdrant{Collection: "kb", Client: JSONClient{BaseURL: "https://never.invalid"}}
 	for _, c := range []CollectionConfig{{0, 3, 2}, {2, 1, 1}, {2, 3, 4}, {65537, 3, 2}, {2, 3, 1}} {

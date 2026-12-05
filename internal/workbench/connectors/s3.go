@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -17,29 +18,42 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
+// MaxSourceBytes bounds a source document before isolated parsing.
 const MaxSourceBytes = 16 << 20
 
-var ErrSourceChanged = errors.New("source version changed")
-var ErrSourceUnavailable = errors.New("source unavailable")
+var (
+	// ErrSourceChanged indicates that an immutable source revision is no longer current.
+	ErrSourceChanged = errors.New("source version changed")
+	// ErrSourceUnavailable indicates that authoritative source access could not be established.
+	ErrSourceUnavailable = errors.New("source unavailable")
+)
 
 // Credential is projected from workload-local Secrets, never request JSON.
-type Credential struct{ AccessKey, SecretKey, SessionToken string }
-type S3Config struct {
-	Endpoint, Region, Bucket, Prefix, Tenant, KnowledgeBase string
-	Reader                                                  Credential
-	// Each identity must represent the corresponding Keycloak group's effective
-	// S3/KMS access. The provider owns this mapping, not the document uploader.
-	Groups map[string]Credential
-}
+type (
+	Credential struct{ AccessKey, SecretKey, SessionToken string }
+	// S3Config binds a source scope to provider-approved group identities.
+	S3Config struct {
+		Endpoint, Region, Bucket, Prefix, Tenant, KnowledgeBase string
+		Reader                                                  Credential
+		// Each identity must represent the corresponding Keycloak group's effective
+		// S3/KMS access. The provider owns this mapping, not the document uploader.
+		Groups map[string]Credential
+	}
+)
+
+// S3 reads immutable object versions and probes effective source permissions.
 type S3 struct {
 	config    S3Config
 	reader    *minio.Client
 	groups    map[string]*minio.Client
 	transport *http.Transport
 }
+
+// Snapshot contains verified source bytes and independently derived permissions.
 type Snapshot struct {
 	Revision, SHA256, Format string
 	Bytes                    []byte
@@ -54,7 +68,11 @@ func (t destinationTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	if r.URL.Scheme != "https" || r.URL.Host != t.host {
 		return nil, ErrSourceUnavailable
 	}
-	return t.base.RoundTrip(r)
+	response, err := t.base.RoundTrip(r)
+	if err != nil {
+		return response, fmt.Errorf("S3 source transport: %w", err)
+	}
+	return response, nil
 }
 
 // NewS3 uses an Apache-2.0 S3 client already used by the platform; it does not
@@ -65,7 +83,11 @@ func NewS3(c S3Config, transport *http.Transport) (*S3, error) {
 		return nil, errors.New("invalid S3 source configuration")
 	}
 	if transport == nil {
-		transport = http.DefaultTransport.(*http.Transport).Clone()
+		base, ok := http.DefaultTransport.(*http.Transport)
+		if !ok {
+			return nil, errors.New("default HTTP transport unavailable")
+		}
+		transport = base.Clone()
 	} else {
 		transport = transport.Clone()
 	}
@@ -100,9 +122,11 @@ func NewS3(c S3Config, transport *http.Transport) (*S3, error) {
 	s.config.Groups = nil
 	return s, nil
 }
+
 func (s *S3) object(key string) bool {
 	return key != "" && len(key) <= 1024 && strings.HasPrefix(key, s.config.Prefix) && !strings.ContainsAny(key, "\x00\r\n")
 }
+
 func versionMatches(info minio.ObjectInfo, revision string) bool {
 	return revision != "" && revision != "null" && info.VersionID == revision && !info.IsDeleteMarker
 }
@@ -134,31 +158,13 @@ func (s *S3) Authorize(ctx context.Context, key, revision string) (rag.ACL, erro
 	}
 	sort.Strings(names)
 	for _, group := range names {
-		opts := minio.GetObjectOptions{VersionID: revision}
-		if err = opts.SetRange(0, 0); err != nil {
-			return acl, ErrSourceUnavailable
-		}
-		obj, e := s.groups[group].GetObject(ctx, s.config.Bucket, key, opts)
-		if e == nil {
-			var b [1]byte
-			_, e = io.ReadFull(obj, b[:])
-			if e == nil {
-				var info minio.ObjectInfo
-				info, e = obj.Stat()
-				if e == nil && !versionMatches(info, revision) {
-					e = ErrSourceChanged
-				}
-			}
-			_ = obj.Close()
-		}
+		allowed, e := s.probeGroup(ctx, s.groups[group], key, revision)
 		if e != nil {
-			code := minio.ToErrorResponse(e).Code
-			if code == "AccessDenied" || code == "NoSuchKey" || code == "NoSuchVersion" {
-				continue
-			}
-			return acl, ErrSourceUnavailable
+			return acl, e
 		}
-		acl.Groups = append(acl.Groups, group)
+		if allowed {
+			acl.Groups = append(acl.Groups, group)
+		}
 	}
 	current, err = s.reader.StatObject(ctx, s.config.Bucket, key, minio.StatObjectOptions{})
 	if err != nil {
@@ -220,6 +226,7 @@ func (s *S3) Fetch(ctx context.Context, key, revision string) (Snapshot, error) 
 	return out, nil
 }
 
+// Reference identifies a source-local object and its immutable revision.
 type Reference struct{ Key, Revision string }
 
 // Discover returns a bounded lexical page. Persist next only after every returned
@@ -239,19 +246,12 @@ func (s *S3) Discover(ctx context.Context, after string, limit int) (refs []Refe
 		}
 		previous = item.Key
 		seen++
-		switch strings.ToLower(path.Ext(item.Key)) {
-		case ".pdf", ".docx", ".html", ".md":
-			info, e := s.reader.StatObject(ctx, s.config.Bucket, item.Key, minio.StatObjectOptions{})
-			if e != nil {
-				if minio.ToErrorResponse(e).Code != "NoSuchKey" {
-					return nil, "", ErrSourceUnavailable
-				}
-			} else {
-				if !versionMatches(info, info.VersionID) {
-					return nil, "", ErrSourceChanged
-				}
-				refs = append(refs, Reference{Key: item.Key, Revision: info.VersionID})
-			}
+		ref, include, e := s.reference(ctx, item.Key)
+		if e != nil {
+			return nil, "", e
+		}
+		if include {
+			refs = append(refs, ref)
 		}
 		if seen >= limit {
 			return refs, item.Key, nil
@@ -268,4 +268,56 @@ func (s *S3) Close() {
 	if s.transport != nil {
 		s.transport.CloseIdleConnections()
 	}
+}
+
+func (s *S3) probeGroup(ctx context.Context, cl *minio.Client, key, revision string) (bool, error) {
+	opts := minio.GetObjectOptions{VersionID: revision}
+	if opts.SetRange(0, 0) != nil {
+		return false, ErrSourceUnavailable
+	}
+	obj, e := cl.GetObject(ctx, s.config.Bucket, key, opts)
+	if e != nil {
+		return sourceProbeError(e)
+	}
+	defer obj.Close()
+	var b [1]byte
+	if _, e = io.ReadFull(obj, b[:]); e != nil {
+		return sourceProbeError(e)
+	}
+	info, e := obj.Stat()
+	if e != nil {
+		return sourceProbeError(e)
+	}
+	if !versionMatches(info, revision) {
+		return false, ErrSourceUnavailable
+	}
+	return true, nil
+}
+
+func sourceProbeError(err error) (bool, error) {
+	switch minio.ToErrorResponse(err).Code {
+	case "AccessDenied", "NoSuchKey", "NoSuchVersion":
+		return false, nil
+	default:
+		return false, ErrSourceUnavailable
+	}
+}
+
+func (s *S3) reference(ctx context.Context, key string) (Reference, bool, error) {
+	switch strings.ToLower(path.Ext(key)) {
+	case ".pdf", ".docx", ".html", ".md":
+	default:
+		return Reference{}, false, nil
+	}
+	info, e := s.reader.StatObject(ctx, s.config.Bucket, key, minio.StatObjectOptions{})
+	if e != nil {
+		if minio.ToErrorResponse(e).Code == "NoSuchKey" {
+			return Reference{}, false, nil
+		}
+		return Reference{}, false, ErrSourceUnavailable
+	}
+	if !versionMatches(info, info.VersionID) {
+		return Reference{}, false, ErrSourceChanged
+	}
+	return Reference{Key: key, Revision: info.VersionID}, true, nil
 }

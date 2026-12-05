@@ -22,7 +22,7 @@ func TestS3AuthoritativeGroupsAndVersions(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/documents/policies/test.md" {
 					t.Error("unexpected source path", r.URL.Path)
-					w.WriteHeader(400)
+					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
 				identity := ""
@@ -33,27 +33,27 @@ func TestS3AuthoritativeGroupsAndVersions(t *testing.T) {
 				}
 				if identity == "" {
 					t.Error("source request is unsigned")
-					w.WriteHeader(403)
+					w.WriteHeader(http.StatusForbidden)
 					return
 				}
 				revision := "v1"
 				if mode == "unversioned" {
 					revision = "null"
 				}
-				if r.Method == "HEAD" && r.URL.Query().Get("versionId") == "" {
+				if r.Method == http.MethodHead && r.URL.Query().Get("versionId") == "" {
 					heads++
 					if mode == "changed" && heads >= 2 {
 						revision = "v2"
 					}
 				}
-				if r.Method == "GET" && identity != "reader" {
+				if r.Method == http.MethodGet && identity != "reader" {
 					if mode == "unavailable" && identity == "risk" {
 						<-r.Context().Done()
 						return
 					}
 					if identity == "other" || mode == "revoked" {
 						w.Header().Set("Content-Type", "application/xml")
-						w.WriteHeader(403)
+						w.WriteHeader(http.StatusForbidden)
 						_, _ = fmt.Fprint(w, "<Error><Code>AccessDenied</Code></Error>")
 						return
 					}
@@ -73,13 +73,13 @@ func TestS3AuthoritativeGroupsAndVersions(t *testing.T) {
 				w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
 				w.Header().Set("X-Amz-Meta-Groups", "admin") // Uploader-controlled metadata must never grant rights.
 				w.Header().Set("Content-Length", strconv.Itoa(size))
-				if r.Method == "HEAD" {
+				if r.Method == http.MethodHead {
 					return
 				}
 				if identity != "reader" {
 					w.Header().Set("Content-Length", "1")
 					w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", len(body)))
-					w.WriteHeader(206)
+					w.WriteHeader(http.StatusPartialContent)
 					_, _ = w.Write([]byte(body[:1]))
 					return
 				}
@@ -138,8 +138,12 @@ func TestS3ConfigurationRejectsCredentialAndTLSFallback(t *testing.T) {
 	if _, err := NewS3(c, nil); err == nil {
 		t.Fatal("reader identity substituted for group")
 	}
-	req := httptest.NewRequest("GET", "https://other.example/object", nil)
-	if _, err := (destinationTransport{host: "s3.example", base: http.DefaultTransport}).RoundTrip(req); err == nil {
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://other.example/object", nil)
+	response, err := (destinationTransport{host: "s3.example", base: http.DefaultTransport}).RoundTrip(req)
+	if response != nil {
+		_ = response.Body.Close()
+	}
+	if err == nil {
 		t.Fatal("cross-host credential forwarding allowed")
 	}
 }
@@ -158,7 +162,7 @@ func TestS3DiscoveryPagesBindCurrentVersions(t *testing.T) {
 			_, _ = fmt.Fprint(w, `</ListBucketResult>`)
 			return
 		}
-		if r.Method != "HEAD" || r.URL.Path != "/documents/policies/a.md" {
+		if r.Method != http.MethodHead || r.URL.Path != "/documents/policies/a.md" {
 			t.Error("unexpected discovery operation", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Length", "1")

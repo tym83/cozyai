@@ -33,7 +33,7 @@ func (c JSONClient) call(ctx context.Context, method, path string, body, out any
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return fmt.Errorf("client: marshal: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, MaxRequestDuration)
 	defer cancel()
@@ -43,7 +43,7 @@ func (c JSONClient) call(ctx context.Context, method, path string, body, out any
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, reader)
 	if err != nil {
-		return err
+		return fmt.Errorf("client: new request with context: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.Tenant != "" {
@@ -66,7 +66,7 @@ func (c JSONClient) call(ctx context.Context, method, path string, body, out any
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 	if err != nil {
-		return err
+		return fmt.Errorf("client: read all: %w", err)
 	}
 	if len(data) > 8<<20 {
 		return errors.New("service response exceeds limit")
@@ -74,7 +74,10 @@ func (c JSONClient) call(ctx context.Context, method, path string, body, out any
 	if out == nil {
 		return nil
 	}
-	return json.Unmarshal(data, out)
+	if operationErr := json.Unmarshal(data, out); operationErr != nil {
+		return fmt.Errorf("client: unmarshal: %w", operationErr)
+	}
+	return nil
 }
 
 // Gateway forwards the user's short-lived bearer token, preserving gateway
@@ -86,6 +89,7 @@ type Gateway struct {
 	GroundingModel string
 }
 
+// Embed obtains dimension-checked vectors through the authenticated gateway.
 func (g Gateway) Embed(ctx context.Context, texts []string) ([][]float64, error) {
 	if len(texts) == 0 || len(texts) > 128 || g.Client.Token == "" || g.EmbeddingModel == "" || g.Dimensions < 1 {
 		return nil, errors.New("invalid embedding request")
@@ -101,7 +105,7 @@ func (g Gateway) Embed(ctx context.Context, texts []string) ([][]float64, error)
 			Embedding []float64 `json:"embedding"`
 		} `json:"data"`
 	}
-	if err := g.Client.call(ctx, http.MethodPost, "/embeddings", map[string]any{"model": g.EmbeddingModel, "input": texts}, &result); err != nil {
+	if err := g.Client.call(ctx, http.MethodPost, "/embeddings", map[string]any{modelField: g.EmbeddingModel, "input": texts}, &result); err != nil {
 		return nil, err
 	}
 	if len(result.Data) != len(texts) {
@@ -129,6 +133,7 @@ type Chunk struct {
 	ACL  ACL    `json:"acl"`
 }
 
+// Qdrant reads and writes one organization knowledge collection.
 type Qdrant struct {
 	Client     JSONClient
 	Collection string
@@ -165,7 +170,7 @@ func (q Qdrant) Search(ctx context.Context, p Principal, kb string, vector []flo
 			} `json:"points"`
 		} `json:"result"`
 	}
-	if err = q.Client.call(ctx, http.MethodPost, path, map[string]any{"query": vector, "filter": filter, "limit": limit, "with_payload": true, "with_vector": false}, &response); err != nil {
+	if err = q.Client.call(ctx, http.MethodPost, path, map[string]any{"query": vector, filterField: filter, "limit": limit, "with_payload": true, "with_vector": false}, &response); err != nil {
 		return nil, err
 	}
 	if len(response.Result.Points) > limit {
@@ -227,9 +232,9 @@ func (q Qdrant) Revoke(ctx context.Context, tenant, kb, document string) error {
 	}
 	must := []any{}
 	for key, value := range map[string]string{"tenant": tenant, "knowledge_base": kb, "document": document} {
-		must = append(must, map[string]any{"key": key, "match": map[string]any{"value": value}})
+		must = append(must, map[string]any{filterKeyField: key, matchField: map[string]any{"value": value}})
 	}
-	return q.Client.call(ctx, http.MethodPost, path, map[string]any{"filter": map[string]any{"must": must}}, nil)
+	return q.Client.call(ctx, http.MethodPost, path, map[string]any{filterField: map[string]any{"must": must}}, nil)
 }
 
 // HTTPStatusError preserves only the status, never upstream response content.

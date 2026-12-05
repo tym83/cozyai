@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/coreos/go-oidc/v3/oidc"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
 )
 
 // keySet isolates claims validation; production uses the issuer's JWKS verifier.
@@ -16,6 +17,7 @@ type keySet struct{}
 func (keySet) VerifySignature(_ context.Context, raw string) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(strings.Split(raw, ".")[1])
 }
+
 func TestOIDCClaimsAndRevocationBound(t *testing.T) {
 	now := time.Now().UTC()
 	verifier := oidc.NewVerifier("https://id.example", keySet{}, &oidc.Config{ClientID: "gateway"})

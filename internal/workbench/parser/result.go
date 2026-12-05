@@ -14,13 +14,16 @@ import (
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
+// MaxTextBytes bounds parsed document text before chunking.
 const MaxTextBytes = 4 << 20
 
-// JSON escaping can expand control characters to six bytes each.
+// MaxResultBytes allows six-byte JSON escaping for each control character.
 const MaxResultBytes = 6*MaxTextBytes + 4096
 
-var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-var attemptPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var (
+	digestPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	attemptPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
 
 // ReadResult binds parser output to a trusted source snapshot and fresh source
 // ACL. Permissions are never accepted from a parser, document, or upload body.

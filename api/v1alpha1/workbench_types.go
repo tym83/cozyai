@@ -107,9 +107,9 @@ type WorkbenchStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
+// AINotebooks installs JupyterHub only in the organization application cluster.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// AINotebooks installs JupyterHub only in the organization's application cluster.
 type AINotebooks struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -117,6 +117,7 @@ type AINotebooks struct {
 	Status            WorkbenchStatus `json:"status,omitempty"`
 }
 
+// AINotebooksList contains notebook configurations.
 // +kubebuilder:object:root=true
 type AINotebooksList struct {
 	metav1.TypeMeta `json:",inline"`
@@ -177,9 +178,9 @@ type AIKnowledgeBaseSpec struct {
 	Suspended bool `json:"suspended,omitempty"`
 }
 
+// AIKnowledgeBase is the GitOps source of truth for a derived knowledge index.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// AIKnowledgeBase is the GitOps source of truth; the index is derived state.
 type AIKnowledgeBase struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -187,6 +188,7 @@ type AIKnowledgeBase struct {
 	Status            WorkbenchStatus     `json:"status,omitempty"`
 }
 
+// AIKnowledgeBaseList contains knowledge configurations.
 // +kubebuilder:object:root=true
 type AIKnowledgeBaseList struct {
 	metav1.TypeMeta `json:",inline"`

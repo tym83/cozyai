@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
+// Source declares a provider-approved ingestion source and group mapping.
 type Source struct {
 	Name     string   `json:"name"`
 	Kind     string   `json:"kind"`
@@ -27,6 +28,8 @@ type Source struct {
 	Prefix   string   `json:"prefix"`
 	Groups   []string `json:"groups"`
 }
+
+// Config contains projected Kubernetes settings for one knowledge worker.
 type Config struct {
 	Tenant                string   `json:"tenant"`
 	KnowledgeUID          string   `json:"knowledgeUID"`
@@ -48,13 +51,17 @@ type Config struct {
 	Sources               []Source `json:"sources"`
 }
 
-var ErrConfig = errors.New("invalid ingestion runtime configuration")
-var pinned = regexp.MustCompile(`^[^\s@]+@sha256:[a-f0-9]{64}$`)
-var collection = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+var (
+	// ErrConfig is a content-free runtime configuration failure.
+	ErrConfig  = errors.New("invalid ingestion runtime configuration")
+	pinned     = regexp.MustCompile(`^[^\s@]+@sha256:[a-f0-9]{64}$`)
+	collection = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+)
 
+// Decode strictly validates a projected ingestion configuration.
 func Decode(data []byte) (Config, error) {
 	var c Config
-	if err := decode(data, &c); err != nil {
+	if err := decodeStrict(data, &c); err != nil {
 		return c, ErrConfig
 	}
 	if len(validation.IsDNS1123Label(c.Tenant)) != 0 || c.Namespace != c.Tenant || len(validation.IsDNS1123Subdomain(c.KnowledgeName)) != 0 || c.KnowledgeUID == "" || len(c.KnowledgeUID) > 128 || c.AISystem == "" || c.EmbeddingModel == "" || !collection.MatchString(c.Collection) || c.Dimensions < 1 || c.Dimensions > 65536 || c.ChunkCharacters < 128 || c.ChunkCharacters > 8192 || c.SyncSeconds < 30 || c.SyncSeconds > 600 || !pinned.MatchString(c.ParserImage) || len(validation.IsDNS1123Subdomain(c.RuntimeClass)) != 0 || len(validation.IsDNS1123Subdomain(c.EncryptedStorageClass)) != 0 || len(c.Sources) < 1 || len(c.Sources) > 64 {
@@ -81,11 +88,13 @@ func Decode(data []byte) (Config, error) {
 	}
 	return c, nil
 }
+
 func https(raw string) bool {
 	u, e := url.Parse(raw)
 	return e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
 }
-func decode(b []byte, out any) error {
+
+func decodeStrict(b []byte, out any) error {
 	if len(b) == 0 || len(b) > 1<<20 {
 		return ErrConfig
 	}
@@ -120,6 +129,7 @@ func ReadFile(path string) ([]byte, error) {
 	return b, nil
 }
 
+// Snapshot binds configuration and credential bytes to an opaque revision.
 type Snapshot struct {
 	Config   Config
 	Revision string

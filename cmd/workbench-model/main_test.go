@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
 )
 
 func TestApprovalExport(t *testing.T) {
@@ -43,7 +44,7 @@ func TestApprovalExport(t *testing.T) {
 			if scenario == "trailing-data" {
 				data = append(data, []byte("{}")...)
 			}
-			if err := os.WriteFile(path, data, 0600); err != nil {
+			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			var output bytes.Buffer
