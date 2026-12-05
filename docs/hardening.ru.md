@@ -126,12 +126,25 @@ amd64/arm64 CI запускает реальные движки без GPU и с
 библиотеки переносятся в distroless вместе с точными Debian package metadata.
 
 Training добавляет два standard Python-образа: всего 24 release subjects.
-Стендовый probe использует distroless CPython. CUDA runtime сохраняет закреплённую
-по digest базу LLaMA-Factory и поддерживает только amd64; это не distroless
-и не Go FIPS. Для него обязательны SBOM, консервативный VEX, изолированный
-provenance и запрет unresolved CRITICAL. Перенос GPU runtime на проверенную
-distroless CUDA-базу пока не завершён. TrainingRuntime проходит через core.Apply
-с CA/proxy и проверкой private egress. TrainJob создаётся отдельно ради владения
-suspend со стороны Kueue и не содержит PodSpec. Корень контейнера read-only,
-/tmp ограничен 1 GiB; сохраняются workspace и shared-memory volumes. Тест
-отклоняет публичный CIDR хранилища checkpoint.
+Оба используют distroless Debian 13 и CPython 3.12. CUDA runtime — только amd64,
+без заявления Go FIPS. Исходник LLaMA-Factory закреплён commit
+`c43870d3a1d9f84ee57b0855ea4b74aaf9ccf8db` и SHA-256 архива. Training-only сборка
+исключает неиспользуемый Gradio WebUI и явно меняет upstream-ограничения версий
+datasets/accelerate согласно `images/training/runtime-constraints.txt`.
+Несовпадение контекста patches останавливает сборку; это сопровождаемые
+compatibility patches, а не неизменённый upstream image.
+PyTorch 2.15/CUDA 13.2 заменяют прежнюю базу CUDA 12.4. До GPU-внедрения нужно
+квалифицировать подходящий NVIDIA driver и NCCL/RDMA fabric. Включены RDMA
+библиотеки, provider configuration и package metadata. DeepSpeed/FlashAttention
+extensions не включены: требующим их задачам нужен отдельно проверенный runtime.
+
+`tests/e2e/training-runtime.py` запускает настоящий LoRA training на крошечной
+локально созданной CPU-модели: 2 optimizer steps, наличие optimizer/scheduler
+checkpoint, восстановление до шага 3. Нет скачивания моделей; UID non-root,
+корень read-only. Проверка наличия CUDA/NCCL backend не доказывает работу GPU.
+До принятия runtime обязательны успешные CI, scan и provenance.
+
+TrainingRuntime проходит через core.Apply с CA/proxy и private egress.
+TrainJob создаётся отдельно ради владения suspend со стороны Kueue и не содержит
+PodSpec. Корень контейнера read-only, /tmp ограничен 1 GiB; сохраняются workspace
+и shared-memory volumes. Тест отклоняет публичный CIDR хранилища checkpoint.

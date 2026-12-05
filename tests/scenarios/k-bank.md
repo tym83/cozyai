@@ -418,3 +418,10 @@ Hardening integration with agents/AISystem: the release inventory must contain
 projection into all three evaluation engine Job paths. Python engine images
 must pass real amd64/arm64 runtime checks with read-only rootfs and non-root UID;
 their cryptographic libraries are explicitly outside the Go FIPS certificate.
+
+Training runtime hardening (same K5/K9 scope): the distroless CUDA image must
+complete 2 real CPU LoRA optimizer steps, write optimizer and scheduler state,
+and resume to exactly step 3 under non-root/read-only constraints, with 0 model
+downloads. Driver: `tests/e2e/training-runtime.py`. NCCL backend presence is a
+build check only; CUDA 13.2 driver compatibility, GPU execution and RDMA provider
+operation remain hardware-probe checks, not passed results from the CPU stand.

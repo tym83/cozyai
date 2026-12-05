@@ -7,7 +7,7 @@ for package in "$@"; do
   dpkg-query -s "$package" > "/runtime/var/lib/dpkg/status.d/$package"
   dpkg-query -L "$package" | while IFS= read -r path; do
     case "$path" in
-      /usr/lib/*|/lib/*|/usr/share/misc/*|/usr/share/file/*|/usr/share/doc/*/copyright)
+      /usr/lib/*|/lib/*|/usr/share/misc/*|/usr/share/file/*|/usr/share/doc/*/copyright|/etc/libibverbs.d/*)
         if [ -f "$path" ] || [ -L "$path" ]; then cp -a --parents "$path" /runtime; fi
         ;;
     esac

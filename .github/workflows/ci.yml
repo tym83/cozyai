@@ -115,7 +115,11 @@ jobs:
           context: .
           file: Dockerfile.training
           push: false
+          load: true
+          tags: cozyai-training:test
           platforms: linux/amd64
+      - name: Train and restore a tiny CPU LoRA checkpoint in the shipped runtime
+        run: docker run --rm -i --read-only --tmpfs /tmp:rw,uid=1000,gid=1000 --env HOME=/tmp --entrypoint python cozyai-training:test - < tests/e2e/training-runtime.py
   hardening:
     runs-on: ubuntu-latest
     services:

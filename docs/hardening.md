@@ -189,11 +189,27 @@ on amd64/arm64 without model downloads or GPUs. Selected native libraries carry
 their actual Debian package metadata into the distroless image for scanning.
 
 Training integration adds two standard Python image subjects (24 total release
-subjects). The stand probe uses distroless CPython. The CUDA training runtime
-retains its digest-pinned LLaMA-Factory upstream base and is amd64-only; it is
-not a distroless or Go FIPS image. Its complete SBOM, conservative VEX, isolated
-provenance and critical-vulnerability gate are mandatory. Replacing that GPU
-runtime with a qualified distroless CUDA distribution remains unfinished.
+subjects). Both use distroless Debian 13 with CPython 3.12. CUDA training is
+amd64-only and is not Go FIPS. Its source archive is SHA-256 pinned to upstream
+LLaMA-Factory commit `c43870d3a1d9f84ee57b0855ea4b74aaf9ccf8db`. The training-only
+build removes the unused Gradio WebUI dependency and explicitly patches the
+upstream datasets/accelerate version bounds to the versions in
+`images/training/runtime-constraints.txt`; patch-context drift fails the build.
+These are maintained compatibility patches, not an unmodified upstream image.
+The runtime now uses PyTorch 2.15/CUDA 13.2 instead of the former CUDA 12.4 base.
+Bank operators must qualify the matching NVIDIA driver and NCCL/RDMA fabric
+before GPU adoption; no physical GPU compatibility is inferred from CPU CI.
+Native RDMA libraries/provider configuration and their package metadata are
+included. DeepSpeed/FlashAttention extensions are not bundled; configurations
+requiring them need a separately qualified runtime.
+
+`tests/e2e/training-runtime.py` runs the actual LoRA training engine for two CPU
+optimizer steps on a locally generated tiny model, verifies optimizer/scheduler
+checkpoint files and resumes to step three. It downloads no model and runs with
+non-root UID, read-only rootfs and temporary storage. CUDA/NCCL backend presence
+is checked separately from hardware qualification. The release scan/provenance
+and runtime tests must pass before this distribution is accepted.
+
 TrainingRuntime pod templates pass through core.Apply, including corporate
 roots/proxy and private egress validation. TrainJob creation intentionally
 preserves Kueue ownership of suspend; the TrainJob contains no PodSpec. Training
