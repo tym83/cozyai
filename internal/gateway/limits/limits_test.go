@@ -131,7 +131,7 @@ func TestBudgetOverrunStopsFurtherAdmission(t *testing.T) {
 func testRedis(t *testing.T) *redis.Client {
 	t.Helper()
 	if address := os.Getenv("COZYAI_TEST_VALKEY_ADDR"); address != "" {
-		c := redis.NewClient(&redis.Options{Addr: address})
+		c := redis.NewClient(&redis.Options{Addr: address, DB: 1})
 		if err := c.FlushDB(t.Context()).Err(); err != nil {
 			t.Fatal(err)
 		}

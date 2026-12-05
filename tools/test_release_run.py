@@ -53,7 +53,7 @@ class CompleteRunTests(unittest.TestCase):
             self.write("e2e/" + name, {"findings": [], "podTemplates": 3})
         events = [{"Action": "pass", "Package": "github.com/tym83/cozyai/internal/" + name} for name in
                   ("security", "keymaterial", "serverless", "meter", "gateway", "gateway/limits", "gateway/agents", "modelartifact", "podaccess", "sandboxapi", "identity", "pam", "audit", "enterprise")]
-        events += [{"Action": "pass", "Test": name} for name in ("TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation", "TestRedisDistributedLimit", "TestKubernetesCorporateRootsAndTLS", "TestKubernetesConfigFactoriesEnforcePolicy")]
+        events += [{"Action": "pass", "Test": name} for name in ("TestApprovedAlgorithms", "TestCheck", "TestCorporateCAProxyAndTLS", "TestEveryEntrypointChecksPolicy", "TestSSHRejectsUnapprovedNegotiation", "TestRedisDistributedLimit", "TestKubernetesCorporateRootsAndTLS", "TestKubernetesConfigFactoriesEnforcePolicy", "TestKubernetesHTTPSProxyIdentity", "TestKubernetesTrustBundleRotation", "TestExternalProviderSharedAdmission/Valkey", "TestExternalAccountingDispatch/azure", "TestExternalAccountingDispatch/bedrock_cache_accounting")]
         self.write("fips/fips-tests.jsonl", "\n".join(json.dumps(e) for e in events))
         self.write("fips/startup-checks.log", "\n".join("bin/" + name + ": downgrade refused" for name in
                    ("controller", "gateway", "serverless", "meter", "meter-agent", "sandbox-api", "model-artifact", "pod-access", "cozyai", "cozyai-enterprise")))

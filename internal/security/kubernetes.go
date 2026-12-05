@@ -1,12 +1,14 @@
 package security
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
+	"sync"
+	"time"
 
 	"k8s.io/client-go/rest"
 )
@@ -22,73 +24,46 @@ func HardenKubernetesConfig(input *rest.Config) (*rest.Config, error) {
 		return nil, fmt.Errorf("Kubernetes TLS verification cannot be disabled")
 	}
 	cfg := rest.CopyConfig(input)
-	endpoint, err := url.Parse(cfg.Host)
-	if err != nil || endpoint.Hostname() == "" {
-		return nil, fmt.Errorf("invalid Kubernetes API URL")
+	// SPDY needs a non-nil TLS config even with system roots and no client cert.
+	// Do not manufacture ServerName: HTTPS proxies have a different TLS identity.
+	if len(cfg.NextProtos) == 0 {
+		cfg.NextProtos = []string{"http/1.1"}
 	}
-	// Besides preserving normal SNI behavior, this ensures SPDY receives a non-nil
-	// TLS config even when the cluster uses system roots and no client certificate.
-	if cfg.ServerName == "" {
-		cfg.ServerName = endpoint.Hostname()
+	corporateFile := os.Getenv("SSL_CERT_FILE")
+	clusterFile := cfg.CAFile
+	if len(cfg.CAData) > 0 {
+		clusterFile = ""
 	}
-	if path := os.Getenv("SSL_CERT_FILE"); path != "" {
-		roots, err := os.ReadFile(path)
+	var roots []byte
+	if path := corporateFile; path != "" {
+		var err error
+		roots, err = os.ReadFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("read corporate Kubernetes roots: %w", err)
 		}
 		if !x509.NewCertPool().AppendCertsFromPEM(roots) {
 			return nil, fmt.Errorf("invalid corporate Kubernetes roots")
 		}
-		clusterRoots := cfg.CAData
-		if len(clusterRoots) == 0 && cfg.CAFile != "" {
-			clusterRoots, err = os.ReadFile(cfg.CAFile)
-			if err != nil {
-				return nil, fmt.Errorf("read Kubernetes cluster roots: %w", err)
-			}
-		}
-		if len(clusterRoots) > 0 && !x509.NewCertPool().AppendCertsFromPEM(clusterRoots) {
-			return nil, fmt.Errorf("invalid Kubernetes cluster roots")
-		}
-		cfg.CAData = append(append(append([]byte{}, clusterRoots...), '\n'), roots...)
-		cfg.CAFile = ""
 	}
 	previous := cfg.WrapTransport
 	cfg.WrapTransport = func(rt http.RoundTripper) http.RoundTripper {
-		original := rt
-		// client-go 0.37 wraps its cached transport for weak-reference lifetime
-		// tracking. This runs before authentication/provider wrappers. Never
-		// unwrap a caller-supplied transport: it may implement additional policy.
+		base := rt
 		if cfg.Transport == nil {
-			for depth := 0; depth < 16; depth++ {
-				wrapper, ok := rt.(interface{ WrappedRoundTripper() http.RoundTripper })
-				if !ok {
-					break
-				}
-				rt = wrapper.WrappedRoundTripper()
-			}
+			base = kubernetesBaseTransport(rt)
 		}
-		switch transport := rt.(type) {
+		switch transport := base.(type) {
 		case *http.Transport:
-			clone := transport.Clone()
-			if clone.TLSClientConfig == nil {
-				clone.TLSClientConfig = &tls.Config{}
-			}
-			if clone.TLSClientConfig.InsecureSkipVerify {
-				return rejectedKubernetesTransport{}
-			}
-			ApplyTLSConfig(clone.TLSClientConfig)
-			// Do not share HTTP/2 closures/pools from client-go's cached transport.
-			clone.TLSNextProto = nil
-			clone.ForceAttemptHTTP2 = true
-			rt = &retainedKubernetesTransport{RoundTripper: clone, original: original}
+			// Keep the original cache/rotation owner alive, and observe CA transport
+			// swaps before every request. Never mutate a cached transport shared by
+			// other clients or discard its certificate-rotation lifecycle.
+			rt = &kubernetesPolicyTransport{original: rt, unwrap: cfg.Transport == nil, corporateFile: corporateFile, clusterFile: clusterFile}
 		case interface{ TLSClientConfig() *tls.Config }:
-			// Kubernetes exec's SPDY transport is constructed per connection, never
-			// shared through client-go's HTTP transport cache. Keep the same upgrader.
+			// SPDY is constructed per exec connection, outside the HTTP transport cache.
 			config := transport.TLSClientConfig()
-			if config == nil || config.InsecureSkipVerify {
+			currentRoots, err := readKubernetesRoots(corporateFile)
+			if err != nil || config == nil || applyKubernetesTLS(config, currentRoots) != nil {
 				return rejectedKubernetesTransport{}
 			}
-			ApplyTLSConfig(config)
 		default:
 			return rejectedKubernetesTransport{}
 		}
@@ -100,23 +75,141 @@ func HardenKubernetesConfig(input *rest.Config) (*rest.Config, error) {
 	return cfg, nil
 }
 
+func applyKubernetesTLS(config *tls.Config, roots []byte) error {
+	if config.InsecureSkipVerify {
+		return fmt.Errorf("Kubernetes TLS verification cannot be disabled")
+	}
+	ApplyTLSConfig(config)
+	if len(roots) > 0 {
+		pool := config.RootCAs
+		if pool == nil {
+			// Like Startup, an explicit bank bundle replaces the default system
+			// CA file. Reusing SystemCertPool would retain a revoked bank root
+			// from Go's process-wide root cache after bundle rotation.
+			pool = x509.NewCertPool()
+		} else {
+			pool = pool.Clone()
+		}
+		if !pool.AppendCertsFromPEM(roots) {
+			return fmt.Errorf("invalid corporate roots")
+		}
+		config.RootCAs = pool
+	}
+	return nil
+}
+
+// This is called before authentication/provider wrappers. client-go's own cache
+// and atomic CA-reload holders expose their current transport through this API.
+// Caller-supplied wrappers are never unwrapped, since they can implement policy.
+func kubernetesBaseTransport(rt http.RoundTripper) http.RoundTripper {
+	for depth := 0; depth < 16; depth++ {
+		wrapper, ok := rt.(interface{ WrappedRoundTripper() http.RoundTripper })
+		if !ok {
+			return rt
+		}
+		rt = wrapper.WrappedRoundTripper()
+	}
+	return rejectedKubernetesTransport{}
+}
+
+type kubernetesPolicyTransport struct {
+	original      http.RoundTripper
+	unwrap        bool
+	corporateFile string
+	clusterFile   string
+	corporateData []byte
+	clusterData   []byte
+	checkedAt     time.Time
+	rootError     bool
+	mu            sync.Mutex
+	base          *http.Transport
+	secured       *http.Transport
+}
+
+func (t *kubernetesPolicyTransport) WrappedRoundTripper() http.RoundTripper {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	original := t.original
+	if t.unwrap {
+		original = kubernetesBaseTransport(original)
+	}
+	base, ok := original.(*http.Transport)
+	if !ok {
+		return rejectedKubernetesTransport{}
+	}
+	now := time.Now()
+	if t.base == base && t.secured != nil && now.Sub(t.checkedAt) < time.Second {
+		if t.rootError {
+			return rejectedKubernetesTransport{}
+		}
+		return t.secured
+	}
+	t.checkedAt = now
+	corporate, corporateErr := readKubernetesRoots(t.corporateFile)
+	cluster, clusterErr := readKubernetesRoots(t.clusterFile)
+	if corporateErr != nil || clusterErr != nil {
+		t.rootError = true
+		if t.secured != nil {
+			t.secured.CloseIdleConnections()
+		}
+		return rejectedKubernetesTransport{}
+	}
+	t.rootError = false
+	if t.base == base && t.secured != nil && bytes.Equal(t.corporateData, corporate) && bytes.Equal(t.clusterData, cluster) {
+		return t.secured
+	}
+	clone := base.Clone()
+	if clone.TLSClientConfig == nil {
+		clone.TLSClientConfig = &tls.Config{}
+	}
+	if t.clusterFile != "" {
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(cluster) // readKubernetesRoots validated it.
+		clone.TLSClientConfig.RootCAs = pool
+	}
+	if applyKubernetesTLS(clone.TLSClientConfig, corporate) != nil {
+		return rejectedKubernetesTransport{}
+	}
+	// Do not reuse HTTP/2 closures/pools belonging to the cached transport.
+	// A resumed session must not retain trust verified against an older bundle.
+	clone.TLSClientConfig.ClientSessionCache = nil
+	clone.TLSNextProto = nil
+	clone.ForceAttemptHTTP2 = true
+	if t.secured != nil {
+		t.secured.CloseIdleConnections()
+	}
+	t.base, t.secured = base, clone
+	t.corporateData, t.clusterData = corporate, cluster
+	return clone
+}
+
+func (t *kubernetesPolicyTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return t.WrappedRoundTripper().RoundTrip(request)
+}
+func (t *kubernetesPolicyTransport) CloseIdleConnections() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.secured != nil {
+		t.secured.CloseIdleConnections()
+	}
+}
+
 type rejectedKubernetesTransport struct{}
 
 func (rejectedKubernetesTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, fmt.Errorf("Kubernetes transport cannot enforce TLS policy")
 }
 
-// Retain the cache owner so client-go's finalizer cannot stop certificate-rotation
-// tracking while the cloned transport is in use. Its pooled connections and TLS
-// policy remain independent; callers still see the wrapped transport normally.
-type retainedKubernetesTransport struct {
-	http.RoundTripper
-	original http.RoundTripper
-}
-
-func (t *retainedKubernetesTransport) WrappedRoundTripper() http.RoundTripper { return t.RoundTripper }
-func (t *retainedKubernetesTransport) CloseIdleConnections() {
-	if closer, ok := t.RoundTripper.(interface{ CloseIdleConnections() }); ok {
-		closer.CloseIdleConnections()
+func readKubernetesRoots(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
 	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !x509.NewCertPool().AppendCertsFromPEM(data) {
+		return nil, fmt.Errorf("invalid Kubernetes trust bundle")
+	}
+	return data, nil
 }

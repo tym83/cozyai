@@ -2,9 +2,11 @@ package gateway
 
 import (
 	"context"
+	"crypto/fips140"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -112,8 +114,7 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			}
 			secret := &core.Secret{ObjectMeta: metav1.ObjectMeta{Name: "provider", Namespace: policy.Namespace}, Data: map[string][]byte{"token": []byte("test")}}
 			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(card, policy, agent, secret).Build()
-			redisServer := miniredis.RunT(t)
-			rd := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+			rd := externalAccountingRedis(t)
 			defer rd.Close()
 			lm := &limits.Manager{Redis: rd, Replica: "test"}
 			if tc.noRedis {
@@ -150,4 +151,25 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// DB 3 isolates this package from limits (DB 1) and agents (DB 0), which run
+// concurrently in strict FIPS CI. Only the disposable test Valkey is used.
+func externalAccountingRedis(t *testing.T) *redis.Client {
+	t.Helper()
+	if addr := os.Getenv("COZYAI_TEST_REDIS"); addr != "" {
+		c := redis.NewClient(&redis.Options{Addr: addr, DB: 3})
+		if err := c.FlushDB(t.Context()).Err(); err != nil {
+			c.Close()
+			t.Fatal(err)
+		}
+		return c
+	}
+	if fips140.Enabled() {
+		if os.Getenv("CI") != "" {
+			t.Fatal("FIPS accounting CI requires COZYAI_TEST_REDIS")
+		}
+		t.Skip("strict FIPS accounting requires an isolated external Valkey")
+	}
+	return redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 }

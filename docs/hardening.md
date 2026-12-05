@@ -6,7 +6,7 @@ GPU firmware or customer images. Treat those as separate assurance boundaries.
 
 ## Cryptography
 
-Use Go 1.26.5 or later in the 1.26 series; CI must not select the initial
+Use Go 1.26.11 or later in the 1.26 series; CI must not select the initial
 1.26.0 TLS defaults for strict-mode runs. Dependencies are fetched before
 applying the test-only strict runtime setting.
 
@@ -228,3 +228,10 @@ configuration factories without the policy.
 Garak reports use `total_evaluated` in current releases; legacy `total` remains
 readable. Conflicting counters or unscored outputs cannot produce a passed
 evaluation. See the [upstream report schema](https://reference.garak.ai/en/latest/reporting.html).
+
+Kubernetes clients reload cluster CA files and corporate bundles on requests at
+1-second intervals. Tests require revoked and restored roots to take effect
+within 3 seconds. Invalid bundles fail closed. Idle pools and TLS sessions are
+invalidated; active streams revalidate on reconnection. An explicit corporate
+bundle replaces system roots and is merged with explicitly configured cluster
+roots. HTTPS proxy and API server certificates retain separate identities.

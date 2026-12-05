@@ -3,7 +3,7 @@
 Профиль охватывает Go-компоненты платформы и объекты Kubernetes. Это не
 сертификация всей платформы, ОС, Python, GPU или пользовательских образов.
 
-Требуется Go не ниже 1.26.5: исходные TLS defaults 1.26.0 несовместимы
+Требуется Go не ниже 1.26.11: исходные TLS defaults 1.26.0 несовместимы
 со строгими прогонами. Зависимости загружаются до включения test-only режима.
 
 Сборки с суффиксом `-fips` используют `GOFIPS140=v1.0.0` (CMVP 5247).
@@ -160,3 +160,10 @@ SPDY exec. Cached HTTP transport клонируется, владелец его
 Современный garak использует `total_evaluated`; legacy `total` также читается.
 Противоречивые счётчики и неоценённые outputs не могут дать passed evaluation.
 См. [upstream report schema](https://reference.garak.ai/en/latest/reporting.html).
+
+Kubernetes-клиенты перечитывают cluster CA files и corporate bundle при запросах
+с интервалом 1 секунда. Тесты требуют отзыва и восстановления доверия за 3 секунды.
+Невалидный bundle блокирует запросы. Idle pools и TLS sessions сбрасываются;
+активные streams перепроверяются при переподключении. Явный corporate bundle
+заменяет системные roots и объединяется с явно заданными cluster roots.
+Сертификаты HTTPS proxy и API server проверяются независимо.

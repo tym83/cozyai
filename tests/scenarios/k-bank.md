@@ -433,3 +433,9 @@ authentication; SPDY exec retains its upgrader and receives the same TLS policy.
 Strict FIPS evidence must include the Kubernetes corporate-root and factory-guard
 tests. These checks exercise real client-go transports, not just the process
 HTTP default.
+
+K9 trust rotation: cluster CA files and corporate bundles must revoke and restore
+trust for new requests within 3 seconds each, including pooled HTTP/2 connections.
+HTTPS proxy and API server identities are verified independently; 0 proxy
+connections may bypass certificate verification. Both tests are required in
+strict FIPS evidence. Existing active streams require reconnection to revalidate.
