@@ -51,3 +51,15 @@ func TestLocalHTTPBoundedBody(t *testing.T) {
 		t.Fatal("accepted oversized body")
 	}
 }
+
+func TestLocalDeployedFeatureRunsWithoutSourceCheckout(t *testing.T) {
+	previousComponents, previousImages := suite.components, suite.images
+	t.Cleanup(func() { suite.components, suite.images = previousComponents, previousImages })
+	for _, state := range []string{"ready", "deployment absent", "deployment not ready"} {
+		suite.components = map[string]string{"controller": state}
+		suite.images = map[string]string{"controller": "registry.example/controller@sha256:unknown-locally"}
+		if got := componentState("controller/serverless"); got != state {
+			t.Fatalf("feature readiness=%q, deployment=%q", got, state)
+		}
+	}
+}

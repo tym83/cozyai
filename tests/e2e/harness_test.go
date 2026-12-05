@@ -135,7 +135,7 @@ func runScenario(t *testing.T, id string) {
 		}
 	})
 	// A stand run can overlap the next merged component deployment. Resolve
-	// readiness and immutable source again for each sequential scenario.
+	// deployment readiness again for each sequential scenario.
 	suite.components = map[string]string{}
 	suite.images = map[string]string{}
 	var missing []string
@@ -167,29 +167,15 @@ func componentState(component string) string {
 	if state, ok := suite.components[component]; ok {
 		return state
 	}
-	if base, feature, ok := strings.Cut(component, "/"); ok {
+	if base, _, ok := strings.Cut(component, "/"); ok {
+		// Feature requirements are exercised by the scenario's API calls.
+		// Source spelling and locally available Git history must not suppress
+		// acceptance against an otherwise deployed component.
 		state := componentState(base)
-		if state != "ready" {
-			return state
-		}
-		raw, err := kube("cozy-ai", "get", "deployment", "cozyai-"+base, "-o", "jsonpath={.spec.template.spec.containers[0].image}")
-		image := string(raw)
-		_, revision, tagged := strings.Cut(image, ":sha-")
-		if err != nil || !tagged || len(revision) != 40 {
-			return "deployed source revision unavailable for capability check"
-		}
-		ctx, c := context.WithTimeout(context.Background(), 10*time.Second)
-		defer c()
-		source, err := exec.CommandContext(ctx, "git", "show", revision+":cmd/controller/main.go").Output()
-		if err != nil {
-			return "deployed controller source unavailable locally"
-		}
-		if !strings.Contains(string(source), "/internal/controller/"+feature+"\"") || !strings.Contains(string(source), feature+".Setup") {
-			state = "reconciler absent in deployed revision " + revision[:12]
-		}
 		suite.components[component] = state
 		return state
 	}
+
 	// A previous scenario may deliberately restart a gateway Pod. Wait for
 	// recovery instead of skipping subsequent scenarios on a transient read.
 	deadline := time.Now().Add(3 * time.Minute)
