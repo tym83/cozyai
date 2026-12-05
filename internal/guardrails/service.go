@@ -85,24 +85,10 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 		failOpen = organization.Spec.Guardrails != nil && organization.Spec.Guardrails.FailMode == "open"
 	}
 	if r.Phase == "policy" {
-		d := Decision{Action: actionAllow, StreamMillis: p.Spec.StreamMillis}
-		if organization != nil {
-			d.PolicyUID = string(organization.UID)
-			d.PolicyGeneration = organization.Generation
-		}
-		return d, nil
+		return organizationDecision(Decision{Action: actionAllow, StreamMillis: p.Spec.StreamMillis}, organization), nil
 	}
-	ms := p.Spec.TimeoutMillis
-	if ms < 50 || ms > 2000 {
-		ms = 1000
-	}
-	inspectCtx, cancel := context.WithTimeout(ctx, time.Duration(ms)*time.Millisecond)
-	d, err := s.Inspector.Inspect(inspectCtx, inspection, p.Spec)
-	cancel()
-	action := d.Action
-	if err == nil && (action != actionAllow && action != "mask" && action != "block" || action == "mask" && !json.Valid(d.Body)) {
-		err = errors.New("invalid inspector decision")
-	}
+
+	d, action, err := s.inspect(ctx, inspection, p)
 	if err != nil {
 		action = "filter.failure.closed"
 		if failOpen && !r.Strict {
@@ -126,11 +112,34 @@ func (s *Service) Check(ctx context.Context, r Request) (Decision, error) {
 	if err != nil && (!failOpen || r.Strict) {
 		return Decision{}, fmt.Errorf("inspect organization request: %w", err)
 	}
+	return organizationDecision(d, organization), nil
+}
+
+func organizationDecision(d Decision, organization *ai.AIOrganizationPolicy) Decision {
 	if organization != nil {
 		d.PolicyUID = string(organization.UID)
 		d.PolicyGeneration = organization.Generation
 	}
-	return d, nil
+	return d
+}
+
+func (s *Service) inspect(ctx context.Context, inspection Request, p ai.AIGuardrails) (Decision, string, error) {
+	ms := p.Spec.TimeoutMillis
+	if ms < 50 || ms > 2000 {
+		ms = 1000
+	}
+	inspectCtx, cancel := context.WithTimeout(ctx, time.Duration(ms)*time.Millisecond)
+	d, err := s.Inspector.Inspect(inspectCtx, inspection, p.Spec)
+	cancel()
+	action := d.Action
+	if err == nil && (action != actionAllow && action != "mask" && action != "block" || action == "mask" && !json.Valid(d.Body)) {
+		err = errors.New("invalid inspector decision")
+	}
+
+	if err != nil {
+		return d, action, fmt.Errorf("inspect content: %w", err)
+	}
+	return d, action, nil
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -134,9 +134,6 @@ func realLoadPolicy(t *testing.T, scheme *runtime.Scheme, system *unstructured.U
 	cfg := ctrl.GetConfigOrDie()
 	// Match the bounded production clients in cmd/guardrails.
 	cfg.QPS, cfg.Burst = KubernetesReadQPS, KubernetesReadBurst
-	// Match rest.InClusterConfig in cmd/guardrails. controller-runtime's
-	// kubeconfig loader otherwise disables client-side rate limiting.
-	cfg.QPS, cfg.Burst = 0, 0
 	cl, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
