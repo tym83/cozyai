@@ -48,14 +48,30 @@ def fetch_s3(source, root):
         raise ValueError('source contains no files')
 
 
-def fetch(source, root):
+def selected_hf_file(name, model_format):
+    # Repositories often publish several exports of the same weights. Fetch
+    # only the declared safetensors export; do not suppress unknown files or
+    # executable code, which must still reach the scanners and format policy.
+    if model_format == 'safetensors':
+        if name in {'pytorch_model.bin', 'pytorch_model.bin.index.json', 'tf_model.h5', 'flax_model.msgpack', 'model.onnx'}:
+            return False
+        if name.startswith(('onnx/', 'openvino/')) and Path(name).suffix in {'.onnx', '.bin', '.xml'}:
+            return False
+        if Path(name).name.startswith('pytorch_model-') and Path(name).suffix == '.bin':
+            return False
+    return True
+
+
+def fetch(source, root, model_format='safetensors'):
     if 'huggingFace' in source:
         from huggingface_hub import HfApi, hf_hub_download
         hf = source['huggingFace']
-        api = HfApi(endpoint=(os.environ.get('HF_ENDPOINT') or None), token=os.environ.get('HF_TOKEN'))
+        api = HfApi(endpoint=(os.environ.get('HF_ENDPOINT') or 'https://huggingface.co'), token=os.environ.get('HF_TOKEN'))
         for name in api.list_repo_files(hf['repo'], revision=hf['revision']):
+            if not selected_hf_file(name, model_format):
+                continue
             cached = hf_hub_download(hf['repo'], name, revision=hf['revision'],
-                                     endpoint=(os.environ.get('HF_ENDPOINT') or None), token=os.environ.get('HF_TOKEN'))
+                                     endpoint=(os.environ.get('HF_ENDPOINT') or 'https://huggingface.co'), token=os.environ.get('HF_TOKEN'))
             shutil.copyfile(cached, safe_path(root, name))
     elif 's3' in source:
         fetch_s3(source['s3'], root)
@@ -101,7 +117,7 @@ def acquire():
     spec = json.loads(os.environ['MODEL_SPEC'])
     root = Path('/work/weights')
     root.mkdir(parents=True, exist_ok=False)
-    fetch(spec['source'], root)
+    fetch(spec['source'], root, spec.get('format', 'safetensors'))
     # The manifest builder rejects symlinks and special files before scanners run.
     manifest = artifact('--mode', 'manifest', '--root', str(root))
     digest = 'sha256:' + hashlib.sha256(manifest).hexdigest()

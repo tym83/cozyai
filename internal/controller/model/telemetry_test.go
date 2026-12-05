@@ -16,7 +16,21 @@ func TestAcquisitionTelemetrySecret(t *testing.T) {
 	if len(c.EnvFrom) != 1 || c.EnvFrom[0].SecretRef.Name != "otel" {
 		t.Fatal("acquisition missing OTEL Secret")
 	}
-	if len(c.Env) != 5 {
-		t.Fatal("destination credential projection changed")
+	envByName := make(map[string]corev1.EnvVar, len(c.Env))
+	for _, env := range c.Env {
+		envByName[env.Name] = env
+	}
+	if envByName["MODEL_BUCKET"].Value != "models" {
+		t.Fatal("destination bucket changed")
+	}
+	for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} {
+		env, ok := envByName["MODEL_BUCKET_"+key]
+		if !ok || env.Value != "" || env.ValueFrom == nil || env.ValueFrom.SecretKeyRef == nil {
+			t.Fatalf("%s must remain a Secret projection", key)
+		}
+		ref := env.ValueFrom.SecretKeyRef
+		if ref.Name != "bucket" || ref.Key != key {
+			t.Fatalf("%s projects an unexpected credential Secret", key)
+		}
 	}
 }

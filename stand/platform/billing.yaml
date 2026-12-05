@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cozyai-meter-billing
+  namespace: cozy-ai
+spec:
+  ingressClassName: tenant-root
+  tls:
+    - hosts: [ai.workshop.aenix.io]
+      secretName: ai-workshop-tls
+  rules:
+    - host: ai.workshop.aenix.io
+      http:
+        paths:
+          - path: /v1/billing
+            pathType: Prefix
+            backend:
+              service:
+                name: cozyai-meter
+                port: {number: 8080}
+          - path: /v1/usage
+            pathType: Prefix
+            backend:
+              service:
+                name: cozyai-meter
+                port: {number: 8080}
