@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -27,7 +28,7 @@ func validWebhook(raw string) bool {
 // through redirects or DNS rebinding. HTTPS remains end-to-end verified.
 func NewWebhookClient() *http.Client {
 	allowedHosts := map[string]bool{}
-	for _, host := range strings.Split(os.Getenv("COZYAI_WEBHOOK_ALLOWED_HOSTS"), ",") {
+	for host := range strings.SplitSeq(os.Getenv("COZYAI_WEBHOOK_ALLOWED_HOSTS"), ",") {
 		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
 			allowedHosts[host] = true
 		}
@@ -50,7 +51,7 @@ func NewWebhookClient() *http.Client {
 		for _, ip := range ips {
 			ip = ip.Unmap()
 			if !addressAllowed(host, ip) {
-				return nil, fmt.Errorf("webhook target is not public")
+				return nil, errors.New("webhook target is not public")
 			}
 		}
 		var last error
@@ -62,7 +63,7 @@ func NewWebhookClient() *http.Client {
 			last = e
 		}
 		if last == nil {
-			last = fmt.Errorf("webhook target has no addresses")
+			last = errors.New("webhook target has no addresses")
 		}
 		return nil, last
 	}
@@ -75,34 +76,11 @@ func NewWebhookClient() *http.Client {
 		proxyAddress = os.Getenv("https_proxy")
 	}
 	if proxyAddress != "" {
-		proxyURL, err := url.Parse(proxyAddress)
-		if err != nil || proxyURL.Hostname() == "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
-			transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, fmt.Errorf("invalid corporate webhook proxy") })
-		} else {
-			tr.Proxy = http.ProxyURL(proxyURL)
-			tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
-			transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				if !validWebhook(r.URL.String()) {
-					return nil, fmt.Errorf("invalid webhook URL")
-				}
-				ips, err := net.DefaultResolver.LookupNetIP(r.Context(), "ip", r.URL.Hostname())
-				if err != nil {
-					return nil, err
-				}
-				if len(ips) == 0 {
-					return nil, fmt.Errorf("webhook target has no addresses")
-				}
-				for _, ip := range ips {
-					if !addressAllowed(r.URL.Hostname(), ip) {
-						return nil, fmt.Errorf("webhook target is not public")
-					}
-				}
-				return tr.RoundTrip(r)
-			})
-		}
+		transport = webhookProxyTransport(tr, proxyAddress, addressAllowed)
 	}
 	return &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
+
 func publicIP(ip netip.Addr) bool {
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 		return false
@@ -139,6 +117,7 @@ func (s *Server) Maintain(ctx context.Context) {
 		}
 	}
 }
+
 func (s *Server) DeliverWebhooks(ctx context.Context) error {
 	if len(s.WebhookSecret) < 32 {
 		return nil
@@ -191,3 +170,31 @@ func (s *Server) DeliverWebhooks(ctx context.Context) error {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func webhookProxyTransport(tr *http.Transport, proxyAddress string, addressAllowed func(string, netip.Addr) bool) http.RoundTripper {
+	proxyURL, err := url.Parse(proxyAddress)
+	if err != nil || proxyURL.Hostname() == "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
+		return roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("invalid corporate webhook proxy") })
+	}
+
+	tr.Proxy = http.ProxyURL(proxyURL)
+	tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if !validWebhook(r.URL.String()) {
+			return nil, errors.New("invalid webhook URL")
+		}
+		ips, err := net.DefaultResolver.LookupNetIP(r.Context(), "ip", r.URL.Hostname())
+		if err != nil {
+			return nil, fmt.Errorf("apply security policy: %w", err)
+		}
+		if len(ips) == 0 {
+			return nil, errors.New("webhook target has no addresses")
+		}
+		for _, ip := range ips {
+			if !addressAllowed(r.URL.Hostname(), ip) {
+				return nil, errors.New("webhook target is not public")
+			}
+		}
+		return tr.RoundTrip(r)
+	})
+}

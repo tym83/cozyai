@@ -33,6 +33,7 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
+
 func TestTLSPolicy(t *testing.T) {
 	c := TLSConfig()
 	if c.MinVersion != tls.VersionTLS12 || len(c.CipherSuites) != 4 {
@@ -93,9 +94,9 @@ func TestApprovedAlgorithms(t *testing.T) {
 func TestStartupRejectsInvalidCA(t *testing.T) {
 	if os.Getenv("COZYAI_SECURITY_SUBPROCESS") == "invalid-ca" {
 		Startup()
-		os.Exit(0)
+		return
 	}
-	command := exec.Command(os.Args[0], "-test.run=^TestStartupRejectsInvalidCA$")
+	command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestStartupRejectsInvalidCA$") // #nosec G204 G702 -- Re-executes this test binary with a fixed test filter.
 	command.Env = append(os.Environ(), "COZYAI_SECURITY_SUBPROCESS=invalid-ca", "SSL_CERT_FILE="+filepath.Join(t.TempDir(), "missing.pem"))
 	output, err := command.CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "configured corporate CA bundle is unreadable or invalid") {
@@ -119,17 +120,23 @@ func TestEveryEntrypointChecksPolicy(t *testing.T) {
 			if !ok || fn.Name.Name != "main" {
 				continue
 			}
-			if len(fn.Body.List) > 0 {
-				if expression, ok := fn.Body.List[0].(*ast.ExprStmt); ok {
-					if call, ok := expression.X.(*ast.CallExpr); ok {
-						if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
-							if pkg, ok := selector.X.(*ast.Ident); ok {
-								found = pkg.Name == "security" && selector.Sel.Name == "Startup"
-							}
-						}
-					}
-				}
+			if len(fn.Body.List) == 0 {
+				continue
 			}
+			expression, ok := fn.Body.List[0].(*ast.ExprStmt)
+			if !ok {
+				continue
+			}
+			call, ok := expression.X.(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			selector, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				continue
+			}
+			pkg, ok := selector.X.(*ast.Ident)
+			found = ok && pkg.Name == "security" && selector.Sel.Name == "Startup"
 		}
 		if !found {
 			t.Errorf("%s must check policy before other work", path)

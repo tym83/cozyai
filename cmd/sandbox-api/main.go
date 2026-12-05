@@ -8,12 +8,13 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"github.com/tym83/cozyai/internal/security"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/tym83/cozyai/internal/security"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"k8s.io/apimachinery/pkg/runtime"

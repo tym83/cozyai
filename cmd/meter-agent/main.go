@@ -5,7 +5,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"os"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/tym83/cozyai/internal/telemetry"
+	"github.com/tym83/cozyai/internal/security"
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"

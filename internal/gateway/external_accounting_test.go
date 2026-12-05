@@ -13,16 +13,17 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
 	ai "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/gateway/agents"
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/usage"
-	core "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 type externalJournal struct {
@@ -91,7 +92,7 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			defer upstream.Close()
 			scheme := runtime.NewScheme()
 			_ = ai.AddToScheme(scheme)
-			_ = core.AddToScheme(scheme)
+			_ = corev1.AddToScheme(scheme)
 			cached, written := ai.Price("0.2"), ai.Price("2.5")
 			price := ai.TokenPrice{InputPerMillion: "2", OutputPerMillion: "6", CachedInputPerMillion: &cached, CacheWriteInputPerMillion: &written}
 			card := &ai.RateCard{ObjectMeta: metav1.ObjectMeta{Name: "v1"}, Spec: ai.RateCardSpec{Currency: "USD", EffectiveFrom: metav1.NewTime(time.Now().Add(-time.Hour)), ExternalTokens: ai.ExternalTokenPrices{Azure: map[string]ai.TokenPrice{"m": price}, Bedrock: map[string]ai.TokenPrice{"m": price}}}}
@@ -112,7 +113,7 @@ func TestExternalAccountingDispatch(t *testing.T) {
 			if tc.uncertain || tc.fallback {
 				agent.Spec.Routes = append(agent.Spec.Routes, route)
 			}
-			secret := &core.Secret{ObjectMeta: metav1.ObjectMeta{Name: "provider", Namespace: policy.Namespace}, Data: map[string][]byte{"token": []byte("test")}}
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "provider", Namespace: policy.Namespace}, Data: map[string][]byte{"token": []byte("test")}}
 			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(card, policy, agent, secret).Build()
 			rd := externalAccountingRedis(t)
 			defer rd.Close()
@@ -160,7 +161,7 @@ func externalAccountingRedis(t *testing.T) *redis.Client {
 	if addr := os.Getenv("COZYAI_TEST_REDIS"); addr != "" {
 		c := redis.NewClient(&redis.Options{Addr: addr, DB: 3})
 		if err := c.FlushDB(t.Context()).Err(); err != nil {
-			c.Close()
+			_ = c.Close()
 			t.Fatal(err)
 		}
 		return c

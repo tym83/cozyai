@@ -17,5 +17,6 @@ COPY --from=build /runtime /
 COPY --from=build /usr/local /usr/local
 COPY images/training/checkpoints.py images/training/train.py /opt/cozyai/
 ENV PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH=/usr/local/lib:/usr/local/nvidia/lib:/usr/local/nvidia/lib64 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/workspace USER=cozyai LOGNAME=cozyai HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
+WORKDIR /opt/cozyai
 USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/python3.12", "/opt/cozyai/train.py"]

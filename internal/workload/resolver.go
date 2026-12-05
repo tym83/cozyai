@@ -9,8 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"sync"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"

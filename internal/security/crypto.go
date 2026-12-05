@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -59,21 +60,28 @@ func Check() error {
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte("Hi There"))
 	if hex.EncodeToString(mac.Sum(nil)) != "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7" {
-		return fmt.Errorf("HMAC-SHA256 self-check failed")
+		return errors.New("HMAC-SHA256 self-check failed")
 	}
 	return nil
 }
 
 // Startup is called once, before clients or goroutines are created.
+//
+//nolint:revive,forbidigo // Startup deliberately terminates before any service or client can start under an invalid policy.
 func Startup() {
 	if err := Check(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "unsupported default transport")
+		os.Exit(1)
+	}
+	transport := base.Clone()
 	transport.TLSClientConfig = TLSConfig()
 	if bundleFile := os.Getenv("SSL_CERT_FILE"); bundleFile != "" {
-		bundle, err := os.ReadFile(bundleFile)
+		bundle, err := os.ReadFile(bundleFile) // #nosec G703 -- Operator-configured CA bundle, never an HTTP or tenant input.
 		roots := x509.NewCertPool()
 		if err != nil || !roots.AppendCertsFromPEM(bundle) {
 			fmt.Fprintln(os.Stderr, "configured corporate CA bundle is unreadable or invalid")

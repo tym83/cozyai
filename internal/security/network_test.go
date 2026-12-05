@@ -13,24 +13,24 @@ import (
 )
 
 func TestCorporateCAProxyAndTLS(t *testing.T) {
-	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("corporate")) }))
+	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("corporate")) }))
 	backend.TLS = TLSConfig()
 	backend.StartTLS()
 	defer backend.Close()
 	var tunnels atomic.Int64
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "CONNECT" {
-			http.Error(w, "CONNECT required", 405)
+		if r.Method != http.MethodConnect {
+			http.Error(w, "CONNECT required", http.StatusMethodNotAllowed)
 			return
 		}
-		upstream, err := net.Dial("tcp", r.Host)
+		upstream, err := (&net.Dialer{}).DialContext(r.Context(), "tcp", r.Host) // #nosec G704 -- Test-only CONNECT proxy dials the local httptest destination.
 		if err != nil {
-			http.Error(w, "unreachable", 502)
+			http.Error(w, "unreachable", http.StatusBadGateway)
 			return
 		}
 		downstream, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
-			upstream.Close()
+			_ = upstream.Close()
 			return
 		}
 		tunnels.Add(1)
@@ -44,19 +44,19 @@ func TestCorporateCAProxyAndTLS(t *testing.T) {
 	tr := &http.Transport{TLSClientConfig: policy, Proxy: http.ProxyURL(proxyURL)}
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr}
-	if resp, err := client.Get(backend.URL); err == nil {
-		resp.Body.Close()
+	if resp, err := client.Do(testTLSRequest(t, backend.URL)); err == nil {
+		_ = resp.Body.Close()
 		t.Fatal("untrusted corporate CA accepted")
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(backend.Certificate())
 	tr.TLSClientConfig = policy.Clone()
 	tr.TLSClientConfig.RootCAs = roots
-	resp, err := client.Get(backend.URL)
+	resp, err := client.Do(testTLSRequest(t, backend.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if tunnels.Load() < 2 {
 		t.Fatal("proxy bypassed")
 	}
@@ -67,11 +67,20 @@ func TestCorporateCAProxyAndTLS(t *testing.T) {
 		tr.CloseIdleConnections()
 		tr.TLSClientConfig = policy.Clone()
 		tr.TLSClientConfig.RootCAs = roots
-		resp, err := client.Get(old.URL)
+		resp, err := client.Do(testTLSRequest(t, old.URL))
 		old.Close()
 		if err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			t.Fatalf("accepted TLS %x", version)
 		}
 	}
+}
+
+func testTLSRequest(t *testing.T, target string) *http.Request {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return request
 }

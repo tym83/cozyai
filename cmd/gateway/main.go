@@ -5,7 +5,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/tym83/cozyai/internal/gateway/run"
 	"github.com/tym83/cozyai/internal/telemetry"
+	"github.com/tym83/cozyai/internal/security"
 )
 
 func main() {

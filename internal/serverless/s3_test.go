@@ -1,12 +1,13 @@
 package serverless
 
 import (
-	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/tym83/cozyai/internal/security"
 )
 
 func TestS3RoundTrip(t *testing.T) {

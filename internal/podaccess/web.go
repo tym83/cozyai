@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/gpupods/{tenant}/{name}/terminal", s.terminal)
 	return mux
 }
+
 func browserToken(r *http.Request) string {
 	// The credential is in a request header, never a URL, cookie, or echoed
 	// subprotocol. Native browser WebSocket cannot set Authorization headers.
@@ -67,6 +68,7 @@ func browserToken(r *http.Request) string {
 	}
 	return ""
 }
+
 func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 	// RFC 6455 mandates a SHA-1 handshake. Do not execute it in the approved profile.
 	if fips140.Enabled() {

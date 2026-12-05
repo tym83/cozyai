@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"os"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	"github.com/tym83/cozyai/internal/modelartifact"
 	"github.com/tym83/cozyai/internal/telemetry"

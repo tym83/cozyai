@@ -55,7 +55,7 @@ func TestKubernetesCorporateRootsAndTLS(t *testing.T) {
 	defer server.Close()
 	bundle := filepath.Join(t.TempDir(), "roots.pem")
 	pemData := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	if err := os.WriteFile(bundle, pemData, 0600); err != nil {
+	if err := os.WriteFile(bundle, pemData, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SSL_CERT_FILE", bundle)
@@ -80,11 +80,15 @@ func TestKubernetesCorporateRootsAndTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := c.Get(server.URL)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
+	response, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatal(response.Status)
 	}
@@ -93,7 +97,7 @@ func TestKubernetesCorporateRootsAndTLS(t *testing.T) {
 func TestKubernetesRejectsUnapprovedTLS12(t *testing.T) {
 	t.Setenv("SSL_CERT_FILE", "")
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unapproved TLS reached application") }))
-	server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256}}
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256}} // #nosec G402 -- Negative test must offer only unapproved TLS 1.2 suites.
 	server.StartTLS()
 	defer server.Close()
 	cfg, err := HardenKubernetesConfig(&rest.Config{Host: server.URL, TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})}})
@@ -104,8 +108,12 @@ func TestKubernetesRejectsUnapprovedTLS12(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response, err := c.Get(server.URL); err == nil {
-		response.Body.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response, err := c.Do(req); err == nil {
+		_ = response.Body.Close()
 		t.Fatal("accepted unapproved cipher")
 	}
 }
@@ -213,24 +221,24 @@ func kubernetesTestCertificate(t *testing.T, name string) tls.Certificate {
 }
 
 func TestKubernetesHTTPSProxyIdentity(t *testing.T) {
-	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	backend.TLS = &tls.Config{Certificates: []tls.Certificate{kubernetesTestCertificate(t, "api.bank.test")}}
 	backend.StartTLS()
 	defer backend.Close()
 	var tunnels atomic.Int64
 	proxy := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "CONNECT" {
-			http.Error(w, "CONNECT required", 405)
+		if r.Method != http.MethodConnect {
+			http.Error(w, "CONNECT required", http.StatusMethodNotAllowed)
 			return
 		}
-		upstream, err := net.Dial("tcp", backend.Listener.Addr().String())
+		upstream, err := (&net.Dialer{}).DialContext(r.Context(), "tcp", backend.Listener.Addr().String())
 		if err != nil {
-			http.Error(w, "unreachable", 502)
+			http.Error(w, "unreachable", http.StatusBadGateway)
 			return
 		}
 		downstream, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
-			upstream.Close()
+			_ = upstream.Close()
 			return
 		}
 		tunnels.Add(1)
@@ -242,7 +250,7 @@ func TestKubernetesHTTPSProxyIdentity(t *testing.T) {
 	proxy.StartTLS()
 	defer proxy.Close()
 	path := filepath.Join(t.TempDir(), "corporate.pem")
-	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: proxy.Certificate().Raw}), 0600); err != nil {
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: proxy.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SSL_CERT_FILE", path)
@@ -258,12 +266,12 @@ func TestKubernetesHTTPSProxyIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.CloseIdleConnections()
-	response, err := client.Get(target.String())
+	response, err := client.Do(testTLSRequest(t, target.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
-	if response.StatusCode != 204 || tunnels.Load() != 1 {
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusNoContent || tunnels.Load() != 1 {
 		t.Fatal("HTTPS proxy or origin identity failed")
 	}
 }
@@ -275,7 +283,7 @@ func TestKubernetesTrustBundleRotation(t *testing.T) {
 			name = "corporate"
 		}
 		t.Run(name, func(t *testing.T) {
-			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 			server.EnableHTTP2 = true
 			server.TLS = &tls.Config{Certificates: []tls.Certificate{kubernetesTestCertificate(t, "api.bank.test")}}
 			server.StartTLS()
@@ -284,7 +292,7 @@ func TestKubernetesTrustBundleRotation(t *testing.T) {
 			trusted := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 			write := func(data []byte) {
 				t.Helper()
-				if err := os.WriteFile(path, data, 0600); err != nil {
+				if err := os.WriteFile(path, data, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -306,9 +314,9 @@ func TestKubernetesTrustBundleRotation(t *testing.T) {
 			}
 			defer client.CloseIdleConnections()
 			request := func() error {
-				response, err := client.Get(server.URL)
+				response, err := client.Do(testTLSRequest(t, server.URL))
 				if response != nil {
-					response.Body.Close()
+					_ = response.Body.Close()
 				}
 				return err
 			}
@@ -319,12 +327,18 @@ func TestKubernetesTrustBundleRotation(t *testing.T) {
 			write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other.Certificate[0]}))
 			// Do not close idle connections ourselves: the policy must invalidate its
 			// old pool when the trust bundle changes, including persistent HTTP/2.
+			ticker := time.NewTicker(20 * time.Millisecond)
+			defer ticker.Stop()
 			until := time.Now().Add(3 * time.Second)
 			for request() == nil {
 				if time.Now().After(until) {
 					t.Fatal("revoked root remained trusted")
 				}
-				time.Sleep(20 * time.Millisecond)
+				select {
+				case <-t.Context().Done():
+					t.Fatal("test cancelled")
+				case <-ticker.C:
+				}
 			}
 			write(trusted)
 			until = time.Now().Add(3 * time.Second)
@@ -332,7 +346,11 @@ func TestKubernetesTrustBundleRotation(t *testing.T) {
 				if time.Now().After(until) {
 					t.Fatal("restored root was not reloaded")
 				}
-				time.Sleep(20 * time.Millisecond)
+				select {
+				case <-t.Context().Done():
+					t.Fatal("test cancelled")
+				case <-ticker.C:
+				}
 			}
 		})
 	}

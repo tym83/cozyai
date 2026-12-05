@@ -155,11 +155,11 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 		engine.Command = []string{"tritonserver"}
 		engine.Args = args[1:]
 	}
-	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: RevisionName(e, revision), Namespace: namespace, Labels: labels}, Spec: appsv1.DeploymentSpec{Replicas: core.Ptr(replicas), Selector: &metav1.LabelSelector{MatchLabels: selector}, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{SecurityContext: &corev1.PodSecurityContext{FSGroup: core.Ptr[int64](65532), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, AutomountServiceAccountToken: core.Ptr(false), Tolerations: compute.Tolerations, InitContainers: init, Containers: []corev1.Container{engine}, Volumes: []corev1.Volume{{Name: "weights", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}}}
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: RevisionName(e, revision), Namespace: namespace, Labels: labels}, Spec: appsv1.DeploymentSpec{Replicas: new(replicas), Selector: &metav1.LabelSelector{MatchLabels: selector}, Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{SecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(65532)), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, AutomountServiceAccountToken: new(false), Tolerations: compute.Tolerations, InitContainers: init, Containers: []corev1.Container{engine}, Volumes: []corev1.Volume{{Name: "weights", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}, {Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}}}}}
 	sharedMemory := resource.MustParse("1Gi")
 	d.Spec.Template.Spec.Volumes = append(d.Spec.Template.Spec.Volumes, corev1.Volume{Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: &sharedMemory}}})
 	d.Spec.Template.Spec.Containers[0].VolumeMounts = append(d.Spec.Template.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{Name: "shm", MountPath: "/dev/shm"})
-	security := &corev1.SecurityContext{ReadOnlyRootFilesystem: core.Ptr(true), RunAsNonRoot: core.Ptr(true), RunAsUser: core.Ptr[int64](65532), AllowPrivilegeEscalation: core.Ptr(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+	security := &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true), RunAsNonRoot: new(true), RunAsUser: new(int64(65532)), AllowPrivilegeEscalation: new(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{dropAllCapabilities}}}
 	for i := range d.Spec.Template.Spec.InitContainers {
 		d.Spec.Template.Spec.InitContainers[i].SecurityContext = security.DeepCopy()
 	}
@@ -170,7 +170,7 @@ func RenderRevision(e *api.InferenceEndpoint, revision, namespace string, a Arti
 	}
 	svc := &corev1.Service{ObjectMeta: d.ObjectMeta, Spec: corev1.ServiceSpec{Selector: selector, Ports: []corev1.ServicePort{{Name: "http", Port: 8000, TargetPort: intstr.FromInt32(8000)}}}}
 	if opts.ServiceMonitors {
-		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "metrics", Port: 8085, TargetPort: intstr.FromInt32(8085)})
+		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: metricsPortName, Port: 8085, TargetPort: intstr.FromInt32(8085)})
 		if e.Namespace == opts.ProviderNamespace {
 			if !digestImage.MatchString(opts.Images.BackendProxy) {
 				return nil, nil, fmt.Errorf("metrics proxy image must be digest-pinned")

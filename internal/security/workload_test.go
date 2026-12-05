@@ -1,9 +1,10 @@
 package security
 
 import (
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"reflect"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestWorkloadInjection(t *testing.T) {
@@ -40,6 +41,7 @@ func TestWorkloadInjection(t *testing.T) {
 		})
 	}
 }
+
 func TestPrivatePolicy(t *testing.T) {
 	for _, tc := range []struct {
 		s  string

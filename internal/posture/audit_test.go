@@ -25,7 +25,8 @@ func TestAudit(t *testing.T) {
 		name, input string
 		bad         bool
 	}{
-		{"good", good, false}, {"root", strings.Replace(good, "runAsNonRoot: true", "runAsNonRoot: false", 1), true},
+		{"good", good, false},
+		{"root", strings.Replace(good, "runAsNonRoot: true", "runAsNonRoot: false", 1), true},
 		{"writable", strings.Replace(good, "readOnlyRootFilesystem: true", "readOnlyRootFilesystem: false", 1), true},
 		{"seccomp", strings.Replace(good, "RuntimeDefault", "Unconfined", 1), true},
 		{"caps", strings.Replace(good, "[ALL]", "[NET_RAW]", 1), true},

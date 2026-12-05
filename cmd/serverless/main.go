@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tym83/cozyai/internal/telemetry"
+	"github.com/tym83/cozyai/internal/security"
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"

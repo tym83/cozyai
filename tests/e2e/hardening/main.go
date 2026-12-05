@@ -4,10 +4,12 @@ package main
 import (
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/posture"
 	"os"
+
+	"github.com/tym83/cozyai/internal/posture"
 )
 
+//nolint:forbidigo // Standalone acceptance command communicates audit failure through its process exit status.
 func main() {
 	var o posture.Options
 	flag.BoolVar(&o.PrivateOnly, "private-only", false, "Reject public exposure")

@@ -18,7 +18,7 @@ func TestApplyCorporateBundleBeforeWorkload(t *testing.T) {
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer ts.Close()
 	file := filepath.Join(t.TempDir(), "roots.pem")
-	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0600); err != nil {
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ts.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("COZYAI_WORKLOAD_CA_FILE", file)
@@ -46,7 +46,7 @@ func TestApplyCorporateBundleBeforeWorkload(t *testing.T) {
 	if len(p.Spec.Containers[0].Env) != 0 {
 		t.Fatal("input object was mutated")
 	}
-	if err := os.WriteFile(file, []byte("not a certificate"), 0600); err != nil {
+	if err := os.WriteFile(file, []byte("not a certificate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p.Name = "invalid"

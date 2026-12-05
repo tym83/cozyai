@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -18,10 +19,10 @@ import (
 // client-go creates transports independently of http.DefaultTransport.
 func HardenKubernetesConfig(input *rest.Config) (*rest.Config, error) {
 	if input == nil {
-		return nil, fmt.Errorf("Kubernetes configuration is nil")
+		return nil, errors.New("kubernetes configuration is nil")
 	}
 	if input.Insecure {
-		return nil, fmt.Errorf("Kubernetes TLS verification cannot be disabled")
+		return nil, errors.New("kubernetes TLS verification cannot be disabled")
 	}
 	cfg := rest.CopyConfig(input)
 	// SPDY needs a non-nil TLS config even with system roots and no client cert.
@@ -37,12 +38,12 @@ func HardenKubernetesConfig(input *rest.Config) (*rest.Config, error) {
 	var roots []byte
 	if path := corporateFile; path != "" {
 		var err error
-		roots, err = os.ReadFile(path)
+		roots, err = os.ReadFile(path) // #nosec G703 -- Paths come from operator trust configuration, not untrusted requests.
 		if err != nil {
 			return nil, fmt.Errorf("read corporate Kubernetes roots: %w", err)
 		}
 		if !x509.NewCertPool().AppendCertsFromPEM(roots) {
-			return nil, fmt.Errorf("invalid corporate Kubernetes roots")
+			return nil, errors.New("invalid corporate Kubernetes roots")
 		}
 	}
 	previous := cfg.WrapTransport
@@ -77,7 +78,7 @@ func HardenKubernetesConfig(input *rest.Config) (*rest.Config, error) {
 
 func applyKubernetesTLS(config *tls.Config, roots []byte) error {
 	if config.InsecureSkipVerify {
-		return fmt.Errorf("Kubernetes TLS verification cannot be disabled")
+		return errors.New("kubernetes TLS verification cannot be disabled")
 	}
 	ApplyTLSConfig(config)
 	if len(roots) > 0 {
@@ -91,7 +92,7 @@ func applyKubernetesTLS(config *tls.Config, roots []byte) error {
 			pool = pool.Clone()
 		}
 		if !pool.AppendCertsFromPEM(roots) {
-			return fmt.Errorf("invalid corporate roots")
+			return errors.New("invalid corporate roots")
 		}
 		config.RootCAs = pool
 	}
@@ -102,7 +103,7 @@ func applyKubernetesTLS(config *tls.Config, roots []byte) error {
 // and atomic CA-reload holders expose their current transport through this API.
 // Caller-supplied wrappers are never unwrapped, since they can implement policy.
 func kubernetesBaseTransport(rt http.RoundTripper) http.RoundTripper {
-	for depth := 0; depth < 16; depth++ {
+	for range 16 {
 		wrapper, ok := rt.(interface{ WrappedRoundTripper() http.RoundTripper })
 		if !ok {
 			return rt
@@ -184,8 +185,13 @@ func (t *kubernetesPolicyTransport) WrappedRoundTripper() http.RoundTripper {
 }
 
 func (t *kubernetesPolicyTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	return t.WrappedRoundTripper().RoundTrip(request)
+	response, err := t.WrappedRoundTripper().RoundTrip(request)
+	if err != nil {
+		return response, fmt.Errorf("kubernetes request: %w", err)
+	}
+	return response, nil
 }
+
 func (t *kubernetesPolicyTransport) CloseIdleConnections() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -197,19 +203,19 @@ func (t *kubernetesPolicyTransport) CloseIdleConnections() {
 type rejectedKubernetesTransport struct{}
 
 func (rejectedKubernetesTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, fmt.Errorf("Kubernetes transport cannot enforce TLS policy")
+	return nil, errors.New("kubernetes transport cannot enforce TLS policy")
 }
 
 func readKubernetesRoots(path string) ([]byte, error) {
 	if path == "" {
 		return nil, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G703 -- Paths come from operator trust configuration, not untrusted requests.
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("kubernetes transport: %w", err)
 	}
 	if !x509.NewCertPool().AppendCertsFromPEM(data) {
-		return nil, fmt.Errorf("invalid Kubernetes trust bundle")
+		return nil, errors.New("invalid Kubernetes trust bundle")
 	}
 	return data, nil
 }

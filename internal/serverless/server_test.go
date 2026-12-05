@@ -34,17 +34,20 @@ func (f *fakeJobs) Get(context.Context, string, string) (store.Job, error) { ret
 func (f *fakeJobs) ClaimWebhooks(context.Context, int, time.Duration) ([]store.WebhookDelivery, error) {
 	return f.webhook, nil
 }
+
 func (f *fakeJobs) FinishWebhook(_ context.Context, _, _, _ string, b bool, d time.Duration) error {
 	f.delivered = b
 	f.retry = d
 	return nil
 }
+
 func testServer() *Server {
 	q := &fakeJobs{ep: store.ServerlessEndpoint{ID: "echoendpoint01", Tenant: "one", MaxAttempts: 3, ExecutionTimeout: time.Minute, ResultTTL: time.Hour}}
 	return New(q, AuthFunc(func(context.Context, string, netip.Addr) (store.APIKey, error) {
 		return store.APIKey{Tenant: "one"}, nil
 	}))
 }
+
 func TestClientAuthSuspensionAndInput(t *testing.T) {
 	for _, tc := range []struct {
 		name, tenant, body string
@@ -71,6 +74,7 @@ func TestClientAuthSuspensionAndInput(t *testing.T) {
 		})
 	}
 }
+
 func TestLargePayloadRoundtrip(t *testing.T) {
 	s := testServer()
 	s.Blobs = &MemoryBlobs{}
@@ -89,6 +93,7 @@ func TestLargePayloadRoundtrip(t *testing.T) {
 		t.Fatalf("load: %d %v", len(b), e)
 	}
 }
+
 func TestWorkerAndInternalFailClosed(t *testing.T) {
 	s := testServer()
 	for _, x := range []struct {
@@ -103,6 +108,7 @@ func TestWorkerAndInternalFailClosed(t *testing.T) {
 		}
 	}
 }
+
 func TestWebhookSignatureAndRetry(t *testing.T) {
 	s := testServer()
 	s.WebhookSecret = []byte(strings.Repeat("s", 32))
@@ -134,6 +140,7 @@ func TestWebhookSignatureAndRetry(t *testing.T) {
 		t.Fatalf("delivery: %v", e)
 	}
 }
+
 func TestWebhookAddressRestrictions(t *testing.T) {
 	for _, a := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "fc00::1", "100.100.100.200"} {
 		if publicIP(netip.MustParseAddr(a)) {
@@ -173,9 +180,13 @@ func TestTrustedIngressKeyCIDR(t *testing.T) {
 func TestCorporateWebhookProxyRejectsPrivateTargets(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	client := NewWebhookClient()
-	response, err := client.Get("https://127.0.0.1:8443/private")
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://127.0.0.1:8443/private", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Do(request)
 	if err == nil {
-		response.Body.Close()
+		_ = response.Body.Close()
 		t.Fatal("private webhook target accepted through proxy")
 	}
 	if !strings.Contains(err.Error(), "not public") {
@@ -188,22 +199,28 @@ func TestPrivateWebhookAllowlist(t *testing.T) {
 		host, allowed string
 		wantCalls     int
 	}{
-		{"10.20.30.40", "", 0}, {"10.20.30.40", "10.20.30.40", 1},
-		{"10.20.30.40", "10.20.30.41", 0}, {"127.0.0.1", "127.0.0.1", 0},
+		{"10.20.30.40", "", 0},
+		{"10.20.30.40", "10.20.30.40", 1},
+		{"10.20.30.40", "10.20.30.41", 0},
+		{"127.0.0.1", "127.0.0.1", 0},
 		{"169.254.169.254", "169.254.169.254", 0},
 	} {
 		t.Run(tc.host+"/"+tc.allowed, func(t *testing.T) {
 			var calls atomic.Int64
-			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				calls.Add(1)
 				http.Error(w, "fixture refuses tunnel", http.StatusForbidden)
 			}))
 			defer proxy.Close()
 			t.Setenv("HTTPS_PROXY", proxy.URL)
 			t.Setenv("COZYAI_WEBHOOK_ALLOWED_HOSTS", tc.allowed)
-			response, err := NewWebhookClient().Get("https://" + tc.host + "/callback")
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+tc.host+"/callback", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := NewWebhookClient().Do(request)
 			if err == nil {
-				response.Body.Close()
+				_ = response.Body.Close()
 				t.Fatal("fixture unexpectedly succeeded")
 			}
 			if calls.Load() != int64(tc.wantCalls) {

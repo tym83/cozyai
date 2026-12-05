@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"github.com/tym83/cozyai/internal/security"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/tym83/cozyai/internal/telemetry"
+	"github.com/tym83/cozyai/internal/security"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -53,7 +53,7 @@ func main() {
 
 func run() error {
 	if err := security.WorkloadPolicyFromEnv().Validate(); err != nil {
-		return err
+		return fmt.Errorf("apply security policy: %w", err)
 	}
 	opts := core.Options{}.WithDefaults()
 	baoURL := flag.String("content-transit-url", "", "Enable AISystem key deletion using this OpenBao HTTPS URL")

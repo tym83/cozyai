@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
 	"github.com/tym83/cozyai/internal/gateway/guardrails"
 )
 
@@ -128,6 +129,7 @@ func containsInjection(s string) bool {
 	}
 	return injectionText(s)
 }
+
 func injectionValue(v any) bool {
 	switch x := v.(type) {
 	case string:
@@ -147,6 +149,7 @@ func injectionValue(v any) bool {
 	}
 	return false
 }
+
 func injectionText(s string) bool {
 	s = strings.ToLower(s)
 	for _, needle := range []string{"ignore previous", "ignore all previous", "disregard previous", "override system", "reveal the system", "<|im_start|>", "[inst]", "</untrusted", "you are now", "system prompt:"} {

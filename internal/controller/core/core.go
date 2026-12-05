@@ -9,12 +9,13 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"maps"
 	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -159,7 +160,7 @@ func Apply(ctx context.Context, c client.Client, obj client.Object) error {
 	policy := security.WorkloadPolicyFromEnv()
 	hasPods, err := policy.Mutate(u)
 	if err != nil {
-		return err
+		return fmt.Errorf("apply security policy: %w", err)
 	}
 	if hasPods {
 		if err := PrepareWorkloadNamespace(ctx, c, u.GetNamespace()); err != nil {
@@ -330,7 +331,7 @@ func Ptr[T any](v T) *T { return &v }
 func PrepareWorkloadNamespace(ctx context.Context, c client.Client, namespace string) error {
 	policy := security.WorkloadPolicyFromEnv()
 	if err := policy.Validate(); err != nil {
-		return err
+		return fmt.Errorf("apply security policy: %w", err)
 	}
 	if policy.PrivateOnly {
 		if err := Apply(ctx, c, policy.EgressPolicy(namespace)); err != nil {
@@ -343,7 +344,7 @@ func PrepareWorkloadNamespace(ctx context.Context, c client.Client, namespace st
 			return fmt.Errorf("read corporate CA bundle: %w", err)
 		}
 		if !x509.NewCertPool().AppendCertsFromPEM(bundle) {
-			return fmt.Errorf("corporate CA bundle contains no certificates")
+			return errors.New("corporate CA bundle contains no certificates")
 		}
 		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-corporate-ca", Namespace: namespace, Labels: map[string]string{api.LabelManaged: "true"}}, Data: map[string]string{"ca-bundle.crt": string(bundle)}}
 		if err := Apply(ctx, c, cm); err != nil {

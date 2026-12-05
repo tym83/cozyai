@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/yaml"
 )
 
+//nolint:forbidigo // Standalone acceptance command reports invalid rendered values by exit status.
 func main() {
 	name := flag.String("name", "", "HelmRelease name")
 	flag.Parse()
@@ -19,7 +21,7 @@ func main() {
 	for {
 		var obj unstructured.Unstructured
 		err := decoder.Decode(&obj.Object)
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

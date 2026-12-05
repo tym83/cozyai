@@ -7,8 +7,6 @@ import (
 	"crypto/rand"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/workload"
 	"golang.org/x/crypto/ssh"
 	authn "k8s.io/api/authentication/v1"
 	authz "k8s.io/api/authorization/v1"
@@ -21,6 +19,9 @@ import (
 	ktesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	cfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func signer(t *testing.T) ssh.Signer {
@@ -35,6 +36,7 @@ func signer(t *testing.T) ssh.Signer {
 	}
 	return s
 }
+
 func TestTenantIdentity(t *testing.T) {
 	c := fake.NewClientset()
 	var reviews int
@@ -68,6 +70,7 @@ func TestTenantIdentity(t *testing.T) {
 		t.Fatal("unauthenticated user reached authorization", reviews)
 	}
 }
+
 func TestTargetIsolationAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -105,6 +108,7 @@ func TestTargetIsolationAndRevocation(t *testing.T) {
 		t.Fatal("suspended pod accessible")
 	}
 }
+
 func TestRouting(t *testing.T) {
 	uid := "12345678-1234-1234-1234-123456789abc"
 	for _, tc := range []struct {

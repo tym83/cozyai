@@ -7,13 +7,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/crypto/ssh"
@@ -74,7 +75,7 @@ func run() error {
 	}
 	host, err = security.SSHHostSigner(host)
 	if err != nil {
-		return err
+		return fmt.Errorf("apply security policy: %w", err)
 	}
 	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
 		return err

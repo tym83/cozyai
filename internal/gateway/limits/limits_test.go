@@ -59,6 +59,7 @@ func TestThreeReplicas(t *testing.T) {
 		})
 	}
 }
+
 func TestRollbackFallbackAndMoney(t *testing.T) {
 	ctx := context.Background()
 	rd := testRedis(t)
@@ -95,7 +96,6 @@ func TestRollbackFallbackAndMoney(t *testing.T) {
 			t.Fatalf("money %s = %d %v", v.s, n, err)
 		}
 	}
-
 }
 
 func TestBudgetOverrunStopsFurtherAdmission(t *testing.T) {

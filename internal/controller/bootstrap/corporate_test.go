@@ -8,10 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tym83/cozyai/internal/security"
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
+
+	"github.com/tym83/cozyai/internal/security"
 )
 
 func TestCorporatePostRendererPreservesChartFields(t *testing.T) {
@@ -97,11 +98,11 @@ func TestFluxCorporatePatchTargets(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+				if err = os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			out, err := exec.Command(kubectl, "kustomize", dir).CombinedOutput()
+			out, err := exec.CommandContext(t.Context(), kubectl, "kustomize", dir).CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v: %s", err, out)
 			}

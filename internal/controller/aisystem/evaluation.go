@@ -13,7 +13,6 @@ import (
 
 	"go.opentelemetry.io/otel"
 
-	"github.com/tym83/cozyai/internal/controller/core"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -27,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
 	"github.com/tym83/cozyai/internal/controller/inference"
 	"github.com/tym83/cozyai/internal/workload"
 )
@@ -228,7 +228,10 @@ func contains(a []string, s string) bool {
 }
 
 func apply(ctx context.Context, c client.Client, obj client.Object) error {
-	return core.Apply(ctx, c, obj)
+	if err := core.Apply(ctx, c, obj); err != nil {
+		return fmt.Errorf("apply evaluation object: %w", err)
+	}
+	return nil
 }
 
 func toMap(v any) (map[string]any, error) {

@@ -1,10 +1,11 @@
 package limits
 
 import (
-	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 	"os"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestExternalProviderSharedAdmission(t *testing.T) {

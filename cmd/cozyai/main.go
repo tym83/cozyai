@@ -5,11 +5,12 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/tym83/cozyai/internal/security"
 	"io"
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"

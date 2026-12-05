@@ -14,6 +14,8 @@ from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 from llamafactory.train.tuner import run_exp
 
 assert os.getuid() != 0
+assert Path.cwd() == Path("/opt/cozyai")
+assert os.access(Path.cwd(), os.R_OK | os.X_OK)
 assert getpass.getuser() == "cozyai"
 assert not Path('/bin/sh').exists()
 assert importlib.util.find_spec('pip') is None
