@@ -711,7 +711,7 @@ checked. Controller-owned finalizers protect cleanup, with a ten-minute expiry
 based on API creation time. Namespaced staging rights and exact namespace/runtime
 GET rights are separate grants. No worker namespace or Pod listing is necessary.
 Broker mode disables the worker's namespace-listing orphan reaper. Worker deployment
-remains a prerequisite for enabling this runtime. Request admission is installed
+is gated on successful schema migration and active request admission. Request admission is installed
 by KnowledgeReconciler: exact worker/slot CREATE, controller-only UPDATE, immutable
 request identity, fail-closed CEL, and 403 rejections. The controller discovers its
 AppCluster principal through SelfSubjectReview, waits for checked policy generation,
@@ -725,3 +725,12 @@ The reservation-template version fences old broader grants. Session lifetime is
 execution and bounded output use private exec streams; namespace/Pod UID and
 isolation are checked before every phase. The direct Job runner remains trusted
 provider-admin tooling, not the broker worker's authority.
+
+
+KnowledgeReconciler deploys two S3 ingestion worker replicas with retained per-Pod
+1-GiB audit spools, explicit credential projections, request-only base RBAC and
+private loopback health probes. Provider configuration/Secret-reference changes
+revoke request authority and drain old Pods before replacement. Withdrawal revokes
+request authority before worker/parser cleanup and retains customer PVCs/Secrets.
+`IngestionRuntimeReady` reflects current worker progress only; overall `Ready`
+remains false pending durable source-synchronization verification.

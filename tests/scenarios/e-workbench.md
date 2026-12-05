@@ -81,3 +81,12 @@ liveness true. No liveness at a supervisor age >=10 seconds, a running-task age
 by 360 seconds. Probe responses expose zero source/configuration/content bytes.
 Unit tests use controlled timestamps; deployment and live synchronization SLO
 acceptance remain separate.
+
+Worker deployment gate: zero worker StatefulSets before JobComplete migration and
+active request admission; exactly two desired replicas afterwards. Each replica
+has a separate retained 1-GiB spool. A changed config/Secret reference removes
+request authority and scales the old revision to zero before replacement; zero
+new workers while old Pods remain. Withdrawal removes owned workers while
+preserving Secrets/PVCs and foreign objects. `IngestionRuntimeReady` requires
+current-generation updated/ready replica counts of two; this is not overall
+source synchronization readiness. Envtest validates restricted Pod admission.

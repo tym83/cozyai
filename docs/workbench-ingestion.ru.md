@@ -191,7 +191,7 @@ UID базы, источник и документ; attempt ID служит ко
 Экспериментальные вызовы прежнего Processor требуют перестроения индекса перед
 внедрением; production deployment ingestion эта ветка пока не предоставляет.
 
-## Исполняемый worker (deployment контроллера ещё отсутствует)
+## Исполняемый worker
 
 Образ workbench теперь собирает `/workbench-ingest`. Он требует in-cluster service
 account, не ищет kubeconfig рабочей станции и не переключается на management
@@ -223,8 +223,8 @@ cleanup раз в минуту. Конфигурация и все credentials �
 `database-dsn` и `ca.crt`, без source/gateway/index/audit credentials. Retrieval
 pods не получают credentials ingestion. Для migration Job задайте
 `automountServiceAccountToken: false`: миграция не создаёт Kubernetes client
-и не требует доступа к Kubernetes API. RBAC workers, StatefulSet, сохраняемый spool и health/status ещё необходимы до
-развёртывания или `AIKnowledgeBase.Ready`. На стенде worker не запускался.
+и не требует доступа к Kubernetes API. Контроллер разворачивает worker после миграции и admission; общая готовность
+AIKnowledgeBase ещё требует проверки прогресса источников. На стенде worker не запускался.
 
 ## Одобрение источников и подготовка схемы
 
@@ -250,9 +250,8 @@ Postgres организации. Job ограничен 300 секундами �
 или ссылку на Secret. При переносе в другую базу используйте новое имя Secret,
 чтобы результат старой миграции не разрешал работу с новой базой.
 
-Это подготовка схемы и проверка approval, а не развёрнутые workers. `Ready`
-остаётся false. RBAC/admission workers, StatefulSet, сохраняемый spool и
-progress/status ещё не подключены. Тесты проверяют подмену источника, новый UID,
+После этих проверок контроллер разворачивает worker (см. ниже). `Ready`
+остаётся false до подтверждения полноты синхронизации источников. Тесты проверяют подмену источника, новый UID,
 минимальные credentials, порядок/завершение миграции и отзыв через reconciler
 с fake clients.
 
@@ -273,5 +272,35 @@ liveness, чтобы недоступность сервиса не вызыва
 При ротации credentials/конфигурации health снимается до отмены и ожидания циклов.
 
 Эти probe характеризуют runtime, а не полноту inventory, свежесть источников,
-пустую очередь или готовность AIKnowledgeBase. Развёртывание worker контроллером и
-интеграция статуса остаются незавершёнными и должны проверять эти свойства отдельно.
+пустую очередь или готовность AIKnowledgeBase. Условие `IngestionRuntimeReady` отражает готовность текущих worker,
+а полноту синхронизации необходимо проверять отдельно.
+
+### Развёртывание worker контроллером
+
+Контроллер теперь разворачивает два restricted worker в AppCluster организации
+после завершения миграции и активации admission запросов. У каждой реплики свой
+сохраняемый audit PVC 1 GiB в шифрующем StorageClass; заданы PDB, размещение на
+разных узлах и loopback exec probe. Headless Service не содержит портов.
+Провайдер явно разрешает egress к API AppCluster, Postgres, источнику, gateway,
+Qdrant и аудиту. Общая NetworkPolicy базы знаний создаётся до worker/миграции.
+
+Проекция берёт только заданные ключи Secret: `database-dsn`, gateway/audit `token`,
+Qdrant writer `api-key`, `ca.crt`, `tls.crt`/`tls.key`, а для каждого источника —
+`credentials.json`. Имена файлов соответствуют контракту executable. Значения
+credentials не попадают в ConfigMap/metadata Pod. Только доверенный worker имеет
+Kubernetes token: его базовая Role разрешает CREATE Lease под admission и
+GET/DELETE двух слотов. Временные GET/exec сессии и чтение изоляции выдаёт broker.
+
+Смена конфигурации или ссылки на Secret сначала отзывает request RoleBinding и
+масштабирует старые worker до нуля. До замены контроллер ждёт исчезновения их Pod
+и replica status, в том числе перед новой миграцией схемы. Изменение значения
+Secret обнаруживает сам worker. Отзыв, suspension и deletion снимают права до
+остановки нагрузок/очистки parser. Чужие объекты сохраняются; конфликт не мешает
+останавливать свои worker. Audit PVC сохраняются; чужой владелец или смена класса
+хранения требуют явного устранения конфликта/миграции.
+
+`IngestionRuntimeReady` требует две обновлённые готовые реплики текущей ревизии.
+`Ready` остаётся false до проверки долговечного прогресса источников. Envtest
+проверяет принятие ресурсов настоящим API и restricted PodSecurity шаблона Pod,
+но не запускает StatefulSet controller, не монтирует Secret/PVC и не читает
+настоящие источники.

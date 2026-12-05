@@ -12,3 +12,12 @@ const (
 const (
 	retrievalComponent = "retrieval"
 )
+
+const (
+	componentLabel      = "app.kubernetes.io/component"
+	credentialsVolume   = "credentials"
+	ingestionBinary     = "/workbench-ingest"
+	workbenchConfigPath = "/etc/workbench"
+	auditVolume         = "audit-spool"
+	allCapabilities     = "ALL"
+)

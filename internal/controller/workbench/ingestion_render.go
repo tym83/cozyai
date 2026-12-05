@@ -39,11 +39,11 @@ func renderIngestionMigration(k *api.AIKnowledgeBase, c KnowledgeRuntime) (*core
 		SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: new(true), RunAsUser: new(int64(65532)), RunAsGroup: new(int64(65532)), FSGroup: new(int64(65532)), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
 		Volumes: []corev1.Volume{
 			{Name: configName, VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: name}}}},
-			{Name: "credentials", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{DefaultMode: new(int32(0o440)), Sources: []corev1.VolumeProjection{projection(databaseSecret, "database-dsn"), projection(c.TrustBundleSecret, "ca.crt")}}}},
+			{Name: credentialsVolume, VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{DefaultMode: new(int32(0o440)), Sources: []corev1.VolumeProjection{projection(databaseSecret, "database-dsn"), projection(c.TrustBundleSecret, "ca.crt")}}}},
 		},
 		Containers: []corev1.Container{{
-			Name: "migrate", Image: c.Image, Command: []string{"/workbench-ingest"}, Args: []string{"--migrate"}, SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false), ReadOnlyRootFilesystem: new(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
-			VolumeMounts: []corev1.VolumeMount{{Name: configName, MountPath: "/etc/workbench", ReadOnly: true}, {Name: "credentials", MountPath: "/etc/workbench/ingestion-credentials", ReadOnly: true}},
+			Name: "migrate", Image: c.Image, Command: []string{ingestionBinary}, Args: []string{"--migrate"}, SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false), ReadOnlyRootFilesystem: new(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{allCapabilities}}},
+			VolumeMounts: []corev1.VolumeMount{{Name: configName, MountPath: workbenchConfigPath, ReadOnly: true}, {Name: credentialsVolume, MountPath: "/etc/workbench/ingestion-credentials", ReadOnly: true}},
 			Resources:    corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("64Mi")}, Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("256Mi")}},
 		}},
 	}}}}

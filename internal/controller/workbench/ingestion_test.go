@@ -22,6 +22,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -162,7 +163,7 @@ func TestMigrationCompletionGate(t *testing.T) {
 func TestIngestionReconciliationOrderAndWithdrawal(t *testing.T) {
 	k, c := ingestionFixture()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{api.AddToScheme, admissionv1.AddToScheme, authenticationv1.AddToScheme, coordinationv1.AddToScheme, corev1.AddToScheme, appsv1.AddToScheme, batchv1.AddToScheme, netv1.AddToScheme, policyv1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{api.AddToScheme, rbacv1.AddToScheme, admissionv1.AddToScheme, authenticationv1.AddToScheme, coordinationv1.AddToScheme, corev1.AddToScheme, appsv1.AddToScheme, batchv1.AddToScheme, netv1.AddToScheme, policyv1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +202,7 @@ func TestIngestionReconciliationOrderAndWithdrawal(t *testing.T) {
 	assertIngestionServingCount(t, remote, 0)
 	completeIngestionTestJob(t, remote, migration)
 	reconcile()
-	assertIngestionServingCount(t, remote, 1)
+	assertIngestionServingCount(t, remote, 2)
 	var current api.AIKnowledgeBase
 	if err := management.Get(t.Context(), client.ObjectKeyFromObject(k), &current); err != nil {
 		t.Fatal(err)

@@ -2,8 +2,7 @@
 
 The workbench parser is the untrusted file-processing stage of ingestion. It is
 implemented independently of source credentials, source ACLs, embeddings and
-Qdrant writes. S3 source ingestion and durable scheduling are implemented; controller deployment
-and the remaining connectors are unfinished. AIKnowledgeBase therefore continues
+Qdrant writes. S3 source ingestion and durable scheduling are implemented; the remaining connectors and complete source-progress verification are unfinished. AIKnowledgeBase therefore continues
 reporting `IngestionPending`.
 
 The worker uses hash-locked Docling Slim 2.156.0 with PDF, DOCX, HTML and Markdown
@@ -33,8 +32,7 @@ staging within this one sandbox, then verified against the expected digest by
 the parser. Cleanup remains controller-owned through the reservation finalizer.
 
 The direct Job path below is retained for trusted provider-admin tooling; it is
-not the worker's broker-mode permission model. Worker deployment and retained
-spool/health integration remain unfinished.
+not the worker's broker-mode permission model. See [worker deployment](workbench-ingestion.md#controller-deployed-workers) for the controller's retained spool and probes.
 
 ## Trust boundary and limits
 
@@ -179,15 +177,15 @@ permissions/subjects are compared against an untouched desired plan. Failed
 post-grant verification rolls back the exact binding UID/resourceVersion, with a
 separate five-second cleanup context. Revocation retains namespace data.
 
-The Role permits creation of parser Jobs/transfer Pods, reads of the `parse` Job,
+The direct-mode Role permits creation of parser Jobs/transfer Pods, reads of the `parse` Job,
 get/delete/exec of `stage` and `result`, and reads of the prepared PVCs, parser
 service account and NetworkPolicies. It grants no Secret, RBAC, namespace,
 Pod-log, Pod-list, policy-write or cluster-wide access. The Runner can reuse fully
 prepared isolation without create permission on those existing resources.
 
 The provisioner now runs through KnowledgeReconciler using its existing trusted
-AppCluster connection. Worker deployment, request-creator admission and health/status
-wiring remain required. Do not replace these boundaries with cluster-wide worker
+AppCluster connection. Request admission, worker deployment and runtime health are
+wired; durable source-progress verification remains required. Do not replace these boundaries with cluster-wide worker
 Pod/exec permissions.
 
 Input and output exec transfers now validate live isolation both before creating
@@ -252,5 +250,5 @@ The real API-server test also exercises valid create/update/delete, nine rejecte
 request variations, worker update/finalizer rejection and controller identity
 immutability. Envtest has no kube-controller-manager: type-check **status** is
 supplied by the fixture, while CEL compilation, admission enforcement, dry-run
-activation and authorization are real. Worker deployment, scoped base Lease RBAC and retained spool/health integration
-remain unfinished. Broker-mode workers have no workload-write permissions.
+activation and authorization are real. Worker deployment, base Lease RBAC and retained spool/health integration are
+provided by KnowledgeReconciler. Broker-mode workers have no workload-write permissions.

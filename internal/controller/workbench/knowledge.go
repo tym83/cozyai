@@ -61,15 +61,16 @@ func (r *KnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	before := k.DeepCopy()
+	core.SetCondition(&k.Status.Conditions, k.Generation, "IngestionRuntimeReady", false, "IngestionPending", "ingestion worker runtime is not available")
 	requeue := 30 * time.Second
 	finish := func(runtimeReady bool, reason, message string) (ctrl.Result, error) {
 		k.Status.ObservedGeneration = k.Generation
 		core.SetCondition(&k.Status.Conditions, k.Generation, "RetrievalReady", runtimeReady, reason, message)
-		// Ingestion has not been wired yet. Do not mistake a healthy retrieval pod
-		// for completion of the declared knowledge sources and synchronization SLO.
+		// Runtime health is not proof of complete source synchronization.
+		// Keep overall readiness false until durable source progress is verified.
 		core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, reason, message)
 		if runtimeReady {
-			core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, "IngestionPending", "retrieval is available; source ingestion is not yet configured")
+			core.SetCondition(&k.Status.Conditions, k.Generation, "Ready", false, "IngestionPending", "retrieval is available; complete source synchronization is not yet verified")
 		}
 		return ctrl.Result{RequeueAfter: requeue}, r.Status().Patch(ctx, &k, client.MergeFrom(before))
 	}
@@ -179,6 +180,9 @@ func (r *KnowledgeReconciler) reconcileKnowledgeRuntime(ctx context.Context, cl 
 	if migration != nil {
 		keep[migration.Name] = true
 	}
+	if err := r.deployIngestionWorker(ctx, cl.Client, k, runtime); err != nil {
+		return finishKnowledgeProblem(err, finish)
+	}
 	return r.serveKnowledge(ctx, cl, k, desired[4], keep, finish)
 }
 
@@ -228,7 +232,10 @@ func checkKnowledgeOwner(ctx context.Context, c client.Client, obj client.Object
 
 func (r *KnowledgeReconciler) prune(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase) (int, error) {
 	c := cl.Client
-	count := 0
+	count, stopErr := stopIngestionWorker(ctx, c, k)
+	if stopErr != nil {
+		return count, stopErr
+	}
 	// Drop the route and serving pods first. No Secret, PVC or namespace is deleted.
 	for _, list := range []client.ObjectList{&corev1.ServiceList{}, &appsv1.DeploymentList{}, &appsv1.StatefulSetList{}, &batchv1.JobList{}, &corev1.ConfigMapList{}, &policyv1.PodDisruptionBudgetList{}, &netv1.NetworkPolicyList{}} {
 		n, err := core.PruneList(ctx, c, list, k.Namespace, map[string]string{knowledgeOwner: string(k.UID), api.LabelManaged: labelTrue}, nil)
@@ -241,23 +248,8 @@ func (r *KnowledgeReconciler) prune(ctx context.Context, cl *workload.Cluster, k
 	return count + pending, err
 }
 
-func checkAuditSpools(ctx context.Context, cl client.Client, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) error {
-	// StatefulSet PVCs survive restarts and suspension. Never attach another
-	// owner's retained spool or silently change its encryption/storage class.
-	for ordinal := range 2 {
-		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metadata(k, fmt.Sprintf("audit-spool-%s-%d", knowledgeName(k), ordinal))}
-		if err := checkKnowledgeOwner(ctx, cl, pvc, k); err != nil {
-			return &knowledgeStatusError{reason: "OwnershipConflict", message: err.Error()}
-		}
-		if err := cl.Get(ctx, client.ObjectKeyFromObject(pvc), pvc); err == nil {
-			if pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != runtime.AuditStorageClass || !pvc.DeletionTimestamp.IsZero() {
-				return &knowledgeStatusError{reason: "AuditStorageConflict", message: "retained audit volume requires an explicit storage migration"}
-			}
-		} else if !apierrors.IsNotFound(err) {
-			return err
-		}
-	}
-	return nil
+func checkAuditSpools(ctx context.Context, cl client.Client, k *api.AIKnowledgeBase, c KnowledgeRuntime) error {
+	return checkNamedAuditSpools(ctx, cl, k, c, knowledgeName(k))
 }
 
 func ensureKnowledgeIndex(ctx context.Context, cl client.Client, job *batchv1.Job, serving client.Object) (bool, string, string, error) {
@@ -334,30 +326,41 @@ func ensureIngestionMigration(ctx context.Context, cl client.Client, desired *ba
 
 func (r *KnowledgeReconciler) planIngestion(ctx context.Context, cl *workload.Cluster, k *api.AIKnowledgeBase, runtime KnowledgeRuntime) (*corev1.ConfigMap, *batchv1.Job, error) {
 	if len(runtime.Ingestion) == 0 {
+		workers, err := stopIngestionWorker(ctx, cl.Client, k)
+		if err != nil {
+			return nil, nil, err
+		}
 		pending, err := stopKnowledgeParser(ctx, cl, k)
 		if err != nil {
 			return nil, nil, err
 		}
-		if pending > 0 {
+		if pending+workers > 0 {
 			return nil, nil, &knowledgeStatusError{reason: "ParserCleanup", message: "waiting for revoked parser reservations to be removed"}
 		}
 		return nil, nil, nil
 	}
 	cm, job, err := renderIngestionMigration(k, runtime)
-	if err == nil {
-		config, decodeErr := ingestionConfig(k, runtime)
-		if decodeErr != nil {
-			return nil, nil, decodeErr
+	if err != nil {
+		if _, cleanupErr := r.prune(ctx, cl, k); cleanupErr != nil {
+			return nil, nil, cleanupErr
 		}
-		if brokerErr := syncKnowledgeParser(ctx, cl, k, config); brokerErr != nil {
-			return nil, nil, brokerErr
-		}
-		return cm, job, nil
+		return nil, nil, &knowledgeStatusError{reason: "IngestionUnauthorized", message: "provider approval must match every declared source and knowledge UID"}
 	}
-	if _, cleanupErr := r.prune(ctx, cl, k); cleanupErr != nil {
-		return nil, nil, cleanupErr
+	_, desired, err := renderIngestionWorker(k, runtime)
+	if err != nil {
+		return nil, nil, err
 	}
-	return nil, nil, &knowledgeStatusError{reason: "IngestionUnauthorized", message: "provider approval must match every declared source and knowledge UID"}
+	if err := retireChangedIngestion(ctx, cl.Client, k, desired); err != nil {
+		return nil, nil, err
+	}
+	config, err := ingestionConfig(k, runtime)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := syncKnowledgeParser(ctx, cl, k, config); err != nil {
+		return nil, nil, err
+	}
+	return cm, job, nil
 }
 
 func (r *KnowledgeReconciler) reconcileMigration(ctx context.Context, cl client.Client, cm *corev1.ConfigMap, job *batchv1.Job) error {

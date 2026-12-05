@@ -144,7 +144,7 @@ jobs:
       - name: Real Kubernetes authorization for parser grants
         env:
           COZYAI_WORKBENCH_ENVTEST: "1"
-        run: go test -count=1 -run TestParserAccessEnvtest -v ./internal/workbench/parser
+        run: go test -count=1 -run 'TestParserAccessEnvtest|TestIngestionWorkerEnvtest' -v ./internal/workbench/parser ./internal/controller/workbench
 
   workbench-parser:
     runs-on: ubuntu-latest

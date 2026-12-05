@@ -33,7 +33,7 @@ type ParseInput struct {
 }
 
 // IsolatedParser receives no source credential, ACL, tenant group or user token.
-// The returned stream must belong to a completed sandbox Job; Close must clean
+// The returned stream must belong to successful isolated parser execution; Close must clean
 // up its owned staging resources, including when the caller rejects the result.
 type IsolatedParser interface {
 	Parse(context.Context, ParseInput) (io.ReadCloser, error)

@@ -2,7 +2,7 @@
 
 Parser — недоверенный этап конвейера ingestion. У него нет credentials источника,
 ACL, токенов embeddings или ключей записи Qdrant. S3 ingestion и долговечное планирование
-реализованы; развёртывание worker контроллером и остальные коннекторы не завершены.
+реализованы; остальные коннекторы и проверка полноты синхронизации ещё не завершены.
 Статус AIKnowledgeBase остаётся `IngestionPending`.
 
 Worker использует Docling Slim 2.156.0 с закреплёнными версиями и хэшами Python-
@@ -30,8 +30,8 @@ Worker получает только GET и exec этого Pod, а также �
 Очистку по finalizer reservation выполняет контроллер.
 
 Описанный ниже прямой путь через Job сохранён для доверенного инструментария
-провайдера. В broker mode у worker нет таких полномочий. Развёртывание worker,
-постоянный spool и health ещё не завершены.
+провайдера. В broker mode у worker нет таких полномочий. Развёртывание worker, постоянный spool и health описаны в
+[контракте ingestion](workbench-ingestion.ru.md).
 
 ## Граница доверия
 
@@ -223,4 +223,4 @@ Envtest проверяет допустимый жизненный цикл, д�
 В envtest нет kube-controller-manager: fixture задаёт только status проверки типов;
 компиляция CEL, enforcement, dry-run и RBAC выполняются настоящим API-сервером.
 Развёртывание worker, его базовый Lease RBAC, постоянный spool
-и интеграция health остаются незавершёнными.
+и health реализованы в KnowledgeReconciler.

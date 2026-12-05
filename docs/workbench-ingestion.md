@@ -238,9 +238,9 @@ Run the separate `--migrate` Job before starting workers. Migration needs only t
 projected configuration plus `database-dsn` and `ca.crt`, not source/gateway/index
 or audit credentials. Set `automountServiceAccountToken: false`: migration does
 not initialize a Kubernetes client or require Kubernetes API access. Reader pods receive none of these ingestion credentials.
-Worker RBAC, StatefulSet,
-retained spool and health/status wiring are still required before deployment or
-`AIKnowledgeBase.Ready`. No worker was launched on the stand during this change.
+The controller deploys two worker replicas only after migration and active request
+admission. Overall `AIKnowledgeBase.Ready` still requires verified source progress.
+No worker was launched on the live stand during this change.
 
 ## Provider approval and schema preparation
 
@@ -268,9 +268,8 @@ not silently replaced. Change the approved image/configuration or Secret referen
 to create a new migration after correcting the cause. Moving to a different database
 must use a new Secret reference, so an old successful Job cannot authorize it.
 
-This prepares schema and enforces source authorization; it does not yet deploy
-ingestion workers. `Ready` stays false. Worker RBAC/admission restrictions,
-StatefulSet, retained spool and progress/status integration remain pending.
+After these gates, the controller deploys the ingestion StatefulSet described
+below. `Ready` stays false until durable source synchronization is verified.
 Tests cover source substitution, CR recreation, minimal credentials, migration
 ordering/completion and withdrawal through the actual reconciler with fake clients.
 
@@ -291,5 +290,38 @@ removes readiness while preserving liveness so outages do not cause restart loop
 Credential/configuration rotation removes health before task cancellation/join.
 
 These probes describe a running worker, not complete inventory, source freshness,
-queue drain or AIKnowledgeBase readiness. Controller deployment/status integration
-must check those separately and remains unfinished.
+queue drain or AIKnowledgeBase readiness. `IngestionRuntimeReady` reports the current two worker replicas; complete source
+synchronization must be verified separately before overall readiness.
+
+### Controller-deployed workers
+
+The controller creates two restricted worker replicas in the resolved AppCluster,
+with separate retained 1-GiB encrypted-class audit PVCs, a PDB, node spreading and
+loopback exec probes. The headless Service provides identity only, without ports.
+Provider egress must explicitly include the AppCluster API, organization Postgres,
+source, gateway, Qdrant and audit destinations. The shared knowledge NetworkPolicy
+precedes both migration and workers; it never grants unrestricted egress.
+
+Credentials are projected with explicit keys: database `database-dsn`, gateway and
+audit `token`, Qdrant writer `api-key`, trust `ca.crt`, mTLS `tls.crt`/`tls.key`, and
+`credentials.json` from each declared source Secret. Their projected filenames
+match the executable contract above. No credential values enter ConfigMaps or
+Pod metadata. Only the trusted worker has its Kubernetes service-account token.
+Its base Role allows Lease CREATE (constrained by active admission) and GET/DELETE
+of the two fixed slots; no namespace, Pod, Job, Secret or RBAC writes/reads beyond
+that. The broker grants temporary session exec and isolation reads separately.
+
+A changed configuration or Secret reference revokes the worker request binding
+and scales old workers to zero. The controller waits for their Pods and replica
+status to disappear before applying the replacement, including changes that need
+a new schema migration. Secret value rotation is detected by the worker itself.
+Withdrawal, suspension and deletion revoke request authority before workload
+removal and parser cleanup. Foreign objects are preserved while owned workers
+are still stopped. Audit PVCs survive scale-down/deletion and reject ownership or
+storage-class conflicts; changing storage requires explicit migration.
+
+`IngestionRuntimeReady` requires two updated, ready replicas of the current
+StatefulSet revision. `Ready` remains false pending durable source-progress
+verification. Real envtest checks API acceptance of all rendered resources and
+restricted PodSecurity acceptance of the worker template; it does not execute
+StatefulSet controllers, mount Secrets/PVCs or connect to real sources.
