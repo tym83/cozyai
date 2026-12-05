@@ -1,7 +1,7 @@
 // Package workbenche2e implements the authorized disposable parser stand driver.
 // This driver stages public fixtures and verifies the actual AppCluster sandbox
 // and CNI. It never accepts customer documents, source keys or model weights.
-package workbenche2e
+package e2e
 
 import (
 	"context"

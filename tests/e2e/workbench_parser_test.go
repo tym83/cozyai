@@ -1,4 +1,4 @@
-package workbenche2e
+package e2e
 
 import (
 	"bytes"
