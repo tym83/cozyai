@@ -159,3 +159,9 @@ before explicit retirement, then disappear from pg_stat_activity within 10 secon
 Migration retry and frozen tracking/registry readback must succeed using only new
 credentials. All phases remain inside the 480-second fixture deadline. OpenBao,
 GitOps rollout and artifact-key rotation require separate stand acceptance.
+
+The full current MLflow HTTP server must read the seeded run/registry provenance
+within 45 seconds using the DML role, then persist/read a public parameter in a new
+fixture run. It receives zero schema-owner/admin credentials. Responses are <=1 MiB,
+requests use a three-second socket timeout; server/worker process groups are retired on all exit paths.
+This offline HTTP gate does not qualify ingress/SSO or artifact transfers.

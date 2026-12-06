@@ -153,3 +153,20 @@ use local SQLite queue state; that is outside this tracking/draft-registry servi
 Training and approved evaluations remain separate platform workloads. This does
 not qualify every additional HTTP endpoint shipped by the full MLflow package;
 full server/image qualification remains a release gate.
+
+The qualification image's current environment contains the full MLflow 3.18.0
+package, with all wheels hash-locked; the previous environment only needs the
+tracking/registry libraries. It applies the existing hash-checked NumPy 2.5.5 test
+dataset exclusion while retaining notices. This is still a CI-only image, not a
+complete redistribution/license approval.
+
+The fixture also launches the actual HTTP server on private loopback port 55450
+using only the DML runtime URI, with jobs/scorers disabled and no inherited
+schema-owner or PostgreSQL administrator credentials. Within 45 seconds it must
+read the seeded run and registry provenance. It then creates a separate public
+experiment/run, writes a parameter through HTTP and reads it back. Responses are
+bounded to 1 MiB with a three-second socket timeout, and the CLI/worker process
+group is terminated during cleanup. All phases fit the original 480-second limit.
+Artifact serving is disabled for this check: OIDC, TLS ingress, S3 transfer,
+rootless container serving and every additional MLflow HTTP API still require
+separate qualification.

@@ -10,6 +10,8 @@ COPY tests/e2e/mlflow-migration/current.lock tests/e2e/mlflow-migration/previous
 RUN python3 -m venv /work/current && python3 -m venv /work/previous \
     && /work/current/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/current.lock \
     && /work/previous/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/previous.lock
+COPY images/workbench-parser/qualify_numpy.py /work/qualify_numpy.py
+RUN /work/current/bin/python /work/qualify_numpy.py && rm /work/qualify_numpy.py
 COPY charts/cozyai-workbench/files/mlflow-migrate.py /work/charts/cozyai-workbench/files/mlflow-migrate.py
 COPY tests/e2e/mlflow-migration /work/tests/e2e/mlflow-migration
 ENV WORKBENCH_PG_ROOT=/ \
