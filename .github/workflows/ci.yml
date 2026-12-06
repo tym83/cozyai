@@ -133,6 +133,8 @@ jobs:
           /tmp/workbench-notebook/bin/python -m unittest discover -s tests/notebook -v
       - name: Live-driver failure semantics
         run: python3 -m unittest discover -s tests/e2e -v
+      - name: DocumentDB source preparation boundaries
+        run: python3 -m unittest discover -s images/workbench-documentdb -v
       - uses: actions/setup-node@v4
         with:
           node-version: '24.12.0'
