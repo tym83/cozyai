@@ -151,3 +151,11 @@ non-superuser migrator must initialize the schema successfully; the separate
 runtime must read/write real tracking and registry data while CREATE TABLE is
 rejected with SQLSTATE 42501. Server/proxy containers receive zero migration
 Secret references. URI query overrides and missing/shared Secrets fail closed.
+
+The same offline fixture rotates both database passwords. Each old password must
+fail authentication twice, with successful new-password connections; network/TLS
+errors cannot count as rejection. An established old session must remain usable
+before explicit retirement, then disappear from pg_stat_activity within 10 seconds.
+Migration retry and frozen tracking/registry readback must succeed using only new
+credentials. All phases remain inside the 480-second fixture deadline. OpenBao,
+GitOps rollout and artifact-key rotation require separate stand acceptance.

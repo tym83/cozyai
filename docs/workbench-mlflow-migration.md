@@ -114,3 +114,35 @@ It verifies real tracking/registry writes and restore reads as that DML role whi
 `CREATE TABLE` fails with PostgreSQL SQLSTATE 42501. It rejects a superuser runtime
 and a non-inherited role membership capable of schema creation. These are startup
 privilege checks, not a claim of continuous database-privilege monitoring.
+
+## Password rotation and session retirement
+
+Schedule a maintenance window for password rotation with `Recreate`. Drain client
+writers and stop the MLflow Deployment through GitOps; verify that no server or
+initializer is still running. Do not assume changing a password revokes existing
+PostgreSQL sessions: authenticated connections remain usable until closed.
+
+For each dedicated runtime/migrator role, change its password through the
+organization's approved Cozystack/OpenBao provisioning workflow. Publish new
+versioned Secrets and update both chart references in GitOps. Keep roles and
+ownership unchanged: replacing the username requires a separately reviewed
+ownership/default-grant migration. Retire remaining sessions for these dedicated
+roles in this organization's database through the database administration workflow;
+do not terminate unrelated tenant or backup sessions. Verify zero old sessions,
+old-password authentication rejection, and successful TLS authentication with each
+new password. TLS/network errors are not evidence of credential retirement.
+
+Resume the Deployment with the new references. Require successful initialization,
+Ready replicas and readback of a frozen tracking/registry/artifact fixture. Record
+the change receipt, Secret versions, database identity and result without password
+or URI content. If initialization fails, keep serving stopped, correct the approved
+configuration and retry; never restore a compromised old password as a rollback.
+Database/artifact restore remains a separate recovery procedure.
+
+The offline qualification rotates both passwords, proves an already authenticated
+old session still works before explicit termination, checks each old password is
+rejected twice between successful new-password connections, and bounds retirement
+to 10 seconds per session. It then reruns migration and verifies the unchanged
+tracking/registry fixture using new credentials. The test mutates only its private
+loopback PostgreSQL instance; it does not qualify live OpenBao synchronization,
+GitOps rollout, S3 key rotation or maintenance-window availability.

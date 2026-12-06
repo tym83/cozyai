@@ -76,3 +76,4 @@ export MLFLOW_MIGRATION_TEST_URI="$MLFLOW_RUNTIME_STORE_URI"
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/records.py seed-current "$fixture/fresh.json"
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/records.py verify "$fixture/fresh.json"
 echo 'Fresh database initialization and tracking/registry writes passed'
+"$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/rotation.py "$fixture/fresh.json"
