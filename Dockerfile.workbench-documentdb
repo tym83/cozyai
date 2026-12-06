@@ -12,8 +12,8 @@ ENV PATH=/usr/local/cargo/bin:/usr/lib/postgresql/17/bin:$PATH \
 # Match the PostgreSQL headers to the immutable operand image. A missing package
 # version fails the build; never silently upgrade the image's database binary.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential clang-19 libclang-19-dev llvm-19-dev pkg-config python3 curl ca-certificates \
-      libicu-dev libbson-dev libpcre2-dev libintelrdfpmath-dev libssl-dev \
+      build-essential clang-19 libclang-19-dev llvm-19-dev pkg-config python3 curl ca-certificates git \
+      libicu-dev libbson-dev libpcre2-dev libintelrdfpmath-dev libssl-dev libkrb5-dev \
       "postgresql-server-dev-17=$(dpkg-query -W -f='${Version}' postgresql-17)" \
       postgresql-17-cron \
     && rm -rf /var/lib/apt/lists/*
