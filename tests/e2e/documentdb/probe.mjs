@@ -106,7 +106,7 @@ async function exercise(config) {
 
 const started = performance.now();
 const timer = setTimeout(() => {
-  process.stderr.write('{"scenario":"J5-document-store-contract","passed":false,"reason":"deadline"}\n');
+  process.stderr.write(JSON.stringify({ scenario: 'J5-document-store-contract', passed: false, reason: 'deadline', phase }) + '\n');
   process.exit(1);
 }, 120000);
 try {

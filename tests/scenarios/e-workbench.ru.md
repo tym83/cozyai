@@ -179,3 +179,17 @@ abort/abort после дубликата, **0** частичных записе
 **1** видимый committed baseline, **0** незакоммиченных строк, **1** строка после
 commit и **0** строк перед abort. Эти три проверки не доказывают repeatable reads
 или полную изоляцию конкурентных записей.
+
+### J5 Условие запуска hosted gateway DocumentDB
+
+Подготовленные исходники запускают `pg_documentdb_gw_host` только при PostgreSQL
+`RecoveryFinished`. На временном fixture PostgreSQL 17 primary/physical standby
+проверить TLS/SCRAM запись и rollback на primary; **10 последовательных** отказов
+соединения с Mongo-wire портом standby с интервалом **1 с**. Затем исключить и
+остановить primary, выполнить promotion standby. Требуются **100%** сохранённых
+committed-записей, **0** aborted-записей и успешная новая committed-транзакция.
+Запустить закреплённый `tests/e2e/documentdb/probe.mjs` на promoted hosted gateway
+с дедлайном **120 с**. Это prerequisite запуска/promotion, а не проверка
+split-brain, HA оператора или полная приёмка LibreChat.
+
+Driver: `timeout 240 sh tests/e2e/documentdb/host_fixture.sh`; [параметры fixture](../../docs/workbench-documentdb-source.ru.md).

@@ -1,4 +1,4 @@
-# DocumentDB source preparation without PostGIS
+# DocumentDB source preparation and gateway startup
 
 LibreChat needs a Mongo-wire store with working transactions. The workbench
 qualification candidate is DocumentDB 1.2-0, MIT, with its geospatial installation
@@ -10,7 +10,8 @@ or a complete LibreChat integration.
 `965b6e7ad1c49aefb983a412a3fea0ff637cd7f1` with SHA-256
 `5257602e6f98043c099c5226a082ab502ed78b6c275410848e7795d6668a28ab`.
 Before publishing a prepared tree it checks the MIT license, extension control
-file and three geospatial index SQL files against independent fixed hashes.
+file, three geospatial index SQL files and the gateway worker source against
+independent fixed hashes.
 It removes only `postgis` from the control dependency list and replaces those
 three SQL files with explicit exclusion comments. Those files define two spatial
 operator classes and their eight family alterations. All other dependencies,
@@ -74,3 +75,57 @@ those gates.
 Sources: [pinned DocumentDB control file](https://github.com/documentdb/documentdb/blob/965b6e7ad1c49aefb983a412a3fea0ff637cd7f1/pg_documentdb/documentdb.control),
 [MIT license](https://github.com/documentdb/documentdb/blob/965b6e7ad1c49aefb983a412a3fea0ff637cd7f1/LICENSE),
 [gateway connection contract](https://github.com/documentdb/documentdb/blob/965b6e7ad1c49aefb983a412a3fea0ff637cd7f1/packaging/gateway/config/gateway.env).
+
+## Gateway worker startup
+
+The same reviewed preparer changes exactly one startup declaration in
+`pg_documentdb_gw_host/src/bgworker.rs`: `ConsistentState` → `RecoveryFinished`.
+The whole file SHA-256 is checked before editing, and zero/multiple declarations
+fail before any source mutation. The source receipt records this policy.
+
+This prevents the PostgreSQL-hosted Mongo-wire gateway from starting while the
+local PostgreSQL instance is a hot standby. It does not stop a worker in response
+to a subsequent state change or fence an old primary. The PostgreSQL operator
+must still fence the old writer before promotion and route the gateway Service
+to the primary. Never infer split-brain protection from this startup flag. See
+[PostgreSQL 17 background worker startup semantics](https://www.postgresql.org/docs/17/bgworker.html).
+
+Building this optional host requires the pinned Rust 1.97 toolchain (including
+rustfmt for PGRX bindings), the upstream Cargo.lock and PGRX 0.16.0 against the
+matching PostgreSQL 17 headers. Use `--locked --lib --no-default-features
+--features pg17`; the upstream default is pg16. Preserve separate C compiler and
+Clang bindgen include paths. This is an additional library build; the standalone
+gateway DEB is not evidence that the PostgreSQL-hosted variant is installed.
+
+The executable Linux-only local fixture is
+`tests/e2e/documentdb/host_fixture.sh`. Run it in an isolated builder as root (it
+starts PostgreSQL as `nobody`), never on a database host. It requires an extracted
+private PostgreSQL 17 runtime with the prepared C extensions, pg_cron and pgvector
+already installed, plus the prepared hosted-gateway library already installed as
+`usr/lib/postgresql/17/lib/pg_documentdb_gw_host.so`. The driver checks library
+identity, refuses occupied fixture ports, creates fresh `/tmp` data directories
+and uses only public synthetic credentials/data. Supply absolute paths:
+
+```sh
+export WORKBENCH_PG_ROOT=/private-fixture/pg-root
+export WORKBENCH_DOCDB_SOURCE=/private-fixture/compiled-documentdb-source
+export WORKBENCH_DOCDB_HOST_LIBRARY=/private-fixture/libpg_documentdb_gw_host.so
+export WORKBENCH_PYTHON=/private-fixture/pymongo-4.20.2/bin/python
+export WORKBENCH_NODE_MODULES=/private-fixture/locked-contract/node_modules
+# Node 24.12.0 on PATH; dependencies from tests/e2e/documentdb/package-lock.json.
+timeout 240 sh tests/e2e/documentdb/host_fixture.sh
+```
+
+The fixture uses PostgreSQL ports 55439/55441 and gateway ports 55440/55442 on
+loopback. It verifies ten one-second connection-refused standby observations,
+stops the old primary, restarts the standby on the original PostgreSQL port,
+then promotes it and checks retained data, transactions and the pinned Mongoose
+contract. Port handover models identical PostgreSQL ports in separate production
+Pod network namespaces: pg_cron persists its local port in replicated job rows.
+Changing the promoted port without this handover makes index jobs connect to the
+old port and correctly fails the unchanged 120-second Mongoose deadline. The
+fixture never rewrites cron jobs to conceal that failure. It fetches only the
+three immutable/hash-checked LibreChat schema/license files, stores contract files
+inside its temporary directory, and cleans up both PostgreSQL instances. A hard
+kill still requires operator cleanup. This controlled promotion is not an
+AppCluster/operator failover, concurrent-load or split-brain acceptance result.

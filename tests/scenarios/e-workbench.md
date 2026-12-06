@@ -186,3 +186,17 @@ Transaction visibility additionally requires an independent authenticated client
 **1** visible committed baseline, **0** visible uncommitted rows, **1** row visible
 after commit and **0** rows visible before abort. These three visibility assertions
 do not claim repeatable-read semantics or complete concurrent-write isolation.
+
+### J5 DocumentDB hosted-gateway startup prerequisite
+
+The prepared source gates `pg_documentdb_gw_host` startup on PostgreSQL
+`RecoveryFinished`. In a disposable PostgreSQL 17 primary/physical-standby fixture:
+prove TLS/SCRAM write and rollback on primary; require **10 consecutive**
+connection-refused observations at the standby Mongo-wire port (**1 s** apart),
+then fence/stop the primary and promote the standby. Require **100%** preservation
+of committed fixture records, **0** aborted records and a successful new committed
+transaction. Run the pinned `tests/e2e/documentdb/probe.mjs` contract against the
+promoted hosted gateway with its **120 s** deadline. This is a startup/promotion
+prerequisite, not split-brain, operator HA or full LibreChat acceptance.
+
+Driver: `timeout 240 sh tests/e2e/documentdb/host_fixture.sh`; [fixture inputs](../../docs/workbench-documentdb-source.md).

@@ -16,6 +16,7 @@ class PreparationTests(unittest.TestCase):
         values = {name: b"reviewed SQL fixture\n" for name in prepare.HASHES}
         values["LICENSE"] = b"retained license fixture\n"
         values[prepare.CONTROL] = (prepare.REQUIRES + "\n").encode()
+        values[prepare.GATEWAY] = ("retained before\n" + prepare.GATEWAY_START + "\nretained after\n").encode()
         for name, data in values.items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -27,13 +28,29 @@ class PreparationTests(unittest.TestCase):
             root = pathlib.Path(directory)
             hashes = self.source(root)
             license_before = (root / "LICENSE").read_bytes()
+            gateway_before = (root / prepare.GATEWAY).read_text()
             with patch.object(prepare, "HASHES", hashes): prepare.patch_source(root)
             self.assertEqual((root / "LICENSE").read_bytes(), license_before)
+            self.assertEqual((root / prepare.GATEWAY).read_text(), gateway_before.replace("ConsistentState", "RecoveryFinished"))
             self.assertEqual((root / prepare.CONTROL).read_text(), prepare.REQUIRES.replace(", postgis", "") + "\n")
             for name in hashes:
                 if name.startswith(prepare.SQL): self.assertEqual((root / name).read_bytes(), prepare.EXCLUDED)
             receipt = json.loads((root / "cozyai-source-receipt.json").read_text())
             self.assertEqual(receipt["runtime_and_image_qualification"], "required")
+            self.assertEqual(receipt["gateway_worker_start"], "RecoveryFinished")
+
+    def test_gateway_startup_must_have_exactly_one_reviewed_declaration(self):
+        for content in (b"no startup declaration", (prepare.GATEWAY_START * 2).encode()):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                hashes = self.source(root)
+                (root / prepare.GATEWAY).write_bytes(content)
+                hashes[prepare.GATEWAY] = hashlib.sha256(content).hexdigest()
+                control = (root / prepare.CONTROL).read_bytes()
+                with patch.object(prepare, "HASHES", hashes), self.assertRaisesRegex(ValueError, "startup declaration"):
+                    prepare.patch_source(root)
+                self.assertEqual((root / prepare.CONTROL).read_bytes(), control)
+                self.assertEqual((root / prepare.GATEWAY).read_bytes(), content)
 
     def test_drift_or_symlink_changes_nothing(self):
         for mode in ("drift", "symlink", "missing", "fifo"):

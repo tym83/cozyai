@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Prepare pinned DocumentDB source without its PostGIS installation dependency.
+"""Prepare pinned DocumentDB source without PostGIS and with primary-only gateway startup.
 
-This excludes geospatial index support, not license notices. It is source
+This excludes geospatial indexes and delays gateway startup until recovery finishes.
+License notices remain intact; startup ordering does not provide live fencing. It is source
 preparation, not a complete database image or runtime qualification claim.
 """
 import argparse
@@ -18,8 +19,11 @@ REVISION = "965b6e7ad1c49aefb983a412a3fea0ff637cd7f1"
 ARCHIVE_SHA256 = "5257602e6f98043c099c5226a082ab502ed78b6c275410848e7795d6668a28ab"
 CONTROL = "pg_documentdb/documentdb.control"
 SQL = "pg_documentdb/sql/operators/"
+GATEWAY = "pg_documentdb_gw_host/src/bgworker.rs"
+GATEWAY_START = ".set_start_time(BgWorkerStartTime::ConsistentState)"
 HASHES = {
     "LICENSE": "4a5022bc08cb0fec6eeba740883d56ee41e0a3ae4018925c5afc8b1c4d82216f",
+    GATEWAY: "fd45a14c5f0de490731905175b14a578a698d6c1f705e038007afea1f461c467",
     CONTROL: "42184ed2c6a943b70078e8d1a8892862f0a929c763dd6aa0eced0ef70524ad62",
     SQL + "bson_gist_geospatial_op_classes--0.16-0.sql": "e01c0d2f48fafc104c5af2568b45f1fb6474308d7c9bc79ac1068485e224a06d",
     SQL + "bson_gist_geospatial_op_classes_members--0.16-0.sql": "80dca0a2c18ced9c027f7dfdb8a9156adefb0b08f5e75217748ba155fa34085d",
@@ -51,14 +55,20 @@ def patch_source(root):
     control = contents[CONTROL].decode()
     if control.count(REQUIRES) != 1:
         raise ValueError("unexpected extension dependency declaration")
+    gateway = contents[GATEWAY].decode()
+    if gateway.count(GATEWAY_START) != 1:
+        raise ValueError("unexpected gateway worker startup declaration")
+    gateway = gateway.replace(GATEWAY_START, GATEWAY_START.replace("ConsistentState", "RecoveryFinished"))
     control = control.replace(REQUIRES, REQUIRES.replace(", postgis", ""))
     (root / CONTROL).write_text(control, encoding="utf-8")
+    (root / GATEWAY).write_text(gateway, encoding="utf-8")
     for name in HASHES:
         if name.startswith(SQL):
             (root / name).write_bytes(EXCLUDED)
     receipt = {"component": "documentdb", "version": "1.2-0", "revision": REVISION,
                "archive_sha256": ARCHIVE_SHA256, "reviewed_files": HASHES,
                "scope": "no-postgis-source-preparation", "geospatial_indexes": "excluded",
+               "gateway_worker_start": "RecoveryFinished", "live_demotion_fencing": "separately_required",
                "license_notices": "retained", "runtime_and_image_qualification": "required"}
     (root / "cozyai-source-receipt.json").write_text(json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8")
 
