@@ -128,3 +128,18 @@ intended new/deleted points or ACL changes. Only `workbench_e2e_*` collections a
 an existing public unit-basis proof point are accepted. A new read-only key,
 reader denial, async-only acknowledgement or changed data cannot pass.
 [Protocol](../../docs/workbench-qdrant-writer-rotation.md); live NOT RUN.
+
+### S3 / J4 MLflow migration session and rollback
+
+Run `tests/e2e/mlflow-migration/fixture.sh` under a 480-second deadline using the
+hash-locked qualification environments. Active DDL PID must equal advisory-lock
+PID; a competing session must acquire zero locks during DDL/autocommit. Forced
+backend loss must prevent continuation on another connection, including explicit
+invalidation/rollback. Unknown schema heads must perform zero initialization DDL.
+Two concurrent initializers finish within 60 seconds. Tracking/registry fixtures
+must match exactly after 3.5.0 → 3.6.0, retry, and restoration to a distinct database
+read by 3.5.0; fresh initialization must accept real 3.6.0 writes. These versions
+share schema head bf29a5ff90ea, so synthetic DDL and fresh initialization separately
+exercise migration execution. Autocommit failure may retain committed DDL and
+requires backup rollback. This does not qualify S3 restore, Cozystack/AppCluster,
+RPO/RTO or future revisions. See the EN/RU MLflow migration procedure.

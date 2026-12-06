@@ -180,6 +180,26 @@ jobs:
       - name: Private transfer uses exec streams, not container logs
         run: python3 images/workbench-parser/transfer_smoke.py
 
+  workbench-mlflow-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build hash-locked MLflow migration qualification fixture
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.workbench-mlflow-qualification
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: cozyai-mlflow:qualification
+          cache-from: type=gha,scope=workbench-mlflow-migration
+          cache-to: type=gha,mode=max,scope=workbench-mlflow-migration
+      - name: Same-session fencing, N-1 migration and backup rollback offline
+        run: docker run --rm --network=none --cpus=2 --memory=2g cozyai-mlflow:qualification
+
   workbench-documentdb:
     runs-on: ubuntu-latest
     timeout-minutes: 45

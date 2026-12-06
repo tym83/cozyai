@@ -85,8 +85,10 @@ through the AEP bridge into the app cluster. `connectionSecret` contains
 `s3://<organization-bucket>/mlflow` and the S3 endpoint must use HTTPS. No SQLite,
 local artifact fallback, MinIO deployment or inline password is supplied.
 Database migrations run in init containers under a Postgres advisory session
-lock, with a 180-second lock deadline and migration timeout. Concurrent replicas
-serialize upgrades. Deployment updates use `Recreate`: old server pods terminate
+lock on the same non-reconnecting connection as the migration SQL. The reviewed
+runtime versions and 180/370/380-second bounds are specified in the
+[migration qualification procedure](workbench-mlflow-migration.md). Concurrent
+replicas serialize upgrades. Deployment updates use `Recreate`: old server pods terminate
 before new init containers migrate the schema. This requires a planned service
 outage; the PDB does not make a Deployment replacement continuously available.
 Drain clients and stop external writers before updating. Keep the prior image
@@ -94,8 +96,9 @@ digest and a consistent pre-upgrade database/artifact backup. A Git image revert
 does not undo a database migration: restore the backup to isolated storage, deploy
 the prior digest against it, verify with the recovery driver, then switch the
 approved GitOps routing. Never start the old binary on an upgraded schema without
-explicit compatibility evidence. Live migration/rollback and backup restore still need
-integration validation before production installation.
+explicit compatibility evidence. The repository qualifies MLflow 3.5.0/3.6.0
+compatibility and backup rollback on disposable PostgreSQL; live Cozystack/AppCluster migration,
+artifact backups and customer-sized restore still need acceptance before production.
 
 Export reviewed weights from an MLflow run to an immutable OCI artifact, set
 version tags `cozyai.oci=registry/repo@sha256:...` and
@@ -491,9 +494,10 @@ For read-only comparison of restored MLflow tracking/registry data and artifact
 bytes, use the [recovery evidence procedure](workbench-mlflow-recovery.md).
 It is separate from the model-approval driver and from the complete K18 recovery drill.
 
-MLflow migration diagnostics are content-free: the wrapper discards CLI output
-and never prints exceptions containing the backend URI. Lock acquisition and
-upgrade each have 180-second limits, with a 380-second outer process deadline;
+MLflow migration diagnostics are content-free: the wrapper discards child-process
+output and never prints exceptions containing the backend URI. Lock acquisition
+and upgrade alarms are 180 seconds, the parent timeout is 370 seconds, and the
+outer process deadline is 380 seconds;
 Postgres connect timeout is 10 seconds and the lock query has a 10-second server
 statement timeout. A migration failure keeps init incomplete; inspect the
 approved database operational evidence rather than enabling URI-bearing tracebacks.

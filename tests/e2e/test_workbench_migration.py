@@ -21,47 +21,88 @@ class MigrationTests(unittest.TestCase):
         engine = Mock()
         engine.connect.return_value.__enter__ = Mock(return_value=connection)
         engine.connect.return_value.__exit__ = Mock(return_value=False)
-        sql = types.SimpleNamespace(create_engine=Mock(return_value=engine), text=lambda value: value)
-        return sql, engine, connection
+        listeners = []
+        def register(*_args):
+            def save(callback):
+                listeners.append(callback)
+                return callback
+            return save
+        sql = types.SimpleNamespace(create_engine=Mock(return_value=engine), text=lambda value: value,
+                                    pool=types.SimpleNamespace(NullPool=object()),
+                                    event=types.SimpleNamespace(listens_for=register))
+        return sql, engine, connection, listeners
 
-    def test_lock_is_held_and_diagnostics_are_discarded(self):
-        sql, engine, connection = self.engine()
-        def upgrade(command, **kwargs):
+    def test_lock_and_upgrade_use_one_non_reconnecting_session(self):
+        sql, engine, connection, listeners = self.engine()
+        def upgrade(actual, versions):
+            self.assertIs(actual, connection)
+            self.assertEqual(versions, pathlib.Path('/reviewed/versions'))
             engine.connect.return_value.__exit__.assert_not_called()
-            self.assertEqual(command, ["mlflow", "db", "upgrade", URI])
-            self.assertTrue(kwargs["check"])
-            self.assertEqual(kwargs["timeout"], 180)
-            self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
-            self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
-        with patch.dict("sys.modules", {"sqlalchemy": sql}), patch.dict("os.environ", {"MLFLOW_BACKEND_STORE_URI": URI}), patch.object(migration.subprocess, "run", side_effect=upgrade) as run:
+            self.assertEqual(connection.commit.call_count, 2)
+            listeners[0](None, None, None, None)
+            with self.assertRaises(RuntimeError): listeners[0](None, None, None, None)
+        with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI}), \
+                patch.object(migration, 'migration_versions', return_value=pathlib.Path('/reviewed/versions')), \
+                patch.object(migration, 'initialize'), \
+                patch.object(migration, 'upgrade', side_effect=upgrade) as run, patch.object(migration.signal, 'alarm') as alarm:
             migration.migrate()
         run.assert_called_once()
-        self.assertEqual(connection.execute.call_args.args[0], "SELECT pg_try_advisory_lock(721843091)")
+        self.assertEqual(connection.execute.call_args_list[0].args[0], 'SELECT pg_try_advisory_lock(721843091)')
+        engine.connect.assert_called_once()
         engine.dispose.assert_called_once()
+        alarm.assert_called_once_with(180)
         args = sql.create_engine.call_args.kwargs
-        self.assertTrue(args["hide_parameters"])
-        self.assertEqual(args["connect_args"]["connect_timeout"], 10)
-        self.assertEqual(args["connect_args"]["tcp_user_timeout"], 20000)
+        self.assertIs(args['poolclass'], sql.pool.NullPool)
+        self.assertTrue(args['hide_parameters'])
+        self.assertEqual(args['connect_args']['connect_timeout'], 10)
+        self.assertEqual(args['connect_args']['tcp_user_timeout'], 20000)
 
     def test_lock_timeout_never_runs_upgrade(self):
-        sql, engine, connection = self.engine()
+        sql, engine, connection, _ = self.engine()
         connection.execute.return_value.scalar.return_value = False
-        with patch.dict("sys.modules", {"sqlalchemy": sql}), patch.dict("os.environ", {"MLFLOW_BACKEND_STORE_URI": URI}), patch.object(migration.time, "monotonic", side_effect=[0, 180]), patch.object(migration.subprocess, "run") as run:
+        with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI}), \
+                patch.object(migration, 'migration_versions'), \
+                patch.object(migration.time, 'monotonic', side_effect=[0, 180]), patch.object(migration, 'upgrade') as run:
             with self.assertRaises(TimeoutError): migration.migrate()
         run.assert_not_called()
         engine.dispose.assert_called_once()
 
     def test_tls_and_duplicate_options_fail_before_connect(self):
-        for uri in (URI.replace("verify-full", "require"), URI + "&sslmode=disable", "sqlite:///fixture", "postgresql:///fixture?sslmode=verify-full"):
-            sql, _, _ = self.engine()
-            with patch.dict("sys.modules", {"sqlalchemy": sql}), patch.dict("os.environ", {"MLFLOW_BACKEND_STORE_URI": uri}):
+        for uri in (URI.replace('verify-full', 'require'), URI + '&sslmode=disable', URI + '&sslmode=', 'sqlite:///fixture', 'postgresql:///fixture?sslmode=verify-full'):
+            sql, _, _, _ = self.engine()
+            with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': uri}), \
+                    patch.object(migration, 'migration_versions'):
                 with self.assertRaises(ValueError): migration.migrate()
             sql.create_engine.assert_not_called()
 
+    def test_parent_bounds_child_without_uri_in_arguments(self):
+        with patch.object(migration.sys, 'argv', ['migration.py']), patch.object(migration.subprocess, 'run') as run, \
+                patch.object(migration.signal, 'signal'), patch.object(migration.signal, 'alarm'):
+            self.assertEqual(migration.main(), 0)
+        args, options = run.call_args
+        self.assertEqual(args[0], [migration.sys.executable, str(PATH), '--upgrade'])
+        self.assertEqual(options, dict(check=True, timeout=370, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+
     def test_all_failure_diagnostics_are_sanitized(self):
-        for error in (RuntimeError(URI), subprocess.CalledProcessError(1, ["mlflow", "db", "upgrade", URI]), subprocess.TimeoutExpired(["mlflow", URI], 180)):
+        for error in (RuntimeError(URI), subprocess.CalledProcessError(1, ['migration', URI]), subprocess.TimeoutExpired(['migration', URI], 370)):
             output = io.StringIO()
-            with patch.object(migration, "migrate", side_effect=error), patch.object(migration.signal, "signal"), patch.object(migration.signal, "alarm") as alarm, contextlib.redirect_stderr(output):
+            with patch.object(migration.subprocess, 'run', side_effect=error), patch.object(migration.sys, 'argv', ['migration.py']), \
+                    patch.object(migration.signal, 'signal'), patch.object(migration.signal, 'alarm') as alarm, contextlib.redirect_stderr(output):
                 self.assertEqual(migration.main(), 1)
-            self.assertEqual(output.getvalue(), "MLflow database migration failed\n")
+            self.assertEqual(output.getvalue(), 'MLflow database migration failed\n')
             self.assertEqual([call.args[0] for call in alarm.call_args_list], [380, 0])
+
+    def test_unreviewed_mlflow_version_fails_closed(self):
+        with patch.dict('sys.modules', {'mlflow': types.SimpleNamespace(__version__='3.7.0')}):
+            with self.assertRaises(ValueError): migration.migration_versions()
+
+    def test_unreviewed_migration_dependency_fails_closed(self):
+        for rejected in ('SQLAlchemy', 'alembic'):
+            versions = {'SQLAlchemy': '2.0.44', 'alembic': '1.17.2', rejected: '0.0.0'}
+            with patch.dict('sys.modules', {'mlflow': types.SimpleNamespace(__version__='3.6.0')}), \
+                    patch.object(migration.importlib.metadata, 'version', side_effect=versions.__getitem__):
+                with self.assertRaises(ValueError): migration.migration_versions()
+
+
+if __name__ == '__main__':
+    unittest.main()

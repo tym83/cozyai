@@ -1,6 +1,9 @@
 package workbench
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -101,6 +104,7 @@ func TestOrganizationChartSecurity(t *testing.T) {
 		if len(deployment.Spec.Template.Spec.InitContainers) != 1 || deployment.Spec.Template.Spec.InitContainers[0].Name != "migrate-postgres" {
 			t.Fatal("MLflow server can start without its migration gate")
 		}
+		assertMLflowMigrationScript(t, rendered, deployment)
 	}
 	if !foundMLflow {
 		t.Fatal("MLflow deployment missing")
@@ -117,5 +121,51 @@ func TestOrganizationChartSecurity(t *testing.T) {
 				t.Fatal("unsafe configuration accepted")
 			}
 		})
+	}
+}
+
+func assertMLflowMigrationScript(t *testing.T, rendered string, deployment appsv1.Deployment) {
+	t.Helper()
+	source, err := os.ReadFile("../../../charts/cozyai-workbench/files/mlflow-migrate.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(source)
+	name := fmt.Sprintf("bank-mlflow-migrate-%x", digest[:8])
+	found := false
+	for document := range strings.SplitSeq(rendered, "\n---") {
+		if !strings.Contains(document, "kind: ConfigMap\n") {
+			continue
+		}
+		var cm corev1.ConfigMap
+		// SplitSeq consumed the document separator's preceding newline; preserve
+		// it so YAML block-scalar chomping matches the complete manifest.
+		if err := yaml.Unmarshal([]byte(document+"\n"), &cm); err != nil {
+			t.Fatal(err)
+		}
+		if cm.Name == name {
+			found = cm.Immutable != nil && *cm.Immutable && cm.Data["mlflow-migrate.py"] == string(source)
+		}
+	}
+	if !found {
+		t.Fatal("immutable migration source does not match the tested script")
+	}
+	init := deployment.Spec.Template.Spec.InitContainers[0]
+	if strings.Join(init.Command, " ") != "python /etc/workbench-migration/mlflow-migrate.py" || len(init.Args) != 0 {
+		t.Fatal("migration must execute the mounted source file")
+	}
+	mounted, projected := false, false
+	for _, mount := range init.VolumeMounts {
+		if mount.Name == "migration" {
+			mounted = mount.ReadOnly && mount.MountPath == "/etc/workbench-migration" && mount.SubPath == ""
+		}
+	}
+	for _, volume := range deployment.Spec.Template.Spec.Volumes {
+		if volume.Name == "migration" {
+			projected = volume.ConfigMap != nil && volume.ConfigMap.Name == name
+		}
+	}
+	if !mounted || !projected {
+		t.Fatal("migration source volume is not bound to its digest")
 	}
 }
