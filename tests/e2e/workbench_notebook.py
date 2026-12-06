@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import signal
 import sys
 import time
 
@@ -31,7 +32,9 @@ def completion(client, model):
     return request_id, usage.total_tokens
 
 
-def exercise(client, credentials, subject, model, wall=time.time, monotonic=time.monotonic, sleep=time.sleep):
+def exercise(client, credentials, subject, model, wall=time.time, monotonic=time.monotonic, sleep=time.sleep, calls=2):
+    if type(calls) is not int or not 2 <= calls <= 100:
+        raise ValueError("2..100 fixture calls required")
     token, tenant = credentials()
     if not tenant.startswith("tenant-workbench-e2e-") or not model.startswith("workbench-e2e-"):
         raise ValueError("Dedicated fixture tenant and model required")
@@ -53,29 +56,45 @@ def exercise(client, credentials, subject, model, wall=time.time, monotonic=time
     after_subject, next_expiry = identity(replacement)
     if replacement == token or next_tenant != tenant or after_subject != subject or next_expiry <= expires:
         raise AssertionError("Expired token was not renewed for the same user")
-    second, second_usage = completion(client, model)
+    request_ids, usages = [first], [first_usage]
+    for _ in range(calls - 1):
+        if monotonic() - started >= 900:
+            raise AssertionError("Renewal deadline exceeded")
+        request_id, usage = completion(client, model)
+        if request_id in request_ids:
+            raise AssertionError("Distinct gateway requests required")
+        request_ids.append(request_id)
+        usages.append(usage)
     elapsed = monotonic() - started
-    if first == second or elapsed >= 900:
+    if elapsed >= 900:
         raise AssertionError("Distinct bounded gateway requests required")
     return {"scenario": "E6-notebook-renewal", "passed": True,
             "renewal_seconds": round(elapsed, 3), "threshold_seconds": 900,
             "subject_sha256": hashlib.sha256(subject.encode()).hexdigest(),
-            "request_ids": [first, second], "total_tokens": [first_usage, second_usage],
+            "tenant": tenant, "model": model,
+            "request_ids": request_ids, "total_tokens": usages,
             "meter_export_comparison": "required_separately"}
 
 
 def main():
     flags = argparse.ArgumentParser(description=__doc__)
     flags.add_argument("--model", required=True)
+    flags.add_argument("--calls", type=int, default=100)
     options = flags.parse_args()
+    def deadline(_signal, _frame):
+        raise TimeoutError("notebook fixture deadline exceeded")
+    signal.signal(signal.SIGALRM, deadline)
+    signal.alarm(900)
     try:
         from cozyai_notebook import credentials, openai_client
         with openai_client() as client:
-            result = exercise(client, credentials, os.environ["JUPYTERHUB_USER"], options.model)
+            result = exercise(client, credentials, os.environ["JUPYTERHUB_USER"], options.model, calls=options.calls)
         print(json.dumps(result))
     except Exception:
         print(json.dumps({"scenario": "E6-notebook-renewal", "passed": False}), file=sys.stderr)
         return 1
+    finally:
+        signal.alarm(0)
     return 0
 
 

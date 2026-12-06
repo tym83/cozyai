@@ -118,10 +118,12 @@ refresh-путь OAuthenticator (отказ userinfo, refresh grant, новое 
 Mock IdP/API не заменяет живую проверку notebook/Keycloak/per-user metering.
 
 Запустить `tests/e2e/workbench_notebook.py` внутри двух отдельных тестовых
-notebook-серверов. Каждый должен выполнить два различных gateway-запроса до и
+notebook-серверов. Каждый должен выполнить 100 различных gateway-запросов до и
 после истечения исходного токена менее чем за 900 с, сохранив subject и tenant
-и получив положительный usage. Оба request ID отдельно сверить с реальной
-выгрузкой meter: usage в ответе gateway не доказывает сохранение учёта.
+и получив положительный usage. `workbench_notebook_meter.py` сверяет все **200** ID
+и точное число токенов с **двумя различными subject** в реальной выгрузке meter:
+**0** пропусков, повторов и ошибок атрибуции. Диагностика `--calls 2` не проходит
+этот порог; usage в ответе gateway не доказывает сохранение учёта.
 
 E5 upload: `TestUploadEncryptedVersionedLanding` требует ноль PUT при выключенном
 versioning, максимум один PUT при отказе/retry/redirect и отклоняет отсутствие

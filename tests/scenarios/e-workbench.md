@@ -122,9 +122,11 @@ refresh deadline 10 s, auth-state read 5 s, client credential socket timeout 30 
 Mocked IdP/API tests do not replace a live notebook/Keycloak/per-user-metering run.
 
 Run `tests/e2e/workbench_notebook.py` inside each of two disposable notebook
-servers. Each must complete two distinct gateway requests across initial token
+servers. Each must complete 100 distinct gateway requests across initial token
 expiry in less than 900 seconds, preserving subject and tenant and reporting
-positive usage. Compare both request IDs with the actual meter export separately;
+positive usage. `workbench_notebook_meter.py` must match all **200** request IDs
+and exact token totals to **two distinct subjects** in the actual meter export:
+**0** missing, duplicated or misattributed records. Diagnostic `--calls 2` cannot pass this gate;
 the driver does not infer persisted metering from a gateway usage response.
 
 E5 upload source: `TestUploadEncryptedVersionedLanding` requires zero PUTs when

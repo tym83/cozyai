@@ -429,9 +429,10 @@ and an already approved public test model. Tenant names must begin
 `tenant-workbench-e2e-`; configure access-token lifetime so 30–840 seconds remain.
 The driver calls the gateway, waits beyond that token's expiry, then calls again
 without restarting or logging in. It requires changed credentials for the same
-subject/tenant, positive usage and two distinct request IDs within 900 seconds.
+subject/tenant, positive usage and 100 distinct request IDs within 900 seconds
+(one before expiry, 99 after renewal). `--calls 2` is a smaller diagnostic only.
 Output contains a subject hash, request IDs and usage, never tokens or model output.
-Compare both users' request IDs and counts against the meter export separately;
+Compare both users' request IDs and counts using the [meter evidence driver](workbench-notebook-meter.md);
 renewal success is not evidence that accounting persisted. Fake-driver tests cover
 stale/foreign tokens, missing usage and duplicate request IDs. Live E6 remains not run.
 `UserEgress` must allow HTTPS to the public notebook ingress and gateway.

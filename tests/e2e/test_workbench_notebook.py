@@ -13,6 +13,33 @@ def token(subject, expires):
 
 
 class NotebookDriverTests(unittest.TestCase):
+    def test_hundred_requests_and_bounded_failure(self):
+        for failure in (None, 'duplicate', 'deadline'):
+            with self.subTest(failure=failure):
+                current = [1000.0]
+                def sleep(seconds):
+                    current[0] += seconds
+                credentials = Mock(side_effect=[(token('alice', 1030), 'tenant-workbench-e2e-bank'),
+                                                 (token('alice', 1300), 'tenant-workbench-e2e-bank')])
+                count = [0]
+                def complete(**_kwargs):
+                    count[0] += 1
+                    if failure == 'deadline' and count[0] == 50:
+                        current[0] += 900
+                    identity = 'request-1' if failure == 'duplicate' else f'request-{count[0]}'
+                    return types.SimpleNamespace(_request_id=identity, usage=types.SimpleNamespace(total_tokens=5))
+                client = Mock()
+                client.chat.completions.create.side_effect = complete
+                def run():
+                    return driver.exercise(client, credentials, 'alice', 'workbench-e2e-model',
+                                           wall=lambda: current[0], monotonic=lambda: current[0], sleep=sleep, calls=100)
+                if failure:
+                    with self.assertRaises(AssertionError): run()
+                else:
+                    result = run()
+                    self.assertEqual(len(result['request_ids']), 100)
+                    self.assertEqual(sum(result['total_tokens']), 500)
+
     def test_renewal_and_failure_semantics(self):
         for failure in (None, "stale", "subject", "tenant", "usage", "request_id"):
             with self.subTest(failure=failure):
