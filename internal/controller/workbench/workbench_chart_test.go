@@ -183,6 +183,19 @@ func assertMLflowDatabaseRoles(t *testing.T, deployment appsv1.Deployment) {
 		t.Fatal("migration and runtime database credentials are not separated")
 	}
 	for _, container := range deployment.Spec.Template.Spec.Containers {
+		if container.Name == "mlflow" {
+			values := map[string]string{}
+			for _, variable := range container.Env {
+				if variable.ValueFrom == nil {
+					values[variable.Name] = variable.Value
+				}
+			}
+			for _, name := range []string{"MLFLOW_SERVER_ENABLE_JOB_EXECUTION", "MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS", "MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS"} {
+				if values[name] != "false" {
+					t.Fatalf("MLflow execution feature %s must be disabled", name)
+				}
+			}
+		}
 		for _, variable := range container.Env {
 			if variable.ValueFrom == nil || variable.ValueFrom.SecretKeyRef == nil {
 				continue

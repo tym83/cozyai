@@ -146,3 +146,10 @@ to 10 seconds per session. It then reruns migration and verifies the unchanged
 tracking/registry fixture using new credentials. The test mutates only its private
 loopback PostgreSQL instance; it does not qualify live OpenBao synchronization,
 GitOps rollout, S3 key rotation or maintenance-window availability.
+
+The chart explicitly disables MLflow server job execution, periodic jobs and
+custom scorers. MLflow 3.18 enables its job executor by default and may otherwise
+use local SQLite queue state; that is outside this tracking/draft-registry service.
+Training and approved evaluations remain separate platform workloads. This does
+not qualify every additional HTTP endpoint shipped by the full MLflow package;
+full server/image qualification remains a release gate.
