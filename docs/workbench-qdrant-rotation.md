@@ -68,9 +68,15 @@ the approved GitOps change:
 Gate: **900 seconds** for the whole process; **3/3** distinct peers retain the
 frozen data; new key succeeds and old key gets **401/403 on all four routes**
 (`/cluster`, collection info, exact count, full scroll) in **two consecutive rounds**.
-Partial denials never pass. During overlap at least one key must produce a complete
-healthy snapshot on every peer. Timeout, TLS error, 404, 429 or 5xx fails immediately;
-an outage is never evidence of revocation. Each request is limited to 15 seconds
+Partial denials never pass the final gate. During a rolling update at least **two
+peers** must produce complete healthy snapshots in every sampled round. One peer
+may be restarting for **less than 60 seconds** from its first unavailable
+observation; recovery is checked against the original identity/data. Connection
+refusal/reset, request timeout and HTTP 503 are classified as unavailable, never
+as revoked credentials. Two unavailable peers, a 60-second restart, both keys
+explicitly denied, TLS trust errors, 404, 429 and other 5xx fail. All three peers
+must satisfy the final two rounds; an outage cannot complete rotation.
+Each request is limited to 15 seconds
 and 8 MiB, proxies/redirects are disabled, polls pause five seconds between rounds.
 Receipts contain counts/timing only; no keys, topology, point IDs or payloads.
 This is sampled availability evidence, not a proof of zero downtime between probes.

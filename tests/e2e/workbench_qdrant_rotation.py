@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Observe a GitOps Qdrant API-key rotation on three real peers; never mutate them."""
 import argparse
+import http.client
 import json
 import signal
 import ssl
@@ -16,6 +17,10 @@ import workbench_qdrant_recovery as recovery
 OPERATIONS = (("/cluster", None), ("", None),
               ("/points/count?consistency=all", {"exact": True}),
               ("/points/scroll?consistency=all", {"limit": 100, "with_payload": True, "with_vector": True}))
+
+
+class Unavailable(ValueError):
+    """A bounded restart observation, never evidence of revoked credentials."""
 
 
 def validate(config):
@@ -73,14 +78,25 @@ class Probe:
             error.close()
             if code in (401, 403):
                 return None
+            if code == 503:
+                raise Unavailable("peer restarting") from None
             raise ValueError("peer request failed") from None
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, (ConnectionRefusedError, ConnectionResetError, TimeoutError)):
+                raise Unavailable("peer transport unavailable") from None
+            raise
+        except (ConnectionRefusedError, ConnectionResetError, TimeoutError, http.client.RemoteDisconnected):
+            raise Unavailable("peer transport unavailable") from None
         value = json.loads(raw)
         if value.get("status") != "ok":
             raise ValueError("peer operation failed")
         return value["result"]
 
     def __call__(self, peer, kind):
-        values = {suffix: self.read(peer, kind, suffix, body) for suffix, body in OPERATIONS}
+        try:
+            values = {suffix: self.read(peer, kind, suffix, body) for suffix, body in OPERATIONS}
+        except Unavailable:
+            return {"state": "unavailable"}
         denied = sum(value is None for value in values.values())
         if denied == len(OPERATIONS):
             return {"state": "denied"}
@@ -113,19 +129,42 @@ def exercise(config, probe, clock=time.monotonic, pause=time.sleep, ready=lambda
         raise TimeoutError("rotation deadline exceeded")
     ready({"scenario": "S3-Qdrant-key-rotation", "phase": "baseline_verified", "remaining_seconds": int(remaining)})
     consecutive = 0
+    unavailable_since = {}
+    longest_outage = 0
     while clock() - started < 900:
         complete = True
+        healthy_peers = 0
         for peer, expected in zip(config["peers"], baseline):
+            observed = clock()  # Include both request timeouts in the restart bound.
             new, old = probe(peer, "new"), probe(peer, "old")
             healthy = [value for value in (new, old) if value["state"] == "allowed"]
-            if not healthy or any(value != expected for value in healthy):
-                raise AssertionError("peer outage, identity or data change")
+            if any(value != expected for value in healthy):
+                raise AssertionError("peer identity or data change")
+            if not healthy:
+                if not any(value["state"] in ("unavailable", "partial") for value in (new, old)):
+                    raise AssertionError("both identities denied")
+                unavailable_since.setdefault(peer, observed)
+                outage = clock() - unavailable_since[peer]
+                longest_outage = max(longest_outage, outage)
+                if outage >= 60:
+                    raise TimeoutError("peer restart exceeded 60 seconds")
+            else:
+                healthy_peers += 1
+                if peer in unavailable_since:
+                    outage = clock() - unavailable_since.pop(peer)
+                    longest_outage = max(longest_outage, outage)
+                    if outage >= 60:
+                        raise TimeoutError("peer restart exceeded 60 seconds")
             complete = complete and new["state"] == "allowed" and old["state"] == "denied"
+        if healthy_peers < 2:
+            raise AssertionError("fewer than two healthy peers during rolling restart")
         consecutive = consecutive + 1 if complete else 0
         elapsed = clock() - started
         if consecutive >= 2 and elapsed < 900:
             return {"scenario": "S3-Qdrant-key-rotation", "passed": True, "peers": 3,
                     "consecutive_rounds": consecutive, "writes": 0, "deadline_seconds": 900,
+                    "minimum_healthy_peers": 2, "peer_restart_deadline_seconds": 60,
+                    "longest_observed_restart_seconds": round(longest_outage, 3),
                     "elapsed_seconds": round(elapsed, 3),
                     "certificate_and_encryption_key_rotation": "not_tested"}
         pause(5)

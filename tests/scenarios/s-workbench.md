@@ -80,8 +80,9 @@ Run `tests/e2e/workbench_qdrant_rotation.py` during an approved GitOps rotation:
 **3/3 distinct peer IDs**, old-key success/new-key denial baseline, then **2**
 consecutive rounds with new-key success and old-key **401/403 on all 4 routes**
 per peer, within **900 seconds**. Preserve **100%** fixture vectors/payload/ACL
-and require a complete healthy snapshot from at least one key on every sampled
-peer. **0** mutations by the driver; **0** outage/TLS/5xx responses accepted as
+and require complete healthy snapshots from at least **2 peers** in every sampled
+round. At most **1 peer** may be restarting for **<60 s**; final rounds require
+all **3 peers**. **0** mutations by the driver; **0** outage/TLS/5xx responses accepted as
 revocation. Certificate/writer/encryption-key rotation is outside this drill.
 [Procedure](../../docs/workbench-qdrant-rotation.md); live fixture NOT RUN.
 

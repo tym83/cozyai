@@ -28,6 +28,15 @@ class RotationTests(unittest.TestCase):
                 if mode == "initial-old-denied" and kind == "old": return {"state": "denied"}
                 return value if kind == "old" or mode == "initial-new-allowed" else {"state": "denied"}
             if mode == "outage": raise urllib.error.URLError("private network diagnostic")
+            if mode == "rolling-restart" and identity == 1 and state["round"] < 2:
+                return {"state": "unavailable"}
+            if mode == "restart-timeout" and identity == 1:
+                return {"state": "unavailable"}
+            if mode == "slow-restart" and identity == 1:
+                state["time"] += 31
+                return {"state": "unavailable"}
+            if mode == "two-restarts" and identity in (1, 2):
+                return {"state": "unavailable"}
             if mode == "both-denied": return {"state": "denied"}
             if mode == "changed-data": value["snapshot"] = {"changed": True}
             if mode == "changed-peer": value["peer_id"] = 99
@@ -49,15 +58,18 @@ class RotationTests(unittest.TestCase):
         return result
 
     def test_rotation_requires_two_complete_rounds(self):
-        for mode in ("success", "pending"):
+        for mode in ("success", "pending", "rolling-restart"):
             receipt = self.run_case(mode)
             self.assertTrue(receipt["passed"])
             self.assertEqual(receipt["consecutive_rounds"], 2)
             self.assertEqual(receipt["writes"], 0)
+            if mode == "rolling-restart":
+                self.assertEqual(receipt["longest_observed_restart_seconds"], 10)
+                self.assertEqual(receipt["peer_restart_deadline_seconds"], 60)
 
     def test_outage_partial_denial_or_changed_data_cannot_pass(self):
         for mode in ("duplicate", "initial-old-denied", "initial-new-allowed", "outage", "both-denied",
-                     "changed-data", "changed-peer", "old-still-allowed", "partial-denial"):
+                     "changed-data", "changed-peer", "old-still-allowed", "partial-denial", "restart-timeout", "two-restarts", "slow-restart"):
             with self.subTest(mode=mode), self.assertRaises((AssertionError, TimeoutError, urllib.error.URLError)):
                 self.run_case(mode)
 
@@ -83,6 +95,16 @@ class RotationTests(unittest.TestCase):
             self.assertTrue(body.closed)
         probe.opener.open.side_effect = urllib.error.URLError(ssl.SSLError("handshake failed"))
         with self.assertRaises(urllib.error.URLError): probe.read(probe.config["peers"][0], "old", "/cluster", None)
+
+    def test_restart_transport_failures_never_count_as_denial(self):
+        probe = driver.Probe.__new__(driver.Probe)
+        probe.config, probe.keys, probe.opener = self.config(), {"old": "retired-key"}, Mock()
+        for failure in (urllib.error.URLError(ConnectionRefusedError()),
+                        urllib.error.URLError(TimeoutError()), ConnectionResetError(), TimeoutError(),
+                        urllib.error.HTTPError('https://peer.example', 503, 'unavailable', {}, io.BytesIO(b'private'))):
+            with self.subTest(failure=type(failure).__name__):
+                probe.opener.open.side_effect = failure
+                self.assertEqual(probe(probe.config['peers'][0], 'old'), {'state': 'unavailable'})
 
     def test_every_route_must_reject_retired_key(self):
         probe = driver.Probe.__new__(driver.Probe)
