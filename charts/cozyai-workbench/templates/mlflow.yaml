@@ -71,6 +71,8 @@ spec:
             - {name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false"}
             - {name: MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS, value: "false"}
             - {name: MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS, value: "false"}
+            - {name: MLFLOW_ENABLE_AI_GATEWAY, value: "false"}
+            - {name: MLFLOW_ENABLE_REMOTE_ASSISTANT, value: "false"}
             - {name: HOME, value: /tmp}
             - {name: TMPDIR, value: /tmp}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}

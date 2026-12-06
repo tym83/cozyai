@@ -274,3 +274,10 @@ wire bodies are capped at 32 KiB; HTTP artifact socket timeout is 5 s. Unit case
 reject method/path/body/header corruption and malformed/oversized chunk framing.
 All phases remain inside the existing 480 s disposable fixture. This is an SDK/wire
 prerequisite, not live organization storage/IAM/durability/rotation acceptance.
+
+The tracking/registry profile must also disable MLflow's embedded AI Gateway.
+Within the same HTTP fixture, model discovery and chat routes must return an
+explicit 501 disabled result (two requests), while tracking/registry/S3 checks
+continue passing. A 404, transport failure or successful fallback is not denial
+evidence. Remote assistant remains explicitly disabled; complete assistant/proxy
+and other MLflow HTTP surfaces are separate qualification gates.

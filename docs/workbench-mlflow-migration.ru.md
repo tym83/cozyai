@@ -176,3 +176,11 @@ jmespath 1.1.0 (заявленные Apache-2.0/MIT, notices сохраняют�
 Это проверка реального транспорта MLflow/S3 SDK, а не реализация объектного
 хранилища или подтверждение IAM бакета Cozystack, durability, backup, ротации
 credentials и лицензий production-дистрибутива.
+
+Chart tracking/registry явно задаёт `MLFLOW_ENABLE_AI_GATEWAY=false` и
+`MLFLOW_ENABLE_REMOTE_ASSISTANT=false`. Встроенный gateway MLflow не должен
+создавать дополнительный путь к моделям в обход шлюза платформы. Квалификация
+отправляет реальные HTTP-запросы model discovery и chat в его FastAPI routes и
+требует явный 501 disabled, сохраняя работоспособность tracking/registry/artifacts.
+Флаг remote assistant сохраняет запрет upstream для forwarded-запросов; это не
+подтверждение проверки всех API MLflow и не удаление localhost assistant.

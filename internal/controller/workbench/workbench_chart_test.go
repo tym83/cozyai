@@ -190,7 +190,7 @@ func assertMLflowDatabaseRoles(t *testing.T, deployment appsv1.Deployment) {
 					values[variable.Name] = variable.Value
 				}
 			}
-			for _, name := range []string{"MLFLOW_SERVER_ENABLE_JOB_EXECUTION", "MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS", "MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS"} {
+			for _, name := range []string{"MLFLOW_SERVER_ENABLE_JOB_EXECUTION", "MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS", "MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS", "MLFLOW_ENABLE_AI_GATEWAY", "MLFLOW_ENABLE_REMOTE_ASSISTANT"} {
 				if values[name] != "false" {
 					t.Fatalf("MLflow execution feature %s must be disabled", name)
 				}

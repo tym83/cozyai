@@ -47,6 +47,23 @@ def artifact_request(path, payload=None):
         return body
 
 
+def gateway_disabled():
+    for path, payload in [('/gateway/mlflow/v1/models', None),
+                          ('/gateway/mlflow/v1/chat/completions', {'model': 'fixture', 'messages': []})]:
+        req = urllib.request.Request('http://127.0.0.1:55450' + path,
+                                     data=None if payload is None else json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        try:
+            with opener.open(req, timeout=3):
+                raise AssertionError('embedded gateway unexpectedly enabled')
+        except urllib.error.HTTPError as error:
+            with error:
+                body = error.read(4097)
+                if error.code != 501 or len(body) > 4096 or 'disabled' not in json.loads(body).get('detail', '').lower():
+                    raise AssertionError('embedded gateway did not explicitly reject request') from None
+
+
 def main():
     uri = os.environ['MLFLOW_RUNTIME_STORE_URI']
     url = make_url(uri)
@@ -76,6 +93,7 @@ def main():
                        'MLFLOW_SERVER_ENABLE_JOB_EXECUTION': 'false',
                        'MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS': 'false',
                        'MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS': 'false'}
+        environment.update(MLFLOW_ENABLE_AI_GATEWAY='false', MLFLOW_ENABLE_REMOTE_ASSISTANT='false')
         child = subprocess.Popen([sys.executable, '-m', 'mlflow', 'server', '--host', '127.0.0.1',
                                   '--port', '55450', '--workers', '1', '--serve-artifacts',
                                   '--allowed-hosts', '127.0.0.1:55450'], env=environment,
@@ -99,6 +117,7 @@ def main():
                     time.sleep(0.1)
             if time.monotonic() >= deadline or observed['info']['run_id'] != expected['run_id']:
                 raise AssertionError('MLflow HTTP fixture mismatch or startup too slow')
+            gateway_disabled()
             model = request('/api/2.0/mlflow/model-versions/get?' + urllib.parse.urlencode(
                 {'name': expected['registry']['name'], 'version': '1'}))['model_version']
             if (time.monotonic() >= deadline or model['run_id'] != expected['run_id']

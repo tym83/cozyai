@@ -192,3 +192,12 @@ fixed-length and chunked transfer boundaries, including CRC32 trailers used by t
 SDK. This exercises actual MLflow/S3 SDK transport; it is not a real object-store
 implementation or qualification of Cozystack bucket IAM, durability, backup,
 credential rotation or production redistribution licensing.
+
+The tracking/registry chart explicitly sets `MLFLOW_ENABLE_AI_GATEWAY=false` and
+`MLFLOW_ENABLE_REMOTE_ASSISTANT=false`. The embedded MLflow gateway must not create
+an additional model access path outside the platform gateway. Qualification sends
+actual HTTP model-discovery and chat requests to its FastAPI routes and requires
+an explicit 501 disabled response, while tracking/registry and artifacts continue
+to work. The remote-assistant flag retains the upstream prohibition for forwarded
+requests; it is not an assertion that every MLflow API has been reviewed or that
+localhost assistant functionality is removed.

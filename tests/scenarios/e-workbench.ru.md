@@ -265,3 +265,9 @@ socket timeout артефакта — 5 с. Unit-кейсы отвергают �
 и некорректное/слишком большое chunk framing. Все этапы входят в прежние 480 с
 одноразового fixture. Это SDK/wire prerequisite, а не приёмка реального хранилища
 организации, IAM, durability и ротации.
+
+Профиль tracking/registry также отключает встроенный AI Gateway MLflow.
+В том же HTTP fixture discovery и chat routes должны дать явный 501 disabled
+(два запроса), сохраняя успешные tracking/registry/S3 проверки. 404, сбой транспорта
+или успешный fallback не подтверждают отказ. Remote assistant явно отключён;
+полный assistant/proxy и остальные HTTP surfaces MLflow проверяются отдельно.
