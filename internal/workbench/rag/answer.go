@@ -133,7 +133,7 @@ func (q Qdrant) Reauthorize(ctx context.Context, p Principal, kb string, chunks 
 			} `json:"points"`
 		} `json:"result"`
 	}
-	if err = q.Client.call(ctx, http.MethodPost, path, map[string]any{filterField: filter, "limit": len(chunks), "with_payload": true, "with_vector": false}, &response); err != nil {
+	if err = q.Client.call(ctx, http.MethodPost, path, map[string]any{filterField: filter, limitField: len(chunks), payloadField: true, vectorField: false}, &response); err != nil {
 		return err
 	}
 	if len(response.Result.Points) != len(chunks) {

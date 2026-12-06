@@ -56,6 +56,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("POST /v1/search", s.search)
 	mux.HandleFunc("POST /v1/answer", s.answer)
+	mux.HandleFunc("POST /v1/references/authorize", s.authorizeReferences)
 	return mux
 }
 func (s *Server) search(w http.ResponseWriter, r *http.Request) { s.respond(w, r, searchRequest) }

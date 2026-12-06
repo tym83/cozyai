@@ -6,6 +6,9 @@ const (
 	filterKeyField = "key"
 	keywordIndex   = "keyword"
 	modelField     = "model"
+	limitField     = "limit"
+	payloadField   = "with_payload"
+	vectorField    = "with_vector"
 )
 
 const (

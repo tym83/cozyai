@@ -216,3 +216,14 @@ Pod-absent observations **1 s** apart within **idle timeout +120 s**, and unchan
 Bound home PVC UID. **0** API mutations. Failure/eviction, node outage, replacement
 and storage loss cannot pass. Start before activity stops and attach Hub/culler
 and deletion audit; [observer protocol](../../docs/workbench-notebook-idle.md).
+
+### E5 saved source reference authorization
+
+`POST /v1/references/authorize` accepts 1–100 references, with a 30-second deadline
+and ACL age strictly below 14 minutes. All-replica reads must validate every source,
+including uncited generation inputs; repeat after audit persistence. Success is
+204/no body/no-store. Revocation, changed evidence, stale ACL, missing points,
+index failure or audit failure releases zero source content. TLS regression tests:
+`TestSavedReferencesRequireCurrentACLAndIdenticalEvidence`,
+`TestSavedReferenceBoundsBeforeNetwork`, `TestReferenceAuthorizationBoundary`.
+Full history-reader integration/live AppCluster acceptance remains NOT RUN.

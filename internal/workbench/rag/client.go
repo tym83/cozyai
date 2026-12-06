@@ -170,7 +170,7 @@ func (q Qdrant) Search(ctx context.Context, p Principal, kb string, vector []flo
 			} `json:"points"`
 		} `json:"result"`
 	}
-	if err = q.Client.call(ctx, http.MethodPost, path, map[string]any{"query": vector, filterField: filter, "limit": limit, "with_payload": true, "with_vector": false}, &response); err != nil {
+	if err = q.Client.call(ctx, http.MethodPost, path, map[string]any{"query": vector, filterField: filter, limitField: limit, payloadField: true, vectorField: false}, &response); err != nil {
 		return nil, err
 	}
 	if len(response.Result.Points) > limit {

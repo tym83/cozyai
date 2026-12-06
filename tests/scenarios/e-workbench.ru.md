@@ -209,3 +209,14 @@ E6 placement/idle: `workbench_notebook_idle.py` требует утверждё�
 API. Failure/eviction, отказ узла, подмена и потеря данных не засчитываются.
 Начинайте до прекращения активности; приложите Hub/culler/deletion audit.
 [Протокол](../../docs/workbench-notebook-idle.ru.md).
+
+### E5 авторизация сохранённых ссылок
+
+`POST /v1/references/authorize`: 1–100 ссылок, срок запроса 30 секунд, возраст ACL
+строго менее 14 минут. Чтение всех реплик проверяет каждый источник, включая
+непроцитированные входы генерации; после аудита проверка повторяется. Успех —
+204/без тела/no-store. Отзыв, изменение текста, старые ACL, пропавшие фрагменты,
+сбой индекса или аудита не выдают содержимого. TLS-регрессии:
+`TestSavedReferencesRequireCurrentACLAndIdenticalEvidence`,
+`TestSavedReferenceBoundsBeforeNetwork`, `TestReferenceAuthorizationBoundary`.
+Интеграция читателей истории и живая приёмка AppCluster ещё не выполнены.

@@ -636,7 +636,8 @@ and backend-specific overlays live in `config/observability`; see `docs/observab
   Gateway calls use its documented HTTPS OpenAI API and the user's bearer token
   plus `X-Tenant`. The gateway remains the authority for usage/guardrails.
 - `cmd/workbench-api` runs in an organization app cluster, serves TLS on 8443,
-  and currently exposes `POST /v1/search`, `POST /v1/answer` and `/healthz`. Identity comes
+  and currently exposes `POST /v1/search`, `POST /v1/answer`,
+  `POST /v1/references/authorize` and `/healthz`. Identity comes
   exclusively from verified OIDC, never client-supplied tenant/group JSON.
   The workload service port is intentionally separate from management API ports.
 - Qdrant ACL predicates run before vector ranking. Source grants and token group
@@ -666,6 +667,14 @@ configuration changes invalidate the result. No history is persisted by this
 endpoint. The writer-only `workbench-index` command creates missing collections
 and mandatory ACL indexes; it never alters mismatched existing schemas or drops
 data. This command is separate from the read-only retrieval runtime.
+
+`POST /v1/references/authorize` checks 1–100 saved `{id,document,sha256}`
+references using current all-replica ACLs and exact content digests. It repeats
+the index check after durable audit persistence, returns 204/no body/no-store,
+and issues no reusable grant. Consumers must supply the complete trusted stored
+provenance and separately enforce record ownership and content-log-access;
+this endpoint alone does not authorize history decryption. See
+[reference authorization](workbench-reference-authorization.md).
 
 Knowledge runtime provider configuration lives only in the controller-namespace
 ConfigMap `cozyai-workbench-runtime`, keyed by `<tenant>.json`. Tenant CRs cannot
