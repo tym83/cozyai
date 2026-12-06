@@ -5,6 +5,7 @@ set -eu
 : "${WORKBENCH_MLFLOW_PYTHON:?qualified test Python required}"
 : "${WORKBENCH_MLFLOW_PREVIOUS_PYTHON:?MLflow 3.17.2 Python required}"
 test "$(id -u)" = 0
+"$WORKBENCH_MLFLOW_PYTHON" -m unittest discover -s tests/e2e/mlflow-migration -p 'test_*.py' -v
 pgbin=$WORKBENCH_PG_ROOT/usr/lib/postgresql/17/bin
 export LD_LIBRARY_PATH="$WORKBENCH_PG_ROOT/usr/lib/x86_64-linux-gnu:$WORKBENCH_PG_ROOT/usr/lib/postgresql/17/lib"
 fixture=$(mktemp -d /tmp/workbench-mlflow-migration.XXXXXX)

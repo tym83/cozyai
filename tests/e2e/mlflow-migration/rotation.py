@@ -47,16 +47,17 @@ def retire(control, uri):
             else:
                 probe.close()
                 raise AssertionError('retired password still authenticates')
+        deadline = time.monotonic() + 10
         with control.cursor() as cursor:
             cursor.execute('SELECT pg_terminate_backend(%s)', (pid,))
             assert cursor.fetchone() == (True,)
-            deadline = time.monotonic() + 10
             while True:
                 cursor.execute('SELECT count(*) FROM pg_stat_activity WHERE pid=%s', (pid,))
-                if cursor.fetchone() == (0,):
-                    break
+                remaining = cursor.fetchone()[0]
                 if time.monotonic() >= deadline:
                     raise AssertionError('old authenticated session survived retirement')
+                if remaining == 0:
+                    break
                 time.sleep(0.05)
         return updated
     finally:
@@ -68,7 +69,8 @@ def main():
     if (os.environ.get('PGHOST') != '127.0.0.1' or os.environ.get('PGPORT') != '55449'
             or os.environ.get('PGUSER') != 'fixture' or os.environ.get('PGSSLMODE') != 'verify-full'):
         raise ValueError('private control connection required')
-    control = psycopg2.connect(dbname='fresh', connect_timeout=3)
+    control = psycopg2.connect(dbname='fresh', connect_timeout=3,
+                               options='-c statement_timeout=5000')
     control.autocommit = True
     try:
         for name in ('MLFLOW_RUNTIME_STORE_URI', 'MLFLOW_BACKEND_STORE_URI'):
