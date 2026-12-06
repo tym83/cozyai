@@ -248,3 +248,16 @@ The observer follows zero redirects and performs zero logins. Missing/bad TLS,
 replayed values, ambiguous parameters, wrong destinations and deadline overruns
 must fail. Live execution remains NOT RUN without a fixture; callback, refresh,
 per-user gateway metering and history/trace authorization remain separate E6/J5 gates.
+
+### E6/J5 durable refresh store prerequisite
+
+Run `tests/e2e/documentdb/refresh-probe.mjs` through the disposable hosted-gateway
+fixture after standby promotion. Two independent clients must yield exactly one
+refresh owner and one delivery winner; stale owners have zero successful writes
+after takeover. Once logout is durably requested, zero new delivery claims may
+succeed; release and revocation must finish within 5 seconds. A different session
+remains unaffected. The complete refresh contract, including cleanup, is bounded
+by 120 seconds; both storage probes and promotion remain within 240 seconds.
+Pinned upstream schema/method/index-retry sources are hash-verified before import.
+This prerequisite does not execute Keycloak refresh, token encryption, TTL deletion
+or complete application logout. See the EN/RU document-store contract runbook.

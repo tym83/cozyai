@@ -16,10 +16,10 @@ compilers, Node and PyMongo are confined to build/qualification stages.
 
 The `qualification` stage extends that runtime with hash-pinned Node 24.12.0,
 PyMongo 4.20.2 / dnspython 2.9.2 and the locked Mongoose contract. It fetches the
-three immutable/hash-verified LibreChat schema/license files during build. CI runs
+six immutable/hash-verified LibreChat schema/method/helper/license files during build. CI runs
 the physical-standby promotion and storage contract with **network disabled**,
 **2 CPUs**, **3 GiB memory** and a **240-second** fixture limit. The Mongoose
-contract retains its independent **120-second** limit. Fixture ports, synthetic
+message and refresh contracts each retain an independent **120-second** limit. Fixture ports, synthetic
 credentials, primary-port handover and cleanup are documented in the source
 runbook. This is local runtime qualification, not AppCluster/operator acceptance.
 

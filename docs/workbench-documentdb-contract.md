@@ -2,7 +2,7 @@
 
 `tests/e2e/documentdb/probe.mjs` exercises the **unmodified message schema** from
 LibreChat commit `d4e85d2205c78413ee27d631d7e3b7313556f21d` with Mongoose 8.24.9.
-It downloads only that schema, its fading definition and MIT license, verifies
+It downloads that schema, its fading definition, refresh schema/methods/index retry helper and MIT license, verifies
 fixed SHA-256 hashes before import, and uses locked npm dependencies. This gate
 checks a candidate Mongo-wire backend; it does not install or qualify a database
 image, LibreChat server, tenant-isolation plugin, encrypted history or source ACLs.
@@ -40,6 +40,7 @@ cd tests/e2e/documentdb
 npm ci --ignore-scripts --no-audit --no-fund
 node fetch-upstream.mjs
 node --import tsx probe.mjs --config /secure/documentdb.json
+node --import tsx refresh-probe.mjs --config /secure/documentdb.json
 ```
 
 Numeric gates within **120 seconds**:
@@ -72,3 +73,31 @@ results separate. A pass is necessary evidence for this schema boundary, not a
 claim that the complete workbench scope is finished.
 
 Source: [pinned LibreChat message schema](https://github.com/LibreChat-AI/LibreChat/blob/d4e85d2205c78413ee27d631d7e3b7313556f21d/packages/data-schemas/src/schema/message.ts).
+
+## Durable refresh coordination
+
+`refresh-probe.mjs` imports the same revision's unmodified refresh schema,
+methods and index-retry implementation after hash verification. Only the logging
+sink is replaced. Two independent Mongoose clients/factories share one fresh
+random collection. Within a separate **120-second** deadline it requires:
+
+- Concurrent first-use initialization/acquisition produces **1** owner and **1**
+  row, with a unique key and an `expiresAt` TTL index.
+- An unrelated owner cannot renew or complete. After deterministic lease expiry
+  and takeover, the old owner cannot complete or fail the replacement's operation.
+- Completed results are visible to the other client and cannot be reacquired.
+- Two concurrent delivery claims produce **1** winner; a wrong delivery ID cannot
+  release it. Logout records a durable revocation request, blocks new delivery,
+  and completes within **5 seconds** when the existing delivery releases.
+- A revoked operation cannot be reacquired, completed or delivered; another
+  session remains independent. Failed operations can retry without stale error
+  fields, and expired records are hidden/reclaimable without waiting for TTL.
+- The opaque public fixture result is absent from captured logger calls; the
+  collection is dropped on completion or caught failure.
+
+The hosted-gateway fixture and offline CI qualification run both probes after
+physical standby promotion, under the existing **240-second** overall limit.
+This verifies database semantics of the pinned methods. The opaque result is
+caller-supplied fixture text: **token encryption, Keycloak refresh, token-to-session
+binding, TTL deletion and complete logout are not tested**. In particular, upstream
+revocation retains `encryptedResult`; this gate does not claim secure erasure.

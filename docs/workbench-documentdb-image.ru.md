@@ -14,11 +14,11 @@ source receipt, Cargo.lock, upstream notices и copyright-документы Rus
 в build/qualification stages.
 
 `qualification` расширяет этот runtime hash-pinned Node 24.12.0,
-PyMongo 4.20.2 / dnspython 2.9.2 и закреплённым Mongoose-контрактом. Три файла
-схемы/лицензии LibreChat загружаются и проверяются по hash во время сборки.
+PyMongo 4.20.2 / dnspython 2.9.2 и закреплённым Mongoose-контрактом. Шесть файлов
+схем/методов/helper/лицензии LibreChat загружаются и проверяются по hash во время сборки.
 CI выполняет physical-standby promotion и контракт с **отключённой сетью**,
 **2 CPU**, **3 GiB RAM** и лимитом fixture **240 секунд**. Независимый дедлайн
-Mongoose остаётся **120 секунд**. Порты, синтетические credentials, передача порта
+каждого Mongoose-контракта (сообщения и refresh) — **120 секунд**. Порты, синтетические credentials, передача порта
 primary и очистка описаны в source runbook. Это локальная runtime-проверка,
 а не AppCluster/operator acceptance. Команды для Linux builder/CI — в
 [EN-инструкции](workbench-documentdb-image.md); на Mac сборку не запускать.

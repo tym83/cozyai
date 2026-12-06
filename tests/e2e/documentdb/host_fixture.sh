@@ -154,7 +154,7 @@ config={'database':'workbench-e2e-mongoose','endpoint':'mongodb://127.0.0.1:5544
 (p/'mongoose.json').write_text(json.dumps(config));(p/'mongoose.json').chmod(0o600)
 PY
 mkdir "$fixture/contract"
-cp "$script_dir/config.mjs" "$script_dir/fetch-upstream.mjs" "$script_dir/probe.mjs" "$script_dir/package.json" "$fixture/contract/"
+cp "$script_dir/config.mjs" "$script_dir/fetch-upstream.mjs" "$script_dir/probe.mjs" "$script_dir/refresh-probe.mjs" "$script_dir/refresh-loader.mjs" "$script_dir/package.json" "$fixture/contract/"
 cd "$fixture/contract"
 ln -s "$WORKBENCH_NODE_MODULES" node_modules
 if [ -n "${WORKBENCH_LIBRECHAT_SCHEMA_DIR:-}" ]; then
@@ -164,3 +164,4 @@ else
  node fetch-upstream.mjs
 fi
 node --import tsx probe.mjs --config "$fixture/mongoose.json"
+node --import tsx refresh-probe.mjs --config "$fixture/mongoose.json"
