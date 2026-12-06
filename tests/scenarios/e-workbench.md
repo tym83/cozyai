@@ -168,3 +168,16 @@ items/response; response bodies **16 MiB**, requests **15 seconds**, operations
 **60 seconds**. Reader metadata must retain the exact file ETag through probes
 and fetch. Execute the E5 retrieval driver against actual source revocation with
 a **900-second** ceiling; [fixture setup](../../docs/workbench-sharepoint.md).
+
+### J5 document-store prerequisite
+
+Run `tests/e2e/documentdb/probe.mjs` against an isolated candidate backend with the
+pinned LibreChat message schema and Mongoose 8.24.9. Within **120 seconds**: both
+collections accept all declared indexes; **2/2** cross-collection commit checks,
+**3/3** explicit/duplicate abort checks, **0** partial writes and **0** foreign-owner
+rows in the owner-filtered query. Sorted pagination, atomic increment, bulk update
+and aggregation must agree with the public fixture; cleanup must delete both
+newly created collections. TLS hostname/CA checks are mandatory. See
+[procedure](../../docs/workbench-documentdb-contract.md). This is a storage protocol
+prerequisite, not proof of application authorization, history encryption, TTL
+execution or E5 revocation. Those gates remain independent.
