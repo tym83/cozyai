@@ -20,7 +20,7 @@ function https(value, issuer = false) {
 }
 
 export function buildProfile(input) {
-  const keys = ['tenant', 'gatewayOrigin', 'chatOrigin', 'issuer', 'clientID', 'audience', 'requiredRole', 'models'];
+  const keys = ['tenant', 'gatewayOrigin', 'chatOrigin', 'sessionStoreOrigin', 'issuer', 'clientID', 'audience', 'requiredRole', 'models'];
   if (!input || typeof input !== 'object' || Array.isArray(input)
       || Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input, key))) {
     throw new Error('closed workbench profile required');
@@ -41,6 +41,13 @@ export function buildProfile(input) {
   }
   const gateway = https(input.gatewayOrigin);
   const chat = https(input.chatOrigin);
+  if (typeof input.sessionStoreOrigin !== 'string' || !input.sessionStoreOrigin.startsWith('rediss://')
+      || input.sessionStoreOrigin.includes(',')) {
+    throw new Error('TLS session store required');
+  }
+  https(input.sessionStoreOrigin.replace(/^rediss:/u, 'https:'));
+  // Keep the original scheme's port: HTTPS normalization would remove :443.
+  const sessionStore = `rediss://${new URL(input.sessionStoreOrigin).host}`;
   if (gateway === chat) throw new Error('distinct gateway and chat origins required');
   const issuer = https(input.issuer, true);
   if (!/^\/realms\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(new URL(issuer).pathname)) {
@@ -61,6 +68,11 @@ export function buildProfile(input) {
     },
     environment: {
       ENDPOINTS: 'custom', DOMAIN_CLIENT: chat, DOMAIN_SERVER: chat,
+      USE_REDIS: 'true', USE_REDIS_CLUSTER: 'false', USE_REDIS_STREAMS: 'false',
+      REDIS_URI: sessionStore, REDIS_CA: '/etc/cozyai/session-ca/ca.crt',
+      REDIS_KEY_PREFIX: `cozyai:${input.tenant}:chat`,
+      REDIS_KEY_PREFIX_VAR: '', REDIS_ENABLE_OFFLINE_QUEUE: 'false',
+      REDIS_CONNECT_TIMEOUT: '3000', REDIS_RETRY_MAX_ATTEMPTS: '3',
       OPENID_CLIENT_ID: input.clientID, OPENID_ISSUER: issuer,
       OPENID_AUDIENCE: input.audience, OPENID_REFRESH_AUDIENCE: input.audience,
       OPENID_SCOPE: 'openid profile email', OPENID_CALLBACK_URL: '/oauth/openid/callback',

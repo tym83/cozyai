@@ -22,6 +22,7 @@ node images/workbench-librechat/render.mjs < profile.json > generated-profile.js
   "tenant": "tenant-bank",
   "gatewayOrigin": "https://ai.example.com",
   "chatOrigin": "https://chat-bank.example.com",
+  "sessionStoreOrigin": "rediss://valkey-bank.example.com:6379",
   "issuer": "https://id.example.com/realms/bank",
   "clientID": "bank-chat",
   "audience": "cozyai-gateway",
@@ -103,3 +104,14 @@ logout/revocation, provisioning пользователей, фактически
 контроль доступа к сохранённому содержимому.
 
 Закреплённые исходные контракты и ссылки приведены в [EN-версии](workbench-librechat-identity.md).
+
+Профиль требует один TLS origin Valkey без credentials, пути БД и query overrides.
+`USE_REDIS=true` исключает выбор памяти отдельного процесса фабрикой сессий;
+`REDIS_KEY_PREFIX` закреплён за организацией. Отдельные ACL username/password
+Valkey передаются через Secret с ограничением ключей этим префиксом. Сам префикс
+не является границей авторизации. CA организации монтируется в
+`/etc/cozyai/session-ca/ca.crt`; до запуска необходимо проверить наличие и чтение
+файла: upstream при ошибке чтения использует системный trust store. Cluster mode,
+очередь команд при отключении и хранение потоков содержимого в Redis выключены.
+Тайм-аут соединения — 3 секунды, число попыток — 3. Это не шифрование значений
+сессий и не подтверждение refresh/failover между репликами.

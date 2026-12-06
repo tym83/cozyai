@@ -22,6 +22,7 @@ Example input (no credentials):
   "tenant": "tenant-bank",
   "gatewayOrigin": "https://ai.example.com",
   "chatOrigin": "https://chat-bank.example.com",
+  "sessionStoreOrigin": "rediss://valkey-bank.example.com:6379",
   "issuer": "https://id.example.com/realms/bank",
   "clientID": "bank-chat",
   "audience": "cozyai-gateway",
@@ -48,6 +49,17 @@ Keycloak users after upstream role admission. Secret values are deliberately
 absent. The deployment must supply separately managed OpenBao/Secret-backed OIDC
 client/session, application JWT and storage encryption credentials plus its
 qualified DocumentDB/session-store connection. Configuration must remain GitOps-owned.
+
+The profile requires a single TLS Valkey origin without credentials, database path
+or query overrides. `USE_REDIS=true` prevents the upstream session factory from
+choosing process-local memory; `REDIS_KEY_PREFIX` is fixed per organization.
+Supply a dedicated Valkey ACL username/password through Secrets, with keys limited
+to this deployment prefix; a prefix alone is not an authorization boundary. Mount
+the organization CA at `/etc/cozyai/session-ca/ca.crt` and verify it exists and is
+readable before startup: the upstream CA loader otherwise falls back to system
+trust. Cluster mode, offline command queuing and Redis-backed content streams are
+disabled; connection timeout is 3 seconds and retries are limited to 3 attempts.
+This does not encrypt session values or qualify multi-replica refresh/failover.
 
 Configure Keycloak to put the gateway audience and organization groups in **access
 tokens**, not chat ID tokens; set access-token lifetime to at most 840 seconds.
