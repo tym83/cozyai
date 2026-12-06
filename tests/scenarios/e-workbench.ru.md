@@ -202,3 +202,10 @@ CI квалификации образа выполняет тот же prerequi
 Требуются отсутствие недостающих динамических библиотек и успешная очистка;
 загрузка схем upstream во время выполнения запрещена. См.
 [квалификацию образа](../../docs/workbench-documentdb-image.ru.md).
+
+E6 placement/idle: `workbench_notebook_idle.py` требует утверждённые GPUClass
+ресурсы/digest, совпадающий Ready Node, два наблюдения отсутствия Pod через **1 с**
+в пределах **idle timeout +120 с** и сохранённый Bound home PVC UID. **0** изменений
+API. Failure/eviction, отказ узла, подмена и потеря данных не засчитываются.
+Начинайте до прекращения активности; приложите Hub/culler/deletion audit.
+[Протокол](../../docs/workbench-notebook-idle.ru.md).

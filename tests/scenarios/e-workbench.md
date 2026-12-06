@@ -209,3 +209,10 @@ network, **2 CPUs**, **3 GiB** memory and a **240 s** whole-fixture deadline.
 The independently enforced Mongoose deadline remains **120 s**. Require zero
 missing runtime shared libraries and successful cleanup; no upstream schema
 fetch is permitted during execution. See [image qualification](../../docs/workbench-documentdb-image.md).
+
+E6 placement/idle observer: `workbench_notebook_idle.py` requires the approved
+GPUClass resource count and digest, actual matching Ready node, two consecutive
+Pod-absent observations **1 s** apart within **idle timeout +120 s**, and unchanged
+Bound home PVC UID. **0** API mutations. Failure/eviction, node outage, replacement
+and storage loss cannot pass. Start before activity stops and attach Hub/culler
+and deletion audit; [observer protocol](../../docs/workbench-notebook-idle.md).
