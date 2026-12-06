@@ -11,6 +11,7 @@ const oidc = await import('./upstream/oidc.ts');
 const { OPENID_EXPIRY_BUFFER_SECONDS: buffer } = await import('./upstream/expiry.ts');
 const now = Math.floor(Date.now() / 1000);
 const profile = buildProfile({ tenant: 'tenant-bank', gatewayOrigin: 'https://gateway.example',
+  sessionStoreOrigin: 'rediss://valkey.example:6379',
   chatOrigin: 'https://chat.example', issuer: 'https://id.example/realms/bank', clientID: 'bank-chat',
   audience: 'cozyai-gateway', requiredRole: 'chat-user', models: ['approved-chat'] });
 const template = profile.config.endpoints.custom[0].headers.Authorization;
