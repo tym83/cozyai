@@ -19,6 +19,17 @@ if (mode not in ('seed', 'seed-current', 'verify') or destination.host != '127.0
     raise ValueError('private disposable fixture required')
 if mlflow.__version__ not in ('3.5.0', '3.6.0'):
     raise ValueError('pinned fixture version required')
+if destination.username == 'mlflow_runtime':
+    engine = sqlalchemy.create_engine(uri, poolclass=sqlalchemy.pool.NullPool)
+    try:
+        try:
+            with engine.begin() as connection:
+                connection.execute(sqlalchemy.text('CREATE TABLE workbench_e2e_forbidden(id integer)'))
+                raise AssertionError('runtime role can alter schema')
+        except sqlalchemy.exc.ProgrammingError as error:
+            if error.orig.pgcode != '42501': raise
+    finally:
+        engine.dispose()
 tracking = Tracking(uri, 's3://workbench-e2e-migration/artifacts')
 registry = Registry(uri)
 name = 'workbench-e2e-migration'

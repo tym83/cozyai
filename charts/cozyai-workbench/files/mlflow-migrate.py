@@ -53,6 +53,8 @@ def initialize(connection):
     import sqlalchemy
     from mlflow.store.tracking.dbmodels.initial_models import Base
 
+    if connection.execute(sqlalchemy.text("SELECT current_schema()")).scalar() != "public":
+        raise ValueError("MLflow requires the public schema")
     tables = set(sqlalchemy.inspect(connection).get_table_names())
     if not tables:
         Base.metadata.create_all(connection)
@@ -67,20 +69,72 @@ def initialize(connection):
     connection.commit()
 
 
+def database_identity(uri):
+    parsed = urllib.parse.urlsplit(uri)
+    query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    allowed = {"sslmode", "sslrootcert", "sslcert", "sslkey", "sslpassword", "application_name"}
+    if (parsed.scheme not in ("postgresql", "postgresql+psycopg2") or not parsed.hostname or not parsed.username
+            or not parsed.path.startswith("/") or len(parsed.path) < 2 or parsed.fragment
+            or query.get("sslmode") != ["verify-full"] or set(query) - allowed
+            or any(len(values) != 1 or not values[0] for values in query.values())):
+        raise ValueError("Cozystack Postgres with sslmode=verify-full is required")
+    port = 5432 if parsed.port is None else parsed.port
+    if port < 1:
+        raise ValueError("invalid PostgreSQL port")
+    return (parsed.hostname, port, urllib.parse.unquote(parsed.path)), urllib.parse.unquote(parsed.username)
+
+
+def database_engine(uri):
+    import sqlalchemy
+
+    return sqlalchemy.create_engine(uri, hide_parameters=True, poolclass=sqlalchemy.pool.NullPool,
+        connect_args={"connect_timeout": 10, "options": "-c statement_timeout=10000",
+                      "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3,
+                      "tcp_user_timeout": 20000})
+
+
+def verify_runtime(uri, revision=None):
+    import sqlalchemy
+
+    engine = database_engine(uri)
+    try:
+        with engine.begin() as connection:
+            connection.execute(sqlalchemy.text("SET TRANSACTION READ ONLY"))
+            if connection.execute(sqlalchemy.text("SELECT current_schema()")).scalar() != "public":
+                raise ValueError("MLflow runtime requires the public schema")
+            privileged = connection.execute(sqlalchemy.text('''
+WITH roles AS (
+ SELECT * FROM pg_roles WHERE rolname=current_user OR pg_has_role(current_user, oid, 'MEMBER')
+)
+SELECT EXISTS (
+ SELECT 1 FROM roles r WHERE r.rolsuper OR r.rolcreaterole OR r.rolcreatedb
+ OR r.rolreplication OR r.rolbypassrls OR left(r.rolname,3)='pg_'
+ OR has_database_privilege(r.oid, current_database(), 'CREATE')
+ OR EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg_%'
+            AND n.nspname <> 'information_schema' AND has_schema_privilege(r.oid,n.oid,'CREATE'))
+ OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner=r.oid)
+)
+''')).scalar()
+            if privileged:
+                raise ValueError("MLflow runtime role must not own or alter schema")
+            if revision is not None and list(connection.execute(sqlalchemy.text("SELECT version_num FROM public.alembic_version")).scalars()) != [revision]:
+                raise ValueError("runtime schema access unavailable")
+    finally:
+        engine.dispose()
+
+
 def migrate():
     import sqlalchemy
 
     versions = migration_versions()
     uri = os.environ["MLFLOW_BACKEND_STORE_URI"]
-    parsed = urllib.parse.urlsplit(uri)
-    query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
-    if (parsed.scheme not in ("postgresql", "postgresql+psycopg2") or not parsed.hostname
-            or query.get("sslmode") != ["verify-full"]):
-        raise ValueError("Cozystack Postgres with sslmode=verify-full is required")
-    engine = sqlalchemy.create_engine(uri, hide_parameters=True, poolclass=sqlalchemy.pool.NullPool,
-        connect_args={"connect_timeout": 10, "options": "-c statement_timeout=10000",
-                      "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3,
-                      "tcp_user_timeout": 20000})
+    runtime_uri = os.environ["MLFLOW_RUNTIME_STORE_URI"]
+    database, owner = database_identity(uri)
+    runtime_database, runtime_user = database_identity(runtime_uri)
+    if database != runtime_database or owner == runtime_user:
+        raise ValueError("distinct roles on the same MLflow database required")
+    verify_runtime(runtime_uri)
+    engine = database_engine(uri)
     connected = False
 
     @sqlalchemy.event.listens_for(engine, "do_connect")
@@ -104,6 +158,7 @@ def migrate():
             signal.alarm(180)
             initialize(connection)
             upgrade(connection, versions)
+            verify_runtime(runtime_uri, "bf29a5ff90ea")
     finally:
         engine.dispose()
 

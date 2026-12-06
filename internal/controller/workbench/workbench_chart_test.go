@@ -105,6 +105,7 @@ func TestOrganizationChartSecurity(t *testing.T) {
 			t.Fatal("MLflow server can start without its migration gate")
 		}
 		assertMLflowMigrationScript(t, rendered, deployment)
+		assertMLflowDatabaseRoles(t, deployment)
 	}
 	if !foundMLflow {
 		t.Fatal("MLflow deployment missing")
@@ -114,7 +115,7 @@ func TestOrganizationChartSecurity(t *testing.T) {
 			t.Fatalf("security boundary missing: %s", required)
 		}
 	}
-	for _, override := range []string{"qdrant.replicas=1", "qdrant.image=qdrant:latest", "qdrant.healthImage=health:latest", "qdrant.healthTLSSecret=", "qdrant.healthTLSSecret=qdrant-tls", "mlflow.image=mlflow:latest", "mlflow.s3Endpoint=http://s3.example", "mlflow.replicas=1"} {
+	for _, override := range []string{"qdrant.replicas=1", "qdrant.image=qdrant:latest", "qdrant.healthImage=health:latest", "qdrant.healthTLSSecret=", "qdrant.healthTLSSecret=qdrant-tls", "mlflow.image=mlflow:latest", "mlflow.s3Endpoint=http://s3.example", "mlflow.replicas=1", "mlflow.migrationConnectionSecret=", "mlflow.migrationConnectionSecret=mlflow-connection"} {
 		t.Run(override, func(t *testing.T) {
 			args := append(append([]string{}, base...), "--set", override)
 			if _, err := exec.CommandContext(t.Context(), "helm", args...).CombinedOutput(); err == nil {
@@ -167,5 +168,31 @@ func assertMLflowMigrationScript(t *testing.T, rendered string, deployment appsv
 	}
 	if !mounted || !projected {
 		t.Fatal("migration source volume is not bound to its digest")
+	}
+}
+
+func assertMLflowDatabaseRoles(t *testing.T, deployment appsv1.Deployment) {
+	t.Helper()
+	refs := map[string]string{}
+	for _, variable := range deployment.Spec.Template.Spec.InitContainers[0].Env {
+		if variable.ValueFrom != nil && variable.ValueFrom.SecretKeyRef != nil {
+			refs[variable.Name] = variable.ValueFrom.SecretKeyRef.Name
+		}
+	}
+	if refs["MLFLOW_BACKEND_STORE_URI"] != "mlflow-migration" || refs["MLFLOW_RUNTIME_STORE_URI"] != "mlflow-connection" {
+		t.Fatal("migration and runtime database credentials are not separated")
+	}
+	for _, container := range deployment.Spec.Template.Spec.Containers {
+		for _, variable := range container.Env {
+			if variable.ValueFrom == nil || variable.ValueFrom.SecretKeyRef == nil {
+				continue
+			}
+			if variable.ValueFrom.SecretKeyRef.Name == "mlflow-migration" {
+				t.Fatal("server received schema-owner credentials")
+			}
+			if variable.Name == "MLFLOW_BACKEND_STORE_URI" && variable.ValueFrom.SecretKeyRef.Name != "mlflow-connection" {
+				t.Fatal("server database credential changed")
+			}
+		}
 	}
 }

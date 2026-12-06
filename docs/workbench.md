@@ -84,6 +84,10 @@ through the AEP bridge into the app cluster. `connectionSecret` contains
 `AWS_SECRET_ACCESS_KEY`. `caSecret` contains `ca.crt`. `artifactRoot` must be
 `s3://<organization-bucket>/mlflow` and the S3 endpoint must use HTTPS. No SQLite,
 local artifact fallback, MinIO deployment or inline password is supplied.
+`migrationConnectionSecret` is a separate required Secret containing the schema-owner
+`backend-uri`; the runtime database role must have DML access without schema/owner
+privileges. The initializer checks distinct users on the same database and rejects
+privileged runtime roles. See the migration procedure for required grants.
 Database migrations run in init containers under a Postgres advisory session
 lock on the same non-reconnecting connection as the migration SQL. The reviewed
 runtime versions and 180/370/380-second bounds are specified in the

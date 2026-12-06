@@ -8,6 +8,7 @@ mlflow:
   # All keys are supplied by ExternalSecrets/OpenBao, not Helm values.
   # backend-uri must use Cozystack Postgres with sslmode=verify-full.
   connectionSecret: ""
+  migrationConnectionSecret: "" # separate schema-owner role; backend-uri only
   caSecret: "" # key ca.crt: corporate root bundle for Postgres, S3 and Keycloak
   artifactRoot: "" # s3://<organization-bucket>/mlflow
   s3Endpoint: ""

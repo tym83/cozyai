@@ -71,3 +71,38 @@ DDL/autocommit-тесты проверяют исполнение SQL и оши�
 480 секундами. Она не подтверждает S3-артефакты, резервирование Cozystack, OIDC,
 AppCluster failover, большую клиентскую БД, RPO/RTO или будущие миграции. Живая
 приёмка отдельными recovery/approval-драйверами остаётся NOT RUN без стенда.
+
+## Раздельные credentials базы
+
+Задайте **оба** Secret: `mlflow.connectionSecret` — runtime-роль и S3 credentials,
+`mlflow.migrationConnectionSecret` — владелец схемы, только `backend-uri`. Имена
+должны отличаться. Secret мигратора получает только init-контейнер, не сервер и
+не OIDC proxy. Init читает также runtime URI для проверок до и после миграции.
+URI должны указывать одинаковые явные host/port/database, разных пользователей
+после декодирования и `sslmode=verify-full`. Разрешены только query-параметры
+`sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `application_name`,
+без повторов и пустых значений. Переопределения `host`, `user`, `service`, `options`
+не могут перенаправить проверенный URI. Обе роли используют схему `public`.
+
+Роли и права задаются через GitOps/bootstrap-конфигурацию Cozystack Postgres
+организации, credentials передаются через OpenBao. Init не создаёт роли и не
+выдаёт права. Мигратор владеет объектами MLflow, ему нужны CREATE/USAGE схемы,
+но не superuser. Runtime нужны CONNECT, USAGE схемы, SELECT/INSERT/UPDATE/DELETE
+таблиц приложения, USAGE/SELECT последовательностей и соответствующие default
+privileges новых объектов. Обязательно чтение `public.alembic_version`. Runtime
+не должен владеть relations, иметь CREATE базы/схемы, superuser, CREATEROLE,
+CREATEDB, REPLICATION, BYPASSRLS или членство в системных `pg_*` ролях. Проверяется
+транзитивное членство, в том числе без автоматического наследования. Read-only
+проверка выполняется до миграции и перед стартом сервера; вторая дополнительно
+проверяет head схемы. Последующая смена прав остаётся контролируемой операцией DBA.
+
+Для ротации используйте версионированные имена Secret и rollout Deployment через
+GitOps. Изменение данных Secret на месте не обновляет окружение работающего
+процесса. Сохраните прежнюю конфигурацию и требуемые свидетельства отката; нельзя
+обходить отказ проверки, помещая URI владельца схемы в runtime Secret.
+
+Тестовый стенд использует мигратора без superuser и отдельную DML-роль. Проверяются
+реальные записи tracking/registry и чтение восстановленной БД от DML-роли при
+отказе `CREATE TABLE` с SQLSTATE 42501. Проверка отвергает superuser runtime и
+ненаследуемое членство в роли с CREATE схемы. Это проверка перед запуском, а не
+непрерывный мониторинг прав базы.

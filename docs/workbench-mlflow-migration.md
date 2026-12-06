@@ -76,3 +76,41 @@ and failure handling separately. The complete fixture has a 480-second bound.
 No S3 bytes, Cozystack backups, OIDC, AppCluster failover, large customer database,
 RPO/RTO or future migration revision is qualified by these tests. Live acceptance
 uses the separate recovery/approval drivers and remains NOT RUN without a fixture.
+
+## Separate database credentials
+
+Set **both** `mlflow.connectionSecret` (runtime role and S3 credentials) and
+`mlflow.migrationConnectionSecret` (schema owner, `backend-uri` only). The names
+must differ. Only the initializer receives the migration Secret; the server and
+OIDC proxy do not. The initializer also reads the runtime URI for preflight and
+post-upgrade checks. Both URIs must identify the same explicit host/port/database
+with different decoded usernames and `sslmode=verify-full`. Query parameters may
+only be `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword` and
+`application_name`, with no duplicates or empty values. In particular, `host`,
+`user`, `service` or `options` query overrides cannot redirect a checked URI.
+Both roles must use the `public` schema.
+
+Provision these roles and grants through the organization's Cozystack Postgres
+GitOps/bootstrap configuration, with credentials projected through OpenBao; the
+initializer does not create roles or grant privileges. The migrator owns the
+MLflow objects and needs schema CREATE/USAGE, not superuser. The runtime needs
+CONNECT, schema USAGE, SELECT/INSERT/UPDATE/DELETE on application tables and
+USAGE/SELECT on sequences, including appropriate default privileges for newly
+migrated objects. It must be able to read `public.alembic_version`. It must not own
+relations or have database/schema CREATE, superuser, CREATEROLE, CREATEDB,
+REPLICATION or BYPASSRLS, nor membership in predefined `pg_*` roles. The check
+includes transitively reachable role membership, even without automatic inheritance.
+The runtime role is checked in a read-only transaction before any migration and
+again before server startup; the second check also reads the expected schema head.
+Changing privileges later remains a controlled database administration operation.
+
+Use versioned Secret names and roll the Deployment through GitOps for credential
+rotation. In-place environment-variable Secret updates do not refresh running
+processes. Retain the prior configuration and required rollback evidence; never
+work around a rejected role by putting the schema-owner URI in the runtime Secret.
+
+The qualification fixture uses a non-superuser migrator and a separate DML role.
+It verifies real tracking/registry writes and restore reads as that DML role while
+`CREATE TABLE` fails with PostgreSQL SQLSTATE 42501. It rejects a superuser runtime
+and a non-inherited role membership capable of schema creation. These are startup
+privilege checks, not a claim of continuous database-privilege monitoring.

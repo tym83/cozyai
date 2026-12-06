@@ -12,6 +12,7 @@ SPEC = importlib.util.spec_from_file_location("mlflow_migrate", PATH)
 migration = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(migration)
 URI = "postgresql://fixture:never-log-this@db/fixture?sslmode=verify-full"
+RUNTIME_URI = URI.replace('fixture:never-log-this@', 'runtime:never-log-runtime@')
 
 
 class MigrationTests(unittest.TestCase):
@@ -41,12 +42,14 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(connection.commit.call_count, 2)
             listeners[0](None, None, None, None)
             with self.assertRaises(RuntimeError): listeners[0](None, None, None, None)
-        with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI}), \
+        with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI, 'MLFLOW_RUNTIME_STORE_URI': RUNTIME_URI}), \
                 patch.object(migration, 'migration_versions', return_value=pathlib.Path('/reviewed/versions')), \
                 patch.object(migration, 'initialize'), \
+                patch.object(migration, 'verify_runtime') as runtime, \
                 patch.object(migration, 'upgrade', side_effect=upgrade) as run, patch.object(migration.signal, 'alarm') as alarm:
             migration.migrate()
         run.assert_called_once()
+        self.assertEqual([call.args for call in runtime.call_args_list], [(RUNTIME_URI,), (RUNTIME_URI, 'bf29a5ff90ea')])
         self.assertEqual(connection.execute.call_args_list[0].args[0], 'SELECT pg_try_advisory_lock(721843091)')
         engine.connect.assert_called_once()
         engine.dispose.assert_called_once()
@@ -60,17 +63,28 @@ class MigrationTests(unittest.TestCase):
     def test_lock_timeout_never_runs_upgrade(self):
         sql, engine, connection, _ = self.engine()
         connection.execute.return_value.scalar.return_value = False
-        with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI}), \
+        with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI, 'MLFLOW_RUNTIME_STORE_URI': RUNTIME_URI}), \
                 patch.object(migration, 'migration_versions'), \
+                patch.object(migration, 'verify_runtime'), \
                 patch.object(migration.time, 'monotonic', side_effect=[0, 180]), patch.object(migration, 'upgrade') as run:
             with self.assertRaises(TimeoutError): migration.migrate()
         run.assert_not_called()
         engine.dispose.assert_called_once()
 
     def test_tls_and_duplicate_options_fail_before_connect(self):
-        for uri in (URI.replace('verify-full', 'require'), URI + '&sslmode=disable', URI + '&sslmode=', 'sqlite:///fixture', 'postgresql:///fixture?sslmode=verify-full'):
+        for uri in (URI.replace('verify-full', 'require'), URI + '&sslmode=disable', URI + '&sslmode=', URI + '&host=elsewhere', URI + '&options=unsafe', 'sqlite:///fixture', 'postgresql:///fixture?sslmode=verify-full'):
             sql, _, _, _ = self.engine()
-            with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': uri}), \
+            with patch.dict('sys.modules', {'sqlalchemy': sql}), patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': uri, 'MLFLOW_RUNTIME_STORE_URI': RUNTIME_URI}), \
+                    patch.object(migration, 'migration_versions'):
+                with self.assertRaises(ValueError): migration.migrate()
+            sql.create_engine.assert_not_called()
+
+    def test_database_substitution_or_shared_role_fails_before_connect(self):
+        for runtime_uri in (URI, RUNTIME_URI.replace('@db/', '@elsewhere/'), RUNTIME_URI.replace('/fixture?', '/other?'),
+                            RUNTIME_URI.replace('verify-full', 'require'), RUNTIME_URI + '&user=fixture'):
+            sql, _, _, _ = self.engine()
+            with patch.dict('sys.modules', {'sqlalchemy': sql}), \
+                    patch.dict('os.environ', {'MLFLOW_BACKEND_STORE_URI': URI, 'MLFLOW_RUNTIME_STORE_URI': runtime_uri}), \
                     patch.object(migration, 'migration_versions'):
                 with self.assertRaises(ValueError): migration.migrate()
             sql.create_engine.assert_not_called()

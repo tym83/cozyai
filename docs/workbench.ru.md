@@ -73,7 +73,11 @@ Postgres создаётся приложением Cozystack с синхронн
 `backend-uri` с `sslmode=verify-full`, `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`; отдельный CA Secret — `ca.crt`. Артефакты:
 `s3://<бакет-организации>/mlflow`, endpoint S3 — HTTPS. SQLite, локальное хранение,
-MinIO и пароли в values не предусмотрены. Миграции выполняются
+MinIO и пароли в values не предусмотрены. Обязателен отдельный
+`migrationConnectionSecret` с `backend-uri` владельца схемы; runtime-роль имеет
+только права работы с данными. Init проверяет разных пользователей одной базы и
+отвергает привилегированную runtime-роль; права описаны в процедуре миграций.
+Миграции выполняются
 в init-контейнерах с advisory session lock Postgres на том же соединении, что и
 SQL миграции, без переподключения. Проверенные версии и пределы 180/370/380 секунд
 описаны в [процедуре квалификации миграций](workbench-mlflow-migration.ru.md).

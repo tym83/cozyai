@@ -73,6 +73,7 @@ class SessionTests(unittest.TestCase):
                 observed = pool.submit(self.observe, terminate)
                 with patch.object(migration, 'migration_versions', return_value=pathlib.Path(directory)), \
                         patch.object(migration, 'initialize'), \
+                        patch.object(migration, 'verify_runtime'), \
                         patch.dict(os.environ, {'MLFLOW_BACKEND_STORE_URI': self.uri}):
                     if terminate:
                         with self.assertRaises((sa.exc.DBAPIError, sa.exc.PendingRollbackError, RuntimeError)) as failure:
@@ -109,6 +110,7 @@ class SessionTests(unittest.TestCase):
             connection.execute(sa.text('CREATE TABLE migration_probe (id integer)'))
         with patch.object(migration, 'migration_versions', return_value=pathlib.Path('/unused')), \
                 patch.object(migration, 'initialize'), \
+                patch.object(migration, 'verify_runtime'), \
                 patch.object(migration, 'upgrade', side_effect=lose_connection), \
                 patch.dict(os.environ, {'MLFLOW_BACKEND_STORE_URI': self.uri}):
             with self.assertRaisesRegex(sa.exc.StatementError, 'cannot reconnect') as failure:
@@ -129,6 +131,34 @@ class SessionTests(unittest.TestCase):
                 with self.assertRaises(ValueError): migration.migrate()
             with self.engine.connect() as c:
                 self.assertIsNone(c.execute(sa.text("SELECT to_regclass('experiments')")).scalar())
+
+    def test_superuser_cannot_be_used_as_runtime(self):
+        with self.assertRaisesRegex(ValueError, 'must not own or alter schema'):
+            migration.verify_runtime(self.uri)
+        owner_uri = self.uri.replace('fixture:public-migration-fixture@', 'mlflow_migrator:public-migrator-fixture@')
+        with patch.dict(os.environ, {'MLFLOW_BACKEND_STORE_URI': owner_uri, 'MLFLOW_RUNTIME_STORE_URI': self.uri}):
+            with self.assertRaisesRegex(ValueError, 'must not own or alter schema'):
+                migration.migrate()
+        with self.engine.connect() as c:
+            self.assertIsNone(c.execute(sa.text("SELECT to_regclass('experiments')")).scalar())
+
+    def test_noninherited_schema_owner_membership_is_rejected(self):
+        with self.engine.begin() as c:
+            c.execute(sa.text('CREATE ROLE workbench_e2e_schema_writer'))
+            c.execute(sa.text('GRANT CREATE ON SCHEMA public TO workbench_e2e_schema_writer'))
+            c.execute(sa.text('ALTER ROLE mlflow_runtime NOINHERIT'))
+            c.execute(sa.text('GRANT workbench_e2e_schema_writer TO mlflow_runtime'))
+        try:
+            with self.engine.connect() as c:
+                self.assertFalse(c.execute(sa.text("SELECT has_schema_privilege('mlflow_runtime','public','CREATE')")).scalar())
+            with self.assertRaisesRegex(ValueError, 'must not own or alter schema'):
+                migration.verify_runtime(os.environ['MLFLOW_RUNTIME_STORE_URI'])
+        finally:
+            with self.engine.begin() as c:
+                c.execute(sa.text('REVOKE workbench_e2e_schema_writer FROM mlflow_runtime'))
+                c.execute(sa.text('REVOKE CREATE ON SCHEMA public FROM workbench_e2e_schema_writer'))
+                c.execute(sa.text('DROP ROLE workbench_e2e_schema_writer'))
+                c.execute(sa.text('ALTER ROLE mlflow_runtime INHERIT'))
 
 
 if __name__ == '__main__':

@@ -143,3 +143,11 @@ share schema head bf29a5ff90ea, so synthetic DDL and fresh initialization separa
 exercise migration execution. Autocommit failure may retain committed DDL and
 requires backup rollback. This does not qualify S3 restore, Cozystack/AppCluster,
 RPO/RTO or future revisions. See the EN/RU MLflow migration procedure.
+
+The migration and server must use distinct Secret names and distinct DB users on
+the same explicit origin/database. Runtime privilege preflight must create zero
+schema objects when a superuser or privileged membership is supplied. The
+non-superuser migrator must initialize the schema successfully; the separate
+runtime must read/write real tracking and registry data while CREATE TABLE is
+rejected with SQLSTATE 42501. Server/proxy containers receive zero migration
+Secret references. URI query overrides and missing/shared Secrets fail closed.

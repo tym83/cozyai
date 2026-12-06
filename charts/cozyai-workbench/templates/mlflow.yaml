@@ -1,5 +1,7 @@
 {{- if .Values.mlflow.enabled }}
 {{- $m := .Values.mlflow }}
+{{- $migrationSecret := required "MLflow migrationConnectionSecret required" $m.migrationConnectionSecret }}
+{{- if eq $migrationSecret $m.connectionSecret }}{{ fail "MLflow migration and runtime Secrets must differ" }}{{ end }}
 {{- range $image := list $m.image $m.oauthProxyImage }}
 {{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $image) }}{{ fail "MLflow and oauth2-proxy images must be digest pinned" }}{{ end }}
 {{- end }}
@@ -45,6 +47,8 @@ spec:
           command: [python, /etc/workbench-migration/mlflow-migrate.py]
           env:
             - name: MLFLOW_BACKEND_STORE_URI
+              valueFrom: {secretKeyRef: {name: {{ $migrationSecret }}, key: backend-uri}}
+            - name: MLFLOW_RUNTIME_STORE_URI
               valueFrom: {secretKeyRef: {name: {{ $m.connectionSecret }}, key: backend-uri}}
             - {name: PGSSLROOTCERT, value: /etc/workbench/ca.crt}
             - {name: PGSSLMODE, value: verify-full}

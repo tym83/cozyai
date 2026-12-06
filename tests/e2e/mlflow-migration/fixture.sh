@@ -35,28 +35,44 @@ ssl_cert_file = '$fixture/server.crt'
 ssl_key_file = '$fixture/server.key'
 CONFIG
 runuser -u nobody -- "$pgbin/pg_ctl" -D "$fixture/data" -l "$fixture/server.log" -w start >/dev/null
-export MLFLOW_MIGRATION_TEST_URI="postgresql://fixture:public-migration-fixture@127.0.0.1:55449/postgres?sslmode=verify-full&sslrootcert=$fixture/server.crt"
-"$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/qualification.py
-export MLFLOW_DISABLE_TELEMETRY=true
-"$WORKBENCH_MLFLOW_PREVIOUS_PYTHON" tests/e2e/mlflow-migration/records.py seed "$fixture/records.json"
 export PGHOST=127.0.0.1 PGPORT=55449 PGUSER=fixture PGPASSWORD=public-migration-fixture PGSSLMODE=verify-full
 export PGSSLROOTCERT="$fixture/server.crt"
+"$pgbin/psql" -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE mlflow_runtime LOGIN PASSWORD 'public-runtime-fixture';" >/dev/null
+"$pgbin/psql" -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE mlflow_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD 'public-migrator-fixture';" >/dev/null
+grant_runtime() {
+ "$pgbin/psql" -d "$1" -v ON_ERROR_STOP=1 \
+  -c 'GRANT USAGE ON SCHEMA public TO mlflow_runtime;' \
+  -c 'GRANT USAGE, CREATE ON SCHEMA public TO mlflow_migrator;' \
+  -c 'ALTER DEFAULT PRIVILEGES FOR ROLE mlflow_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mlflow_runtime;' \
+  -c 'ALTER DEFAULT PRIVILEGES FOR ROLE mlflow_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO mlflow_runtime;' >/dev/null
+}
+grant_runtime postgres
+export MLFLOW_MIGRATION_TEST_URI="postgresql://fixture:public-migration-fixture@127.0.0.1:55449/postgres?sslmode=verify-full&sslrootcert=$fixture/server.crt"
+export MLFLOW_RUNTIME_STORE_URI="postgresql://mlflow_runtime:public-runtime-fixture@127.0.0.1:55449/postgres?sslmode=verify-full&sslrootcert=$fixture/server.crt"
+"$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/qualification.py
+export MLFLOW_DISABLE_TELEMETRY=true
+export MLFLOW_MIGRATION_TEST_URI="postgresql://mlflow_migrator:public-migrator-fixture@127.0.0.1:55449/postgres?sslmode=verify-full&sslrootcert=$fixture/server.crt"
+"$WORKBENCH_MLFLOW_PREVIOUS_PYTHON" tests/e2e/mlflow-migration/records.py seed "$fixture/records.json"
 "$pgbin/pg_dump" -Fc -d postgres -f "$fixture/previous.dump"
 export MLFLOW_BACKEND_STORE_URI="$MLFLOW_MIGRATION_TEST_URI"
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/parallel_initializers.py
+export MLFLOW_MIGRATION_TEST_URI="$MLFLOW_RUNTIME_STORE_URI"
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/records.py verify "$fixture/records.json"
 # A second serialized upgrade must preserve the same data and revision.
 "$WORKBENCH_MLFLOW_PYTHON" charts/cozyai-workbench/files/mlflow-migrate.py
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/records.py verify "$fixture/records.json"
 "$pgbin/createdb" rollback
 "$pgbin/pg_restore" --exit-on-error --no-owner -d rollback "$fixture/previous.dump"
-export MLFLOW_MIGRATION_TEST_URI="postgresql://fixture:public-migration-fixture@127.0.0.1:55449/rollback?sslmode=verify-full&sslrootcert=$fixture/server.crt"
+export MLFLOW_MIGRATION_TEST_URI="postgresql://mlflow_runtime:public-runtime-fixture@127.0.0.1:55449/rollback?sslmode=verify-full&sslrootcert=$fixture/server.crt"
 "$WORKBENCH_MLFLOW_PREVIOUS_PYTHON" tests/e2e/mlflow-migration/records.py verify "$fixture/records.json"
 echo 'MLflow 3.5.0 to 3.6.0 migration and isolated backup rollback passed'
 "$pgbin/createdb" fresh
-export MLFLOW_MIGRATION_TEST_URI="postgresql://fixture:public-migration-fixture@127.0.0.1:55449/fresh?sslmode=verify-full&sslrootcert=$fixture/server.crt"
+grant_runtime fresh
+export MLFLOW_MIGRATION_TEST_URI="postgresql://mlflow_migrator:public-migrator-fixture@127.0.0.1:55449/fresh?sslmode=verify-full&sslrootcert=$fixture/server.crt"
 export MLFLOW_BACKEND_STORE_URI="$MLFLOW_MIGRATION_TEST_URI"
+export MLFLOW_RUNTIME_STORE_URI="postgresql://mlflow_runtime:public-runtime-fixture@127.0.0.1:55449/fresh?sslmode=verify-full&sslrootcert=$fixture/server.crt"
 "$WORKBENCH_MLFLOW_PYTHON" charts/cozyai-workbench/files/mlflow-migrate.py
+export MLFLOW_MIGRATION_TEST_URI="$MLFLOW_RUNTIME_STORE_URI"
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/records.py seed-current "$fixture/fresh.json"
 "$WORKBENCH_MLFLOW_PYTHON" tests/e2e/mlflow-migration/records.py verify "$fixture/fresh.json"
 echo 'Fresh database initialization and tracking/registry writes passed'
