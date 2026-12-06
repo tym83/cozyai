@@ -80,15 +80,31 @@ node tests/e2e/librechat/fetch-upstream.mjs
 node --test tests/e2e/librechat/identity.test.mjs
 ```
 
-The contract fetches only pinned `oidc.ts`, OAuth expiry helpers and the MIT
-license, verifies SHA-256 before import, and uses integrity-locked npm dependencies.
+The contract fetches pinned OIDC/expiry, final header/environment resolvers,
+their provider/MCP helpers and the MIT license, verifies SHA-256 before import,
+and uses integrity-locked npm dependencies.
 It executes the original token helper functions; only the logging sink is replaced
 with a collector. Tests cover two users, token rotation, the 30-second freshness
 buffer, access/ID distinction, missing contexts and absence of token values in
 captured logs. Changed, oversized and nonprivate source files fail verification.
-These helpers decode already-trusted token context; they are **not JWT signature
-verification**, the complete header resolver, the SDK transport, callback or refresh
-coordinator. Missing expiry metadata is not made authoritative by these tests.
+The original final `resolveConfigHeaders` path also runs with alternating users,
+fresh configurations after token rotation, expired/missing credentials and a
+second-order environment-expansion canary. Missing OpenID credentials raise 401;
+non-OpenID contexts omit the credential header. The constant organization header
+is not replaced by a caller tenant. Within-request resolution is idempotent.
+The provider test barrel uses original exports; only the complete dependency-free
+`isEphemeralAgentId` export is selected from the hash-verified parser module to
+avoid loading unrelated UI/schema dependencies. No resolver logic is replaced.
+
+Resolved configurations contain credentials and must never be cached or shared
+across users or requests: the upstream resolver deliberately treats an already
+resolved map as final. Tests use fresh deep copies for each request and refresh;
+they do not yet qualify the full application's configuration lifecycle or SDK
+transport. These helpers decode already-trusted token context; they are **not JWT
+signature verification**, the callback or complete refresh coordinator. Missing
+expiry metadata is not made authoritative by these tests. An omitted header also
+does not establish SDK fallback behavior; the profile's non-credential API-key
+sentinel must still be rejected by the real gateway in integration acceptance.
 
 `tests/e2e/workbench_chat_sso.py` observes a deployed disposable fixture's initial
 SSO redirect. It makes two fresh HTTPS GETs to `/oauth/openid` within 60 seconds,

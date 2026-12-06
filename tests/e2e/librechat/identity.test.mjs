@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import jwt from 'jsonwebtoken';
-import { verifyUpstream } from './fetch-upstream.mjs';
+import { files, verifyUpstream } from './fetch-upstream.mjs';
 import { buildProfile, noCredential } from '../../../images/workbench-librechat/profile.mjs';
 import { events } from './logger.mjs';
 await verifyUpstream();
-// Register the two explicit dependency mappings only after source verification.
+// Register explicit dependency mappings only after every source is verified.
 await import('./loader.mjs');
 const oidc = await import('./upstream/oidc.ts');
+const { resolveConfigHeaders } = await import('./upstream/headers.ts');
 const { OPENID_EXPIRY_BUFFER_SECONDS: buffer } = await import('./upstream/expiry.ts');
 const now = Math.floor(Date.now() / 1000);
 const profile = buildProfile({ tenant: 'tenant-bank', gatewayOrigin: 'https://gateway.example',
@@ -23,6 +24,68 @@ function user(subject, exp = now + 600) {
       refresh_token: `public-refresh-${subject}`, expires_at: exp,
     } };
 }
+
+function config() {
+  return { configuration: { defaultHeaders: structuredClone(profile.config.endpoints.custom[0].headers) } };
+}
+
+test('native final header resolution keeps fresh request configurations isolated and reuse idempotent', () => {
+  const alice = user('alice');
+  const bob = user('bob');
+  const original = JSON.stringify(profile);
+  const saved = [];
+  for (const caller of [alice, bob, alice, bob]) {
+    const llmConfig = config();
+    resolveConfigHeaders({ llmConfig, user: caller, tenantId: 'untrusted-tenant' });
+    assert.deepEqual(llmConfig.configuration.defaultHeaders, {
+      Authorization: `Bearer ${caller.federatedTokens.access_token}`, 'X-Tenant': 'tenant-bank',
+    });
+    const resolved = llmConfig.configuration.defaultHeaders;
+    resolveConfigHeaders({ llmConfig, user: caller });
+    assert.equal(llmConfig.configuration.defaultHeaders, resolved);
+    saved.push({ llmConfig, token: caller.federatedTokens.access_token });
+  }
+  alice.federatedTokens = user('alice', now + 700).federatedTokens;
+  const rotated = config();
+  resolveConfigHeaders({ llmConfig: rotated, user: alice });
+  assert.equal(rotated.configuration.defaultHeaders.Authorization, `Bearer ${alice.federatedTokens.access_token}`);
+  for (const { llmConfig, token } of saved) {
+    assert.equal(llmConfig.configuration.defaultHeaders.Authorization, `Bearer ${token}`);
+  }
+  assert.equal(JSON.stringify(profile), original);
+});
+
+test('native final header resolution fails expired OpenID credentials and omits absent credentials', () => {
+  for (const caller of [user('alice', now - 1), user('alice', now + buffer),
+    { id: 'local-alice', provider: 'openid', openidId: 'alice' }]) {
+    assert.throws(() => resolveConfigHeaders({ llmConfig: config(), user: caller }),
+      error => error.statusCode === 401);
+  }
+  for (const caller of [undefined, { id: 'local', provider: 'local' }]) {
+    const llmConfig = config();
+    resolveConfigHeaders({ llmConfig, user: caller });
+    assert.deepEqual(llmConfig.configuration.defaultHeaders, { 'X-Tenant': 'tenant-bank' });
+  }
+});
+
+test('native header resolution does not recursively expand user values into environment secrets', () => {
+  process.env.WORKBENCH_PUBLIC_ENV_CANARY = 'public-environment-value';
+  try {
+    const caller = user('alice');
+    caller.name = '${WORKBENCH_PUBLIC_ENV_CANARY}';
+    const llmConfig = config();
+    llmConfig.configuration.defaultHeaders['X-Test-User'] = '{{LIBRECHAT_USER_NAME}}';
+    resolveConfigHeaders({ llmConfig, user: caller });
+    const once = JSON.stringify(llmConfig);
+    assert.equal(once.includes('public-environment-value'), false);
+    resolveConfigHeaders({ llmConfig, user: caller });
+    assert.equal(JSON.stringify(llmConfig), once);
+    const logs = JSON.stringify(events);
+    for (const key of ['access_token', 'id_token', 'refresh_token']) {
+      assert.equal(logs.includes(caller.federatedTokens[key]), false);
+    }
+  } finally { delete process.env.WORKBENCH_PUBLIC_ENV_CANARY; }
+});
 
 test('two users and token rotation resolve independently without emitting refresh or ID tokens', () => {
   const alice = user('alice');
@@ -77,7 +140,7 @@ test('changed, oversized or nonprivate pinned source is rejected before import',
   const path = await mkdtemp(join(tmpdir(), 'workbench-librechat-'));
   const root = pathToFileURL(`${path}/`);
   try {
-    for (const name of ['oidc.ts', 'expiry.ts', 'LICENSE']) {
+    for (const name of Object.keys(files)) {
       await writeFile(new URL(name, root), await readFile(new URL(`./upstream/${name}`, import.meta.url)), {mode: 0o600});
     }
     await verifyUpstream(root);

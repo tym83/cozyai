@@ -239,6 +239,14 @@ and emit zero access/ID/refresh token values into captured logs. Source digest,
 size or permission drift must prevent import. These are helper/configuration gates,
 not proof of a complete login or HTTP request through LibreChat.
 
+The native final header resolver must also preserve the fixed organization header,
+isolate four alternating requests from two users and one subsequent token rotation,
+reject expired/missing OpenID credentials with 401, and omit credentials for two
+non-OpenID contexts. Repeated resolution within a request must not expand user data
+into environment values. Every request uses a fresh deep copy: resolved maps must
+not be reused across requests. SDK fallback and application config lifecycle remain
+integration gates; this source contract does not qualify them.
+
 On a deployed `workbench-e2e-*` fixture run `tests/e2e/workbench_chat_sso.py`.
 Two fresh GETs complete within 60 seconds; both return exactly one 302 Location
 at the configured Keycloak realm, authorization code flow with S256, exact
