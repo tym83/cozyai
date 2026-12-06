@@ -133,8 +133,19 @@ REST and peer transport use TLS; REST requires client certificates. NetworkPolic
 admits REST only from same-namespace pods labelled `ai.aenix.io/qdrant-access:
 "true"` and peer traffic only between these Qdrant pods. Use the read-only key
 for retrieval and the write key only in trusted ingestion jobs. Telemetry and
-unlisted egress are disabled. TCP readiness proves only a listening socket;
-stand acceptance must query `/readyz` and `/cluster` with mTLS and demonstrate
+unlisted egress are disabled. Set `qdrant.healthImage` to the digest of the
+workbench-api image built from this revision and `qdrant.healthTLSSecret` to a
+separate clientAuth identity trusted by Qdrant. This Secret contains `tls.crt`,
+`tls.key` and `ca.crt` (the server trust bundle); it must differ from `tlsSecret`.
+The restricted health container receives only the read-only API key and its own
+certificate. Its exec readiness requests `https://127.0.0.1:6333/readyz` inside
+the same Pod, verifying that Pod’s headless DNS certificate name. It never uses
+the Service, a proxy, redirects or insecure TLS. Each request has a two-second
+deadline; probes run every five seconds and one failure removes Pod readiness.
+Certificate files are reloaded on every probe. API-key environment changes require
+a GitOps rollout. TCP is used only for Qdrant startup, not Pod readiness.
+This gates traffic on Qdrant’s own readiness response;
+stand acceptance must additionally query `/cluster` with mTLS and demonstrate
 quorum recovery. Snapshot export to the organization
 bucket, restore testing and certificate rotation of peer connections remain
 release work; the snapshot staging directory is ephemeral, not a backup.

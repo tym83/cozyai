@@ -82,3 +82,17 @@ Backup/storage/RPO/RTO/rotation receipts проверяются отдельно
 полный здоровый снимок. **0** записей драйвером; outage/TLS/5xx не считаются отзывом.
 CA/writer/ключи шифрования проверяются отдельно.
 [Процедура](../../docs/workbench-qdrant-rotation.ru.md); live fixture NOT RUN.
+
+### S3 Локальная readiness Qdrant
+
+Readiness каждого Pod проверяет собственный HTTPS `/readyz` через loopback,
+с DNS SAN своего Pod, отдельным clientAuth-сертификатом и read-only ключом.
+Дедлайн запроса — **2 секунды**, период — **5 секунд**, **1 ошибка** снимает
+readiness. Открытый TCP-порт сам по себе не даёт готовность. Автоматический
+mTLS-тест отклоняет **9/9** негативных случаев: 503, redirect, 401, чужой SAN,
+нет сертификата клиента, недоверенный CA, нет ключа, отменённый запрос, зависшие заголовки ответа.
+Helm-тесты отклоняют health-образ без digest и отсутствующий либо совпадающий
+с серверным TLS Secret. На AppCluster оставить TCP-порт открытым, вызвать отказ
+`/readyz` и проверить удаление Pod из Service EndpointSlices; затем восстановить
+readiness. Проверить три peer ID через `/cluster`: probe не заменяет тест кворума
+и failover. Транспорт и chart проверяются в CI; live EndpointSlice: NOT RUN.

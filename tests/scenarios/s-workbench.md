@@ -84,3 +84,17 @@ and require a complete healthy snapshot from at least one key on every sampled
 peer. **0** mutations by the driver; **0** outage/TLS/5xx responses accepted as
 revocation. Certificate/writer/encryption-key rotation is outside this drill.
 [Procedure](../../docs/workbench-qdrant-rotation.md); live fixture NOT RUN.
+
+### S3 Qdrant local readiness transport
+
+Each peer's Pod readiness uses its own loopback HTTPS `/readyz` with the Pod DNS
+SAN, a separate clientAuth identity and the reader key. Requests terminate within
+**2 seconds**, probes run every **5 seconds**, and **1 failed probe** removes
+readiness. A listening TCP port alone must never make the Pod ready. The automated
+mTLS test rejects **9/9** negative cases (503, redirect, 401, wrong SAN, missing
+client certificate, untrusted CA, missing key, canceled request, stalled response headers). Helm tests reject
+an unpinned health image or a missing/reused server TLS Secret. On the AppCluster
+fixture, keep Qdrant listening while making `/readyz` fail and verify the Pod leaves
+Service EndpointSlices; restore readiness and verify recovery. Also check all
+three `/cluster` peer IDs: this probe does not replace a quorum/failover drill.
+Builder transport/chart tests run in CI; live EndpointSlice acceptance: NOT RUN.

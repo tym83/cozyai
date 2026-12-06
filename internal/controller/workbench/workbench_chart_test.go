@@ -19,6 +19,40 @@ func TestOrganizationChartSecurity(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	rendered := string(out)
+	foundQdrant := false
+	for document := range strings.SplitSeq(rendered, "\n---") {
+		if !strings.Contains(document, "kind: StatefulSet\n") {
+			continue
+		}
+		var statefulSet appsv1.StatefulSet
+		if err := yaml.Unmarshal([]byte(document), &statefulSet); err != nil {
+			t.Fatal(err)
+		}
+		if statefulSet.Name != "bank-qdrant" {
+			continue
+		}
+		foundQdrant = true
+		containers := statefulSet.Spec.Template.Spec.Containers
+		if len(containers) != 2 || containers[1].Name != "qdrant-health" {
+			t.Fatal("local authenticated readiness container missing")
+		}
+		health := containers[1]
+		if health.ReadinessProbe == nil || health.ReadinessProbe.Exec == nil ||
+			strings.Join(health.ReadinessProbe.Exec.Command, " ") != "/workbench-qdrant-health" ||
+			health.ReadinessProbe.TimeoutSeconds != 3 || health.ReadinessProbe.FailureThreshold != 1 {
+			t.Fatal("Qdrant readiness is not bounded and fail closed")
+		}
+		if len(health.VolumeMounts) != 1 || health.VolumeMounts[0].Name != "health-tls" || !health.VolumeMounts[0].ReadOnly {
+			t.Fatal("health container must only mount its own client identity")
+		}
+		if len(health.Env) != 3 || health.Env[1].Value != "$(POD_NAME).bank-qdrant-headless.tenant-bank.svc" ||
+			health.Env[2].ValueFrom.SecretKeyRef.Key != "read-only-api-key" {
+			t.Fatal("health container must verify its own peer DNS and use only the reader key")
+		}
+	}
+	if !foundQdrant {
+		t.Fatal("Qdrant StatefulSet missing")
+	}
 	foundMLflow := false
 	for document := range strings.SplitSeq(rendered, "\n---") {
 		if !strings.Contains(document, "kind: Deployment\n") {
@@ -47,7 +81,7 @@ func TestOrganizationChartSecurity(t *testing.T) {
 			t.Fatalf("security boundary missing: %s", required)
 		}
 	}
-	for _, override := range []string{"qdrant.replicas=1", "qdrant.image=qdrant:latest", "mlflow.image=mlflow:latest", "mlflow.s3Endpoint=http://s3.example", "mlflow.replicas=1"} {
+	for _, override := range []string{"qdrant.replicas=1", "qdrant.image=qdrant:latest", "qdrant.healthImage=health:latest", "qdrant.healthTLSSecret=", "qdrant.healthTLSSecret=qdrant-tls", "mlflow.image=mlflow:latest", "mlflow.s3Endpoint=http://s3.example", "mlflow.replicas=1"} {
 		t.Run(override, func(t *testing.T) {
 			args := append(append([]string{}, base...), "--set", override)
 			if _, err := exec.CommandContext(t.Context(), "helm", args...).CombinedOutput(); err == nil {

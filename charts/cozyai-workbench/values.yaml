@@ -23,6 +23,8 @@ mlflow:
 qdrant:
   enabled: false
   image: "" # reviewed unprivileged image pinned by digest
+  healthImage: "" # cozyai workbench-api image containing /workbench-qdrant-health, pinned by digest
+  healthTLSSecret: "" # separate clientAuth certificate: tls.crt, tls.key, ca.crt (server trust)
   replicas: 3
   storageClass: "" # organization OpenBao-backed encrypted volumes
   storageSize: 20Gi

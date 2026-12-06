@@ -2,6 +2,8 @@
 {{- $q := .Values.qdrant }}
 {{- $name := printf "%s-qdrant" .Release.Name }}
 {{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $q.image) }}{{ fail "Qdrant image must be digest pinned" }}{{ end }}
+{{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $q.healthImage) }}{{ fail "Qdrant health image must be digest pinned" }}{{ end }}
+{{- if eq $q.tlsSecret $q.healthTLSSecret }}{{ fail "Qdrant health client requires a separate TLS Secret" }}{{ end }}
 {{- if lt (int $q.replicas) 3 }}{{ fail "Qdrant requires at least three peers" }}{{ end }}
 apiVersion: v1
 kind: Service
@@ -70,10 +72,9 @@ spec:
             - name: QDRANT__SERVICE__READ_ONLY_API_KEY
               valueFrom: {secretKeyRef: {name: {{ $q.apiKeySecret }}, key: read-only-api-key}}
           ports: [{name: https, containerPort: 6333}, {name: peer, containerPort: 6335}]
-          # TCP probes do not attest collection/quorum health; the release gate
-          # must query /readyz and /cluster with a client certificate.
+          # Startup only needs the socket. The health container gates Pod readiness
+          # on this same Pod's authenticated HTTPS /readyz, never the Service.
           startupProbe: {tcpSocket: {port: https}, periodSeconds: 5, failureThreshold: 60}
-          readinessProbe: {tcpSocket: {port: https}, periodSeconds: 5}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
           volumeMounts:
@@ -81,7 +82,26 @@ spec:
             - {name: snapshots, mountPath: /qdrant/snapshots}
             - {name: tmp, mountPath: /tmp}
             - {name: tls, mountPath: /etc/qdrant/tls, readOnly: true}
+        - name: qdrant-health
+          image: {{ $q.healthImage | quote }}
+          command: [/workbench-qdrant-health, --wait]
+          env:
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: QDRANT_SERVER_NAME, value: "$(POD_NAME).{{ $name }}-headless.{{ .Release.Namespace }}.svc"}
+            - name: QDRANT_READ_ONLY_API_KEY
+              valueFrom: {secretKeyRef: {name: {{ $q.apiKeySecret }}, key: read-only-api-key}}
+          readinessProbe:
+            exec: {command: [/workbench-qdrant-health]}
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 1
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 64Mi}}
+          volumeMounts:
+            - {name: health-tls, mountPath: /etc/qdrant-health, readOnly: true}
       volumes:
+        - name: health-tls
+          secret: {secretName: {{ required "Qdrant health client TLS Secret required" $q.healthTLSSecret }}}
         - {name: snapshots, emptyDir: {sizeLimit: 5Gi}}
         - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
         - name: tls

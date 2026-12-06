@@ -17,6 +17,8 @@ mlflow:
 qdrant:
   enabled: true
   image: registry.example/qdrant@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  healthImage: registry.example/workbench-api@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  healthTLSSecret: qdrant-health-tls
   replicas: 3
   storageClass: encrypted
   tlsSecret: qdrant-tls
