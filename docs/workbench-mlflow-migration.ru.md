@@ -184,3 +184,30 @@ Chart tracking/registry явно задаёт `MLFLOW_ENABLE_AI_GATEWAY=false` �
 требует явный 501 disabled, сохраняя работоспособность tracking/registry/artifacts.
 Флаг remote assistant сохраняет запрет upstream для forwarded-запросов; это не
 подтверждение проверки всех API MLflow и не удаление localhost assistant.
+
+## Квалификационный образ только для API
+
+Из тестового образа намеренно исключён скомпилированный UI MLflow. Он проверяет
+tracking, черновой registry и artifact API и **не является образом для развёртывания
+MLflow UI**. Apache-2.0 metadata wheel не подтверждает лицензии вложенных JavaScript,
+шрифтов и документации. [Codicons разделяет MIT-код и CC-BY-4.0 content](https://microsoft.github.io/vscode-codicons/);
+[notices Monaco 0.52.2](https://github.com/microsoft/monaco-editor/blob/v0.52.2/ThirdPartyNotices.txt)
+содержат отдельно лицензированные материалы. Production UI остаётся условием выпуска.
+
+`images/workbench-mlflow/qualify_ui.py` принимает только MLflow 3.18.0 и hash точного
+манифеста UI `965c4a75fc914ab7e4a713cdf808f3dc2597614c35a18c10ad48450ba25d2c47`:
+426 файлов, 27 445 774 байта. Добавление, отсутствие или изменение файла, symlink,
+неподдерживаемый тип и превышение лимитов вызывают отказ до удаления. Скрипт
+запускается только в изолированной сборке без работающих приложений. Сначала
+сохраняются все 101 notice-файл и манифест путей/размеров/hash в
+`/usr/share/cozyai/mlflow-ui-exclusion`, затем удаляется `mlflow/server/js/build`.
+Python runtime и исходная лицензия дистрибутива остаются неизменными. Уже имеющийся
+receipt приводит к отказу, а не к молчаливому одобрению повторной сборки.
+
+CI выполняет тесты границ исключения при сборке, затем прежний offline fixture
+на 480 секунд. Корень HTTP должен показать upstream-диагностику отсутствия UI (не более 4 KiB,
+без script/link элементов); `index.html` и URL шрифта возвращают 404,
+а tracking/registry, отказ gateway, подписанный TLS S3 и отзыв credentials — пройти.
+В workshop venv исключение запускается один раз до fixture; для повторения нужен
+свежий build environment с точным закреплённым wheel. Эта узкая трансформация не
+подтверждает лицензии остальных частей образа, OS/Python-зависимостей и production UI.

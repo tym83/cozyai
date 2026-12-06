@@ -64,6 +64,25 @@ def gateway_disabled():
                     raise AssertionError('embedded gateway did not explicitly reject request') from None
 
 
+def ui_absent():
+    # This image qualifies APIs only; it must not serve the unreviewed UI bundle.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open('http://127.0.0.1:55450/', timeout=3) as response:
+        body = response.read(4097)
+        if (response.status != 200 or response.headers.get_content_type() != 'text/plain' or len(body) > 4096
+                or b'Unable to display MLflow UI - landing page (index.html) not found.' not in body
+                or b'<script' in body.lower() or b'<link' in body.lower()):
+            raise AssertionError('expected upstream missing-UI diagnostic')
+    for path in ('/static-files/index.html', '/static-files/static/media/codicon.f6283f7ccaed1249d9eb.ttf'):
+        try:
+            with opener.open('http://127.0.0.1:55450' + path, timeout=3):
+                raise AssertionError('excluded UI was served')
+        except urllib.error.HTTPError as error:
+            with error:
+                if error.code != 404:
+                    raise AssertionError('excluded UI did not return not found') from None
+
+
 def main():
     uri = os.environ['MLFLOW_RUNTIME_STORE_URI']
     url = make_url(uri)
@@ -118,6 +137,7 @@ def main():
             if time.monotonic() >= deadline or observed['info']['run_id'] != expected['run_id']:
                 raise AssertionError('MLflow HTTP fixture mismatch or startup too slow')
             gateway_disabled()
+            ui_absent()
             model = request('/api/2.0/mlflow/model-versions/get?' + urllib.parse.urlencode(
                 {'name': expected['registry']['name'], 'version': '1'}))['model_version']
             if (time.monotonic() >= deadline or model['run_id'] != expected['run_id']

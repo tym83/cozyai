@@ -201,3 +201,32 @@ an explicit 501 disabled response, while tracking/registry and artifacts continu
 to work. The remote-assistant flag retains the upstream prohibition for forwarded
 requests; it is not an assertion that every MLflow API has been reviewed or that
 localhost assistant functionality is removed.
+
+## API-only qualification image
+
+The qualification image deliberately excludes the compiled MLflow UI. Its tested
+contract is tracking, draft registry and artifact APIs; it is **not a deployable
+MLflow UI image**. The full wheel's Apache-2.0 metadata does not establish the
+licenses of bundled JavaScript, fonts and documentation. In particular, upstream
+[Codicons distinguishes MIT code from CC-BY-4.0 content](https://microsoft.github.io/vscode-codicons/),
+and [Monaco 0.52.2 notices](https://github.com/microsoft/monaco-editor/blob/v0.52.2/ThirdPartyNotices.txt)
+include separately licensed material. The complete production UI remains a release gate.
+
+`images/workbench-mlflow/qualify_ui.py` requires MLflow 3.18.0 and the exact compiled
+tree manifest hash `965c4a75fc914ab7e4a713cdf808f3dc2597614c35a18c10ad48450ba25d2c47`:
+426 files, 27,445,774 bytes. Added, missing or modified files, symlinks, unsupported
+file types and inventory overflow fail before removal. The script runs only in an
+isolated build with no application writers. It first preserves all 101 UI notice
+files and a manifest of removed paths/sizes/hashes beneath
+`/usr/share/cozyai/mlflow-ui-exclusion`, then removes `mlflow/server/js/build`.
+Python runtime files and the distribution's original license remain unchanged.
+An existing receipt causes failure rather than silently approving a repeated build.
+
+CI runs the exclusion boundary tests during image build, then the existing offline
+480-second fixture. The HTTP root must show the upstream missing-UI diagnostic (bounded to 4 KiB,
+without script/link elements); `index.html` and the excluded font URL return 404,
+while tracking/registry, gateway denial, signed TLS S3 and credential retirement
+continue passing. In a workshop venv, run the exclusion once before the fixture;
+reinstall the exact pinned wheel into a fresh build environment to repeat exclusion.
+This narrow transformation is not a license approval for the remaining image,
+OS packages, Python dependencies or a future production UI.

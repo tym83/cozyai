@@ -281,3 +281,13 @@ explicit 501 disabled result (two requests), while tracking/registry/S3 checks
 continue passing. A 404, transport failure or successful fallback is not denial
 evidence. Remote assistant remains explicitly disabled; complete assistant/proxy
 and other MLflow HTTP surfaces are separate qualification gates.
+
+### J4 API qualification asset boundary
+
+The MLflow API-only qualification image must remove the exact reviewed UI tree
+(426 files / 27,445,774 bytes / pinned manifest SHA-256), retain all 101 notice
+files and fail closed on source drift, symlinks or inventory overflow. The
+HTTP root must show the bounded upstream missing-UI diagnostic; the static index
+and excluded font return 404; all existing tracking/registry/S3
+and gateway-denial tests still pass within the 480-second fixture. This does not
+qualify a production UI or the full image license inventory.

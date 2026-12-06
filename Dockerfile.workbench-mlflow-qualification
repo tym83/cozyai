@@ -12,6 +12,10 @@ RUN python3 -m venv /work/current && python3 -m venv /work/previous \
     && /work/previous/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/previous.lock
 COPY images/workbench-parser/qualify_numpy.py /work/qualify_numpy.py
 RUN /work/current/bin/python /work/qualify_numpy.py && rm /work/qualify_numpy.py
+COPY images/workbench-mlflow /work/ui-qualification
+RUN /work/current/bin/python -m unittest discover -s /work/ui-qualification -p 'test_*.py' -v \
+    && /work/current/bin/python /work/ui-qualification/qualify_ui.py \
+    && rm -rf /work/ui-qualification
 COPY charts/cozyai-workbench/files/mlflow-migrate.py /work/charts/cozyai-workbench/files/mlflow-migrate.py
 COPY tests/e2e/mlflow-migration /work/tests/e2e/mlflow-migration
 ENV WORKBENCH_PG_ROOT=/ \
