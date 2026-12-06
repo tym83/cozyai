@@ -12,6 +12,7 @@ async function exercise(config) {
   assert.equal(mongoose.version, '8.24.9');
   const { default: schema } = await import('./upstream/message.ts');
   const instance = new mongoose.Mongoose();
+  const observer = new mongoose.Mongoose();
   const collections = [];
   const suffix = randomUUID().replaceAll('-', '');
   const message = (id, user = 'fixture-alice') => ({
@@ -41,13 +42,18 @@ async function exercise(config) {
     }
     const [first, second] = models;
     await first.create(message('baseline'));
+    await observer.connect(config.endpoint, options);
+    const observed = observer.connection.db.collection(first.collection.name);
+    assert.equal(await observed.countDocuments({ messageId: 'baseline' }), 1);
     const session = await instance.startSession();
     try {
       phase = 'commit';
       session.startTransaction();
       await first.create([message('committed')], { session });
       await second.create([message('committed')], { session });
+      assert.equal(await observed.countDocuments({ messageId: 'committed' }), 0);
       await session.commitTransaction();
+      assert.equal(await observed.countDocuments({ messageId: 'committed' }), 1);
       assert.equal(await first.countDocuments({}), 2);
       assert.equal(await second.countDocuments({}), 1);
 
@@ -55,6 +61,7 @@ async function exercise(config) {
       session.startTransaction();
       await first.create([message('aborted')], { session });
       await second.create([message('aborted')], { session });
+      assert.equal(await observed.countDocuments({ messageId: 'aborted' }), 0);
       await session.abortTransaction();
       assert.equal(await first.countDocuments({ messageId: 'aborted' }), 0);
       assert.equal(await second.countDocuments({ messageId: 'aborted' }), 0);
@@ -88,11 +95,12 @@ async function exercise(config) {
     phase = 'cleanup';
     return { scenario: 'J5-document-store-contract', passed: true, schemaRevision: revision,
       mongoose: mongoose.version, collections: 2, commitChecks: 2, abortChecks: 3,
+      separateClientVisibilityChecks: 3,
       applicationHistoryAndACL: 'not_tested', ttlExecution: 'not_tested' };
   } finally {
     try {
       for (const collection of collections) await collection.drop();
-    } finally { await instance.disconnect(); }
+    } finally { await Promise.all([instance.disconnect(), observer.disconnect()]); }
   }
 }
 

@@ -181,3 +181,8 @@ newly created collections. TLS hostname/CA checks are mandatory. See
 [procedure](../../docs/workbench-documentdb-contract.md). This is a storage protocol
 prerequisite, not proof of application authorization, history encryption, TTL
 execution or E5 revocation. Those gates remain independent.
+
+Transaction visibility additionally requires an independent authenticated client:
+**1** visible committed baseline, **0** visible uncommitted rows, **1** row visible
+after commit and **0** rows visible before abort. These three visibility assertions
+do not claim repeatable-read semantics or complete concurrent-write isolation.
