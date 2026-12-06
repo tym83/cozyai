@@ -7,13 +7,15 @@ RUN test "$TARGETARCH" = amd64 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /work
 COPY tests/e2e/mlflow-migration/current.lock tests/e2e/mlflow-migration/previous.lock tests/e2e/mlflow-migration/s3.lock /work/locks/
+COPY images/workbench-parser/qualify_numpy.py /work/qualify_numpy.py
+COPY images/workbench-mlflow /work/ui-qualification
+# Exclude unqualified assets before this install layer is committed. Removing
+# them in a later RUN would still distribute their bytes in the lower layer.
 RUN python3 -m venv /work/current && python3 -m venv /work/previous \
     && /work/current/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/current.lock -r /work/locks/s3.lock \
-    && /work/previous/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/previous.lock
-COPY images/workbench-parser/qualify_numpy.py /work/qualify_numpy.py
-RUN /work/current/bin/python /work/qualify_numpy.py && rm /work/qualify_numpy.py
-COPY images/workbench-mlflow /work/ui-qualification
-RUN /work/current/bin/python -m unittest discover -s /work/ui-qualification -p 'test_*.py' -v \
+    && /work/previous/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/previous.lock \
+    && /work/current/bin/python /work/qualify_numpy.py && rm /work/qualify_numpy.py \
+    && /work/current/bin/python -m unittest discover -s /work/ui-qualification -p 'test_*.py' -v \
     && /work/current/bin/python /work/ui-qualification/qualify_ui.py \
     && rm -rf /work/ui-qualification
 COPY charts/cozyai-workbench/files/mlflow-migrate.py /work/charts/cozyai-workbench/files/mlflow-migrate.py

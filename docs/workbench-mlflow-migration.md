@@ -220,6 +220,9 @@ isolated build with no application writers. It first preserves all 101 UI notice
 files and a manifest of removed paths/sizes/hashes beneath
 `/usr/share/cozyai/mlflow-ui-exclusion`, then removes `mlflow/server/js/build`.
 Python runtime files and the distribution's original license remain unchanged.
+Installation and exclusion run in the same Docker layer, so removed UI and NumPy
+fixture assets are not retained in an earlier image layer. The rollback environment
+uses `mlflow-skinny`, which does not contain the compiled UI.
 An existing receipt causes failure rather than silently approving a repeated build.
 
 CI runs the exclusion boundary tests during image build, then the existing offline
