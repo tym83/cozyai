@@ -8,6 +8,7 @@ mkdir -p "$out"
 export GOFLAGS=${GOFLAGS:--p=2}
 go test -count=1 -json ./internal/security ./internal/posture ./internal/controller/core ./internal/controller/bootstrap ./internal/controller/aisystem ./internal/controller/training > "$out/policy-tests.jsonl" || { cat "$out/policy-tests.jsonl"; exit 1; }
 python3 -m unittest discover -s tools -p 'test_*.py' > "$out/evidence-tests.log" 2>&1
+python3 -m unittest discover -s images/python >> "$out/evidence-tests.log" 2>&1
 for chart in charts/*; do
   [ -f "$chart/Chart.yaml" ] || continue
   name=$(basename "$chart")
