@@ -49,3 +49,11 @@ The output explicitly says `notices_not_license_approval`.
 
 Sources: [CloudNativePG operand images](https://github.com/cloudnative-pg/postgres-containers),
 [container requirements](https://cloudnative-pg.io/docs/current/container_images/).
+
+The Cargo declaration gate accepts only the exact reviewed expressions in
+`licenses.py`. OR choices select an available permissive license; AND clauses
+retain both obligations, including Unicode-3.0. Unknown, missing or restrictive
+expressions stop notice publication. The inventory records both declared and
+selected licenses. This gate covers declarations from the pinned Cargo graph;
+it does not infer licensing of vendored code, system packages or other image
+layers. [OSI lists Unicode-3.0 as approved](https://opensource.org/license/unicode-3.0).

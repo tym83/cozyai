@@ -31,18 +31,21 @@ class NoticeTests(unittest.TestCase):
             with self.assertRaises(ValueError): notices.collect(packages, source, destination)
 
     def test_missing_notice_escaping_path_and_symlink_never_publish_partial_output(self):
-        for mode in ('missing', 'symlink', 'escape', 'identity'):
+        for mode in ('missing', 'symlink', 'escape', 'identity', 'license'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
                 source, crate = root / 'source', root / 'crate'
                 source.mkdir(); crate.mkdir()
                 (source / 'LICENSE').write_text('MIT fixture')
-                package = {'name': 'crate', 'version': '1.0', 'source': 'registry', 'manifest_path': str(crate / 'Cargo.toml')}
+                package = {'name': 'crate', 'version': '1.0', 'license': 'MIT', 'source': 'registry', 'manifest_path': str(crate / 'Cargo.toml')}
                 if mode == 'symlink': (crate / 'LICENSE').symlink_to(source / 'LICENSE')
                 if mode == 'escape':
                     (root / 'private').write_text('outside package')
                     package['license_file'] = '../private'
                 if mode == 'identity': package['name'] = '../escape'
+                if mode == 'license':
+                    (crate / 'LICENSE').write_text('unreviewed license fixture')
+                    package['license'] = 'SSPL-1.0'
                 with self.assertRaises(ValueError): notices.collect({'packages': [package]}, source, root / 'output')
                 self.assertFalse((root / 'output').exists())
                 self.assertEqual(list(root.glob('.notices-*')), [])

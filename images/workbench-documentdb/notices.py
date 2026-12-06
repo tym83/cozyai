@@ -8,6 +8,7 @@ import re
 import tempfile
 
 from prepare import bounded_regular
+from licenses import select
 
 
 def collect(metadata, source, destination, supplements=None):
@@ -24,6 +25,7 @@ def collect(metadata, source, destination, supplements=None):
         stage = pathlib.Path(temporary) / "notices"
         stage.mkdir()
         for package in packages:
+            selected_license = select(package.get("license"))
             identity = package["name"] + "-" + package["version"]
             if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,200}", identity) or identity in identities:
                 raise ValueError("invalid or duplicate package identity")
@@ -85,7 +87,8 @@ def collect(metadata, source, destination, supplements=None):
                 (stage / identity / "SPDX-copyrights.txt").write_bytes(data)
                 entries.append({"path": "SPDX-copyrights.txt", "sha256": hashlib.sha256(data).hexdigest()})
             records.append({"name": package["name"], "version": package["version"], "authors": package.get("authors", []),
-                            "declared_license": package.get("license"), "source": package.get("source"),
+                            "declared_license": package.get("license"), "selected_license": selected_license,
+                            "source": package.get("source"),
                             "supplementary_provenance": provenance, "notices": entries})
         (stage / "inventory.json").write_text(json.dumps({"status": "notices_not_license_approval", "packages": records}, indent=2) + "\n")
         stage.rename(destination)

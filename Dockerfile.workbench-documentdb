@@ -21,6 +21,7 @@ WORKDIR /work
 COPY images/workbench-documentdb/prepare.py /work/prepare.py
 COPY images/workbench-documentdb/build.sh /work/build.sh
 COPY images/workbench-documentdb/notices.py /work/notices.py
+COPY images/workbench-documentdb/licenses.py /work/licenses.py
 COPY images/workbench-documentdb/supplemental-notices /work/supplemental-notices
 RUN curl --fail --location --proto '=https' --proto-redir '=https' \
       https://api.github.com/repos/documentdb/documentdb/tarball/965b6e7ad1c49aefb983a412a3fea0ff637cd7f1 \
