@@ -104,3 +104,10 @@ Pod UIDs, exclusion within **30 s from observed NotReady**, then **2** consecuti
 healthy observations within **300 s** after exclusion. Missing faults, stale
 endpoints, replaced Pods and API outages cannot pass. See the
 [readiness drill](../../docs/workbench-qdrant-readiness.md) for fault timing limits.
+
+Qdrant snapshot placement: rendered StatefulSet must place both completed and
+intermediate snapshots on the existing data PVC, with **0** disk-backed
+`emptyDir` volumes and **0** child mounts overriding those paths. `/tmp` must be
+memory-backed and bounded at **1 GiB**. `TestOrganizationChartSecurity` enforces
+these properties. Live storage encryption and export/restore evidence remain
+separate requirements; local snapshots do not satisfy independent backup.

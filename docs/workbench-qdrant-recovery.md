@@ -57,3 +57,14 @@ Restored ACL timestamps must remain unchanged, including expired ones. Restore
 never grants a fresh lease; run E5 outage/revocation tests and resume current
 source synchronization before authorizing retrieval. Live acceptance is NOT RUN
 without the AppCluster/source/restore fixture.
+
+Snapshot files and intermediate snapshot data are stored under
+`/qdrant/storage/snapshots` and `/qdrant/storage/snapshots_temp` on the existing
+organization data PVC; `/tmp` uses a bounded memory-backed volume. The configured
+StorageClass must actually provide the required encryption; its name alone is
+not evidence. Size the PVC for live data plus concurrent snapshots and temporary
+copies, monitor free capacity, and remove local snapshots only after independently
+verifying the exported backup. These local files share the data volume's failure
+domain and are not an independent backup. On upgrade, export any snapshots from
+the old ephemeral `/qdrant/snapshots` mount before rolling Pods: they are not migrated.
+See [upstream snapshot paths](https://qdrant.tech/documentation/operations/snapshots/).

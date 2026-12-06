@@ -59,6 +59,8 @@ spec:
           env:
             - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
             - {name: QDRANT__TELEMETRY_DISABLED, value: "true"}
+            - {name: QDRANT__STORAGE__SNAPSHOTS_PATH, value: /qdrant/storage/snapshots}
+            - {name: QDRANT__STORAGE__TEMP_PATH, value: /qdrant/storage/snapshots_temp}
             - {name: QDRANT__CLUSTER__ENABLED, value: "true"}
             - {name: QDRANT__CLUSTER__P2P__ENABLE_TLS, value: "true"}
             - {name: QDRANT__SERVICE__ENABLE_TLS, value: "true"}
@@ -79,7 +81,6 @@ spec:
           resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
           volumeMounts:
             - {name: data, mountPath: /qdrant/storage}
-            - {name: snapshots, mountPath: /qdrant/snapshots}
             - {name: tmp, mountPath: /tmp}
             - {name: tls, mountPath: /etc/qdrant/tls, readOnly: true}
         - name: qdrant-health
@@ -102,8 +103,7 @@ spec:
       volumes:
         - name: health-tls
           secret: {secretName: {{ required "Qdrant health client TLS Secret required" $q.healthTLSSecret }}}
-        - {name: snapshots, emptyDir: {sizeLimit: 5Gi}}
-        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Gi}}
         - name: tls
           secret: {secretName: {{ required "Qdrant TLS Secret required" $q.tlsSecret }}}
   volumeClaimTemplates:

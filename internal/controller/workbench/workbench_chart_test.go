@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -37,6 +38,34 @@ func TestOrganizationChartSecurity(t *testing.T) {
 			t.Fatal("local authenticated readiness container missing")
 		}
 		health := containers[1]
+		storagePaths := map[string]string{}
+		for _, variable := range containers[0].Env {
+			storagePaths[variable.Name] = variable.Value
+		}
+		if storagePaths["QDRANT__STORAGE__SNAPSHOTS_PATH"] != "/qdrant/storage/snapshots" ||
+			storagePaths["QDRANT__STORAGE__TEMP_PATH"] != "/qdrant/storage/snapshots_temp" {
+			t.Fatal("snapshot content must stay on the encrypted data PVC")
+		}
+		dataMounted := false
+		for _, mount := range containers[0].VolumeMounts {
+			if mount.Name == "data" && mount.MountPath == "/qdrant/storage" && mount.SubPath == "" {
+				dataMounted = true
+			}
+			if strings.HasPrefix(mount.MountPath, "/qdrant/storage/") || mount.MountPath == "/qdrant/snapshots" {
+				t.Fatal("a separate mount bypasses snapshot PVC storage")
+			}
+		}
+		if !dataMounted || len(statefulSet.Spec.VolumeClaimTemplates) != 1 ||
+			statefulSet.Spec.VolumeClaimTemplates[0].Name != "data" ||
+			statefulSet.Spec.VolumeClaimTemplates[0].Spec.StorageClassName == nil ||
+			*statefulSet.Spec.VolumeClaimTemplates[0].Spec.StorageClassName == "" {
+			t.Fatal("persistent snapshot storage missing")
+		}
+		for _, volume := range statefulSet.Spec.Template.Spec.Volumes {
+			if volume.EmptyDir != nil && volume.EmptyDir.Medium != corev1.StorageMediumMemory {
+				t.Fatal("Qdrant must not spill temporary content to node disk")
+			}
+		}
 		if health.ReadinessProbe == nil || health.ReadinessProbe.Exec == nil ||
 			strings.Join(health.ReadinessProbe.Exec.Command, " ") != "/workbench-qdrant-health" ||
 			health.ReadinessProbe.TimeoutSeconds != 3 || health.ReadinessProbe.FailureThreshold != 1 {
