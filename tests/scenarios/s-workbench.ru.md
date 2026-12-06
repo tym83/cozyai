@@ -118,3 +118,11 @@ failures/server trust errors считаются отзывом клиента: �
 всех **4 маршрутах**. Все сертификаты действительны ещё **>=960 с** при запуске.
 Реальные mTLS-тесты меняют trust и заменяют credential-файлы после загрузки.
 [Протокол](../../docs/workbench-qdrant-tls-rotation.ru.md).
+
+S3 writer key: `workbench_qdrant_writer_rotation.py` требует неизменных reader
+snapshots, завершённого идентичного upsert новым writer и **401/403 старому на
+5 маршрутах** (4 reads + PUT) для **3 peers / 2 серий / 900 с**. Максимум один
+restart **<60 с**, **1 200** попыток PUT, **0** запланированных новых/удалённых
+точек или изменений ACL. Только `workbench_e2e_*` и существующая публичная
+unit-basis proof point. Новый read-only key, отказ reader, только async ack и
+изменение данных не проходят. [Протокол](../../docs/workbench-qdrant-writer-rotation.ru.md); live NOT RUN.

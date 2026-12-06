@@ -119,3 +119,12 @@ API key. **0** HTTP auth failures or server trust errors count as client retirem
 old-client rejection must be an explicit TLS alert on all **4 routes**. All
 certificates remain valid for **>=960 s** at startup. Real mTLS tests switch trust
 and replace credential files after loading. [Protocol](../../docs/workbench-qdrant-tls-rotation.md).
+
+S3 writer-key rotation: `workbench_qdrant_writer_rotation.py` requires unchanged
+reader snapshots plus new-writer completed idempotent upsert and old-writer
+**401/403 on 5 routes** (four reads and PUT), across **3 peers / 2 final rounds /
+900 s**. At most one peer restart **<60 s**, max **1,200** PUT attempts, **0**
+intended new/deleted points or ACL changes. Only `workbench_e2e_*` collections and
+an existing public unit-basis proof point are accepted. A new read-only key,
+reader denial, async-only acknowledgement or changed data cannot pass.
+[Protocol](../../docs/workbench-qdrant-writer-rotation.md); live NOT RUN.
