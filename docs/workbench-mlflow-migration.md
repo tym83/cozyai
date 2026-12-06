@@ -167,8 +167,8 @@ read the seeded run and registry provenance. It then creates a separate public
 experiment/run, writes a parameter through HTTP and reads it back. Responses are
 bounded to 1 MiB with a three-second socket timeout, and the CLI/worker process
 group is terminated during cleanup. All phases fit the original 480-second limit.
-Artifact serving is disabled for this check: OIDC, TLS ingress, S3 transfer,
-rootless container serving and every additional MLflow HTTP API still require
+Artifact serving uses the bounded S3 fixture described below. OIDC, TLS ingress,
+production object storage, rootless container serving and every additional MLflow HTTP API still require
 separate qualification.
 
 The HTTP fixture drops to UID/GID **1000**, matching the chart, with no
@@ -178,3 +178,17 @@ The chart sets HOME/TMPDIR to its `/tmp` volume and disables bytecode writes so 
 provider image's root home is not an implicit requirement. This qualifies the
 server process as an unprivileged user; the live container's read-only filesystem,
 seccomp, storage encryption and network policy remain separate deployment gates.
+
+The extended artifact check uses the same HTTP server in `--serve-artifacts` mode
+and supplies the optional S3 SDK through `s3.lock`: boto3/botocore 1.44.19,
+s3transfer 0.19.3 and jmespath 1.1.0 (Apache-2.0/MIT declarations; notices retained).
+Existing dependency versions remain constrained by `current.lock`. A bounded
+loopback HTTPS wire fixture accepts only the public fixture bucket/prefix and
+validates SigV4 independently with HMAC, timestamp and payload checks. HTTP upload
+and download must preserve the public fixture bytes, create exactly one object,
+and issue signed S3 PUT/GET requests without rejected wire requests. Artifact
+responses are limited to 32 KiB and five-second socket timeouts. The fixture checks
+fixed-length and chunked transfer boundaries, including CRC32 trailers used by the
+SDK. This exercises actual MLflow/S3 SDK transport; it is not a real object-store
+implementation or qualification of Cozystack bucket IAM, durability, backup,
+credential rotation or production redistribution licensing.

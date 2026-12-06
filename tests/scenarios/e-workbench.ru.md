@@ -252,3 +252,16 @@ fixture после promotion реплики. Два независимых кл�
 схемы, методов и helper повторов индексов. Это prerequisite: Keycloak refresh,
 шифрование токенов, TTL-удаление и полный logout приложения не выполняются.
 Подробности — в EN/RU инструкции document-store contract.
+
+### J4: prerequisite транспорта артефактов MLflow
+
+Offline migration fixture запускает настоящий непривилегированный HTTP-сервер
+с S3 artifact proxy. Один публичный артефакт, загруженный через HTTP, должен
+создать ровно один объект в тестовом loopback TLS bucket/prefix; HTTP download
+возвращает исходные байты. Wire fixture независимо проверяет SigV4 scope, подпись,
+timestamp (в пределах 60 с) и payload/checksum; требуется 0 отклонённых wire-запросов
+и наблюдаемые S3 PUT/GET. HTTP-ответ артефакта и wire body ограничены 32 KiB,
+socket timeout артефакта — 5 с. Unit-кейсы отвергают изменение метода/пути/тела/header
+и некорректное/слишком большое chunk framing. Все этапы входят в прежние 480 с
+одноразового fixture. Это SDK/wire prerequisite, а не приёмка реального хранилища
+организации, IAM, durability и ротации.

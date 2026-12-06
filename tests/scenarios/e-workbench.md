@@ -261,3 +261,16 @@ by 120 seconds; both storage probes and promotion remain within 240 seconds.
 Pinned upstream schema/method/index-retry sources are hash-verified before import.
 This prerequisite does not execute Keycloak refresh, token encryption, TTL deletion
 or complete application logout. See the EN/RU document-store contract runbook.
+
+### J4 MLflow artifact transport prerequisite
+
+The offline MLflow migration qualification launches the actual unprivileged HTTP
+server with S3 artifact proxying enabled. One public artifact uploaded through
+HTTP must produce exactly one object in the dedicated loopback TLS bucket/prefix;
+HTTP download must reproduce the exact bytes. The wire fixture independently
+validates SigV4 scope, signature, timestamp (within 60 s) and payload/checksum, with
+zero rejected wire requests and observed S3 PUT/GET. HTTP artifact responses and
+wire bodies are capped at 32 KiB; HTTP artifact socket timeout is 5 s. Unit cases
+reject method/path/body/header corruption and malformed/oversized chunk framing.
+All phases remain inside the existing 480 s disposable fixture. This is an SDK/wire
+prerequisite, not live organization storage/IAM/durability/rotation acceptance.

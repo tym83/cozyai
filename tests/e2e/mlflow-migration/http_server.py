@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 from sqlalchemy.engine import make_url
+from s3_fixture import fixture, ACCESS_KEY, SECRET_KEY, BUCKET
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -34,6 +35,18 @@ def request(path, payload=None):
         return json.loads(body)
 
 
+def artifact_request(path, payload=None):
+    req = urllib.request.Request('http://127.0.0.1:55450' + path, data=payload,
+                                 method='GET' if payload is None else 'PUT',
+                                 headers={'Content-Type': 'application/octet-stream'})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(req, timeout=5) as response:
+        body = response.read(32769)
+        if response.status != 200 or len(body) > 32768:
+            raise AssertionError('artifact HTTP fixture failed')
+        return body
+
+
 def main():
     uri = os.environ['MLFLOW_RUNTIME_STORE_URI']
     url = make_url(uri)
@@ -41,7 +54,8 @@ def main():
             or url.username != 'mlflow_runtime' or url.query.get('sslmode') != 'verify-full'):
         raise ValueError('private runtime fixture required')
     expected = json.loads(pathlib.Path(sys.argv[1]).read_text())
-    with tempfile.TemporaryDirectory(prefix='mlflow-http-fixture-') as directory:
+    with tempfile.TemporaryDirectory(prefix='mlflow-http-fixture-') as directory, \
+            fixture(url.query['sslrootcert'], pathlib.Path(url.query['sslrootcert']).with_name('server.key')) as (objects, calls, failures):
         # Match the chart's unprivileged UID without exposing PostgreSQL's private
         # data directory (owned by the fixture's different database OS user).
         ca = pathlib.Path(directory, 'ca.crt')
@@ -54,11 +68,16 @@ def main():
         environment = {'PATH': os.environ['PATH'], 'HOME': directory, 'TMPDIR': directory,
                        'USER': 'mlflow', 'LOGNAME': 'mlflow', 'PYTHONDONTWRITEBYTECODE': '1',
                        'MLFLOW_BACKEND_STORE_URI': uri, 'MLFLOW_DISABLE_TELEMETRY': 'true',
+                       'MLFLOW_ARTIFACTS_DESTINATION': f's3://{BUCKET}/artifacts',
+                       'MLFLOW_S3_ENDPOINT_URL': 'https://127.0.0.1:55451',
+                       'AWS_ACCESS_KEY_ID': ACCESS_KEY, 'AWS_SECRET_ACCESS_KEY': SECRET_KEY,
+                       'AWS_DEFAULT_REGION': 'us-east-1', 'AWS_CA_BUNDLE': str(ca),
+                       'AWS_EC2_METADATA_DISABLED': 'true',
                        'MLFLOW_SERVER_ENABLE_JOB_EXECUTION': 'false',
                        'MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS': 'false',
                        'MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS': 'false'}
         child = subprocess.Popen([sys.executable, '-m', 'mlflow', 'server', '--host', '127.0.0.1',
-                                  '--port', '55450', '--workers', '1', '--no-serve-artifacts',
+                                  '--port', '55450', '--workers', '1', '--serve-artifacts',
                                   '--allowed-hosts', '127.0.0.1:55450'], env=environment,
                                  cwd=directory, start_new_session=True,
                                  user=1000, group=1000, extra_groups=[], umask=0o077,
@@ -93,6 +112,19 @@ def main():
             stored = request('/api/2.0/mlflow/runs/get?' + urllib.parse.urlencode({'run_id': run_id}))
             if {'key': 'fixture', 'value': 'public'} not in stored['run']['data']['params']:
                 raise AssertionError('HTTP tracking write missing')
+            artifact_uri = run['info']['artifact_uri']
+            if not artifact_uri.startswith('mlflow-artifacts:/'):
+                raise AssertionError('artifact proxy was not selected')
+            artifact_path = '/api/2.0/mlflow-artifacts/artifacts' + urllib.parse.urlsplit(artifact_uri).path + '/fixture.bin'
+            payload = b'public workbench S3 artifact fixture\n'
+            artifact_request(artifact_path, payload)
+            if artifact_request(artifact_path) != payload:
+                raise AssertionError('artifact HTTP readback mismatch')
+            if failures or len(objects) != 1 or list(objects.values()) != [payload] or not {'PUT', 'GET'} <= set(calls):
+                raise AssertionError('TLS signed S3 transport evidence missing')
+        except Exception:
+            print(json.dumps({'s3_methods': calls, 's3_failure_phases': failures, 's3_object_count': len(objects)}), flush=True)
+            raise
         finally:
             try:
                 os.killpg(child.pid, signal.SIGTERM)
@@ -109,7 +141,7 @@ def main():
                     os.killpg(child.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-    print('Actual MLflow HTTP tracking/registry reads and DML-role writes passed')
+    print('Actual MLflow HTTP tracking/registry writes and signed TLS S3 artifact roundtrip passed')
 
 
 if __name__ == '__main__':
