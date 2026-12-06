@@ -32,7 +32,13 @@ install -D -m 0644 /work/source/pg_documentdb_gw_host/target/release/libpg_docum
  /work/output/usr/lib/postgresql/17/lib/pg_documentdb_gw_host.so
 # Freeze the exact runtime package versions selected in this build. The operand
 # and build stage share the same immutable base; no build tools go into runtime.
-dpkg-query -W -f='${binary:Package}=${Version}\n' libbson-1.0-0 libpcre2-8-0 postgresql-17-cron > /work/runtime-packages.txt
+: > /work/runtime-packages.txt
+for package in libbson-1.0-0t64 libpcre2-8-0 postgresql-17-cron; do
+ test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
+ version=$(dpkg-query -W -f='${Version}' "$package")
+ test -n "$version"
+ printf '%s=%s\n' "$package" "$version" >> /work/runtime-packages.txt
+done
 install -D -m 0644 /work/source/LICENSE /work/output/usr/share/doc/cozyai-documentdb/LICENSE
 install -m 0644 /work/source/cozyai-source-receipt.json /work/output/usr/share/doc/cozyai-documentdb/source-receipt.json
 cp /usr/share/doc/libintelrdfpmath-dev/copyright /work/output/usr/share/doc/cozyai-documentdb/intel-decimal-copyright
