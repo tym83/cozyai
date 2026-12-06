@@ -21,7 +21,7 @@ Version: 2.0u3
 Cflags: -I\${includedir}
 Libs: -L\${libdir} -lbidgcc000
 PC
-for component in pg_documentdb_core pg_documentdb; do
+for component in pg_documentdb_core pg_documentdb pg_documentdb_extended_rum; do
  make -C "/work/source/$component" -j2 PG_CONFIG="$pg_config" with_llvm=no
  make -C "/work/source/$component" PG_CONFIG="$pg_config" with_llvm=no DESTDIR=/work/output install
 done

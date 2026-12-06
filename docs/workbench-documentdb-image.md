@@ -57,3 +57,8 @@ expressions stop notice publication. The inventory records both declared and
 selected licenses. This gate covers declarations from the pinned Cargo graph;
 it does not infer licensing of vendored code, system packages or other image
 layers. [OSI lists Unicode-3.0 as approved](https://opensource.org/license/unicode-3.0).
+
+The build also compiles and installs DocumentDB's extended RUM module and both
+RUM core libraries from that same verified source archive. PostgreSQL loads the
+RUM core at startup; checking only the three primary extension/gateway libraries
+is insufficient. CI checks all six libraries and then starts the actual server.

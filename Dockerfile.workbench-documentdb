@@ -36,9 +36,10 @@ RUN apt-get update && xargs -r apt-get install -y --no-install-recommends < /tmp
     && rm -rf /var/lib/apt/lists/* /tmp/runtime-packages.txt
 COPY --from=build /work/output/ /
 RUN test "$(postgres --version | cut -d ' ' -f 3)" = 17.12 \
-    && for component in pg_documentdb_core pg_documentdb pg_documentdb_gw_host; do \
+    && for component in pg_documentdb_core pg_documentdb pg_documentdb_gw_host \
+      pg_documentdb_extended_rum pg_documentdb_extended_rum_core pg_documentdb_extended_rum_core_builtin_rmgr; do \
       test -s "/usr/lib/postgresql/17/lib/$component.so" \
-      && ldd "/usr/lib/postgresql/17/lib/$component.so" > /tmp/documentdb-libraries \
+      && LD_LIBRARY_PATH=/usr/lib/postgresql/17/lib ldd "/usr/lib/postgresql/17/lib/$component.so" > /tmp/documentdb-libraries \
       && ! grep -q 'not found' /tmp/documentdb-libraries || exit 1; \
     done \
     && rm /tmp/documentdb-libraries
