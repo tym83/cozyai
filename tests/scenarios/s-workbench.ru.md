@@ -96,3 +96,9 @@ Helm-тесты отклоняют health-образ без digest и отсут
 `/readyz` и проверить удаление Pod из Service EndpointSlices; затем восстановить
 readiness. Проверить три peer ID через `/cluster`: probe не заменяет тест кворума
 и failover. Транспорт и chart проверяются в CI; live EndpointSlice: NOT RUN.
+
+Исполняемый драйвер `tests/e2e/workbench_qdrant_readiness.py`: **3** разных Pod UID,
+исключение за **30 с от наблюдения NotReady**, затем **2** здоровых наблюдения
+за **300 с** после исключения. Отсутствие отказа, устаревшие endpoints, замена Pod
+и ошибки API не дают успех. Ограничения измерения времени отказа описаны в
+[инструкции](../../docs/workbench-qdrant-readiness.ru.md).

@@ -98,3 +98,9 @@ fixture, keep Qdrant listening while making `/readyz` fail and verify the Pod le
 Service EndpointSlices; restore readiness and verify recovery. Also check all
 three `/cluster` peer IDs: this probe does not replace a quorum/failover drill.
 Builder transport/chart tests run in CI; live EndpointSlice acceptance: NOT RUN.
+
+Executable driver: `tests/e2e/workbench_qdrant_readiness.py` requires **3** distinct
+Pod UIDs, exclusion within **30 s from observed NotReady**, then **2** consecutive
+healthy observations within **300 s** after exclusion. Missing faults, stale
+endpoints, replaced Pods and API outages cannot pass. See the
+[readiness drill](../../docs/workbench-qdrant-readiness.md) for fault timing limits.
