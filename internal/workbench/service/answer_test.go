@@ -3,6 +3,8 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -17,7 +19,7 @@ import (
 )
 
 func TestGroundedAnswerPipeline(t *testing.T) {
-	for _, scenario := range []string{"success", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed", "audit-evidence-failed"} {
+	for _, scenario := range []string{"success", "success-default", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed", "audit-evidence-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			now := time.Now()
 			generated, judged, checks := 0, 0, 0
@@ -105,16 +107,26 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 					return sink.Append(e)
 				})
 			}
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/answer", strings.NewReader(`{"query":"private-question"}`))
+			body := `{"query":"private-question","include_references":true}`
+			if scenario == "success-default" {
+				body = `{"query":"private-question"}`
+			}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/answer", strings.NewReader(body))
 			r.Header.Set("Authorization", "Bearer alice")
 			w := httptest.NewRecorder()
 			server.Handler().ServeHTTP(w, r)
-			if scenario == "success" {
+			if strings.HasPrefix(scenario, "success") {
 				if w.Code != 200 || !strings.Contains(w.Body.String(), "private-answer") || checks != 3 || generated != 1 || judged != 1 {
 					t.Fatalf("status %d checks %d generation %d judge %d: %s", w.Code, checks, generated, judged, w.Body.String())
 				}
 			} else if w.Code == 200 || strings.Contains(w.Body.String(), "private-") {
 				t.Fatalf("unverified answer exposed: %d %s", w.Code, w.Body.String())
+			}
+			if scenario == "success" {
+				assertAnswerProvenance(t, w.Body.Bytes())
+			}
+			if scenario == "success-default" {
+				assertDefaultAnswer(t, w.Body.Bytes())
 			}
 			if scenario == "judge-unavailable" && (w.Code != 502 || !strings.Contains(w.Body.String(), "grounding_unavailable")) {
 				t.Fatal("outage was reported as a grounding decision", w.Code, w.Body.String())
@@ -135,5 +147,30 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 				t.Fatal("cache protection absent")
 			}
 		})
+	}
+}
+
+func assertDefaultAnswer(t *testing.T, body []byte) {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || len(fields) != 2 || fields["answer"] == nil || fields["citations"] == nil {
+		t.Fatal("default answer contract changed")
+	}
+}
+
+func assertAnswerProvenance(t *testing.T, body []byte) {
+	t.Helper()
+	var envelope struct {
+		References    []rag.Reference `json:"references"`
+		KnowledgeBase string          `json:"knowledge_base"`
+	}
+	if json.Unmarshal(body, &envelope) != nil || envelope.KnowledgeBase != "kb" || len(envelope.References) != 2 {
+		t.Fatal("missing complete server provenance")
+	}
+	for i, id := range []string{"c1", "c2"} {
+		digest := sha256.Sum256([]byte("private-source-" + id))
+		if envelope.References[i] != (rag.Reference{ID: id, Document: "doc-" + id, SHA256: hex.EncodeToString(digest[:])}) {
+			t.Fatal("provenance lost uncited inputs or exact content binding")
+		}
 	}
 }

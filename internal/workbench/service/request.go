@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,8 +14,9 @@ import (
 )
 
 type knowledgeInput struct {
-	Query string `json:"query"`
-	Limit int    `json:"limit"`
+	Query             string `json:"query"`
+	Limit             int    `json:"limit"`
+	IncludeReferences bool   `json:"include_references,omitempty"`
 }
 type requestFailure struct {
 	status int
@@ -68,6 +71,19 @@ func (c knowledgeCall) run(ctx context.Context) {
 		return
 	}
 	if c.answerRequested {
+		if c.input.IncludeReferences {
+			refs := make([]rag.Reference, 0, len(chunks))
+			for _, chunk := range chunks {
+				digest := sha256.Sum256([]byte(chunk.Text))
+				refs = append(refs, rag.Reference{ID: chunk.ID, Document: chunk.ACL.Document, SHA256: hex.EncodeToString(digest[:])})
+			}
+			_ = json.NewEncoder(c.writer).Encode(struct {
+				rag.Answer
+				References    []rag.Reference `json:"references"`
+				KnowledgeBase string          `json:"knowledge_base"`
+			}{Answer: answer, References: refs, KnowledgeBase: c.knowledge.Name})
+			return
+		}
 		_ = json.NewEncoder(c.writer).Encode(answer)
 		return
 	}

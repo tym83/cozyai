@@ -51,3 +51,13 @@ from retrieval within 900 seconds, including adapter/request time. Only 403
 counts as source denial; 401/429/5xx/transport failures abort. The receipt reports
 `saved_reference_authorization=passed`, while `history_and_traces=not_tested`
 remains explicit: the driver does not exercise a history UI or stored messages.
+
+To capture complete provenance at generation time, send
+`{"query":"...","include_references":true}` to `/v1/answer`. After the same
+grounding, audit and source-authorization gates, the response includes
+`knowledge_base` and `references` alongside `answer`/`citations`. References cover
+**all** model inputs, including uncited chunks, and are constructed by the server
+from the exact checked text; the model cannot supply them. Without the flag the
+existing answer response stays unchanged. A trusted chat/trace backend must store
+this server response under the applicable content policy; accepting browser-edited
+provenance would defeat the protection. No persistence is added to the RAG service.

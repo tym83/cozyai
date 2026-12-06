@@ -675,6 +675,11 @@ and issues no reusable grant. Consumers must supply the complete trusted stored
 provenance and separately enforce record ownership and content-log-access;
 this endpoint alone does not authorize history decryption. See
 [reference authorization](workbench-reference-authorization.md).
+To capture that complete set, `/v1/answer` accepts optional
+`include_references: true` and adds server-computed `references` and
+`knowledge_base` to the authorized response. References bind every generation
+input, including uncited chunks; the model cannot choose or supply them.
+The default answer response remains `{answer,citations}`.
 
 Knowledge runtime provider configuration lives only in the controller-namespace
 ConfigMap `cozyai-workbench-runtime`, keyed by `<tenant>.json`. Tenant CRs cannot
