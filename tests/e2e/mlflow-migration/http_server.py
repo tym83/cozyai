@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,8 +42,17 @@ def main():
         raise ValueError('private runtime fixture required')
     expected = json.loads(pathlib.Path(sys.argv[1]).read_text())
     with tempfile.TemporaryDirectory(prefix='mlflow-http-fixture-') as directory:
+        # Match the chart's unprivileged UID without exposing PostgreSQL's private
+        # data directory (owned by the fixture's different database OS user).
+        ca = pathlib.Path(directory, 'ca.crt')
+        shutil.copyfile(url.query['sslrootcert'], ca)
+        os.chown(ca, 1000, 1000)
+        ca.chmod(0o400)
+        os.chown(directory, 1000, 1000)
+        uri = url.set(query={**url.query, 'sslrootcert': str(ca)}).render_as_string(hide_password=False)
         # Deliberately exclude PGUSER/PGPASSWORD and the migrator URI from the server.
         environment = {'PATH': os.environ['PATH'], 'HOME': directory, 'TMPDIR': directory,
+                       'USER': 'mlflow', 'LOGNAME': 'mlflow', 'PYTHONDONTWRITEBYTECODE': '1',
                        'MLFLOW_BACKEND_STORE_URI': uri, 'MLFLOW_DISABLE_TELEMETRY': 'true',
                        'MLFLOW_SERVER_ENABLE_JOB_EXECUTION': 'false',
                        'MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS': 'false',
@@ -51,6 +61,7 @@ def main():
                                   '--port', '55450', '--workers', '1', '--no-serve-artifacts',
                                   '--allowed-hosts', '127.0.0.1:55450'], env=environment,
                                  cwd=directory, start_new_session=True,
+                                 user=1000, group=1000, extra_groups=[], umask=0o077,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             deadline = time.monotonic() + 45

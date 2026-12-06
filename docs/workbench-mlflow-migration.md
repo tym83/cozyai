@@ -170,3 +170,11 @@ group is terminated during cleanup. All phases fit the original 480-second limit
 Artifact serving is disabled for this check: OIDC, TLS ingress, S3 transfer,
 rootless container serving and every additional MLflow HTTP API still require
 separate qualification.
+
+The HTTP fixture drops to UID/GID **1000**, matching the chart, with no
+supplementary groups and umask 077. It receives a private temporary home and a
+read-only CA copy; PostgreSQL's private files remain owned by a different OS user.
+The chart sets HOME/TMPDIR to its `/tmp` volume and disables bytecode writes so a
+provider image's root home is not an implicit requirement. This qualifies the
+server process as an unprivileged user; the live container's read-only filesystem,
+seccomp, storage encryption and network policy remain separate deployment gates.

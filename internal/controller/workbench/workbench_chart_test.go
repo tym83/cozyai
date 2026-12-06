@@ -195,6 +195,9 @@ func assertMLflowDatabaseRoles(t *testing.T, deployment appsv1.Deployment) {
 					t.Fatalf("MLflow execution feature %s must be disabled", name)
 				}
 			}
+			if values["HOME"] != "/tmp" || values["TMPDIR"] != "/tmp" || values["PYTHONDONTWRITEBYTECODE"] != "1" {
+				t.Fatal("MLflow writable state must use its temporary mount")
+			}
 		}
 		for _, variable := range container.Env {
 			if variable.ValueFrom == nil || variable.ValueFrom.SecretKeyRef == nil {

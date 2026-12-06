@@ -165,3 +165,5 @@ within 45 seconds using the DML role, then persist/read a public parameter in a 
 fixture run. It receives zero schema-owner/admin credentials. Responses are <=1 MiB,
 requests use a three-second socket timeout; server/worker process groups are retired on all exit paths.
 This offline HTTP gate does not qualify ingress/SSO or artifact transfers.
+The HTTP server process must run as UID/GID 1000 without supplementary groups;
+its home and CA copy are private, and no PostgreSQL administrator files are supplied.

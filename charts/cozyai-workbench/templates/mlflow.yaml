@@ -71,6 +71,9 @@ spec:
             - {name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false"}
             - {name: MLFLOW_SERVER_JOB_ENABLE_PERIODIC_TASKS, value: "false"}
             - {name: MLFLOW_SERVER_ENABLE_CUSTOM_SCORERS, value: "false"}
+            - {name: HOME, value: /tmp}
+            - {name: TMPDIR, value: /tmp}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             - {name: MLFLOW_S3_ENDPOINT_URL, value: {{ $m.s3Endpoint | quote }}}
             - {name: AWS_CA_BUNDLE, value: /etc/workbench/ca.crt}
             - {name: PGSSLROOTCERT, value: /etc/workbench/ca.crt}
