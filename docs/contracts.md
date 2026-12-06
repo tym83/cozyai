@@ -621,3 +621,166 @@ environment variables in Kubernetes. Workload senders require reachable HTTPS an
 authentication. It does not replace the durable audit client or the five-year WORM
 sink. HTTP spans contain fixed operation names and status only. Collector configs
 and backend-specific overlays live in `config/observability`; see `docs/observability.md`.
+## 11. Workbench boundaries (partial implementation)
+
+- `AINotebooks` spec belongs to GitOps/public Kubernetes configuration. Its
+  reconciler exports `Setup(mgr, core.Options)` and is registered in the controller
+  setup slice. It writes only status/finalizer and its UID-owned JupyterHub
+  HelmRelease in the resolved **AppCluster**. Other cluster kinds fail closed.
+- `AIKnowledgeBase` declares source identities, embedding dimensions/model,
+  grounding model/threshold and bounded synchronization cadence. Its reconciler projects provider-approved runtime configuration and creates an
+  index initialization Job plus retrieval runtime. `RetrievalReady` is separate
+  from `Ready`; source ingestion is not yet connected.
+- `internal/workbench` owns reusable retrieval, ingestion and draft-registry
+  functions. It does not import another component's private implementation.
+  Gateway calls use its documented HTTPS OpenAI API and the user's bearer token
+  plus `X-Tenant`. The gateway remains the authority for usage/guardrails.
+- `cmd/workbench-api` runs in an organization app cluster, serves TLS on 8443,
+  and currently exposes `POST /v1/search`, `POST /v1/answer`,
+  `POST /v1/references/authorize` and `/healthz`. Identity comes
+  exclusively from verified OIDC, never client-supplied tenant/group JSON.
+  The workload service port is intentionally separate from management API ports.
+- Qdrant ACL predicates run before vector ranking. Source grants and token group
+  membership expire after 14 minutes; requests last at most 30 seconds. Failed
+  sync never renews a lease. Current source authorization must also govern future
+  history/trace reads; that integration is not yet shipped.
+- MLflow is a draft registry and cannot issue approval. Export creates an
+  immutable signed Model candidate; the catalog scanner computes the authoritative
+  digest. The external AEP `model-approve` handler approves that scanned Model,
+  with `model-promote` remaining a separate operation. No ModelApproval is created
+  by workbench code or inferred from MLflow tags.
+- No workbench configuration tables are added to the platform database. MLflow
+  runtime state belongs in the organization Cozystack Postgres and artifacts in
+  its bucket. Chat, tracing and content policy grants remain open integration work. RAG
+  persists metadata through `internal/audit` before issuing model requests or
+  releasing content; unavailable/full spools fail closed. Two StatefulSet replicas
+  retain independent encrypted-class PVCs and deliver to the public HTTPS AEP
+  `/cozyai` endpoint with an organization token. Delivery is at least once;
+  downstream deduplication uses event IDs. See [workbench.md](workbench.md).
+
+Workbench `/v1/answer` shares the search input and OIDC boundary. Its model names
+and grounding threshold come only from Kubernetes-projected configuration.
+Generation and judging use the user bearer token and X-Tenant. All retrieved
+model-input chunks are reauthorized from Qdrant with all-replica consistency
+between stages and before the buffered result is returned. Source content or
+configuration changes invalidate the result. No history is persisted by this
+endpoint. The writer-only `workbench-index` command creates missing collections
+and mandatory ACL indexes; it never alters mismatched existing schemas or drops
+data. This command is separate from the read-only retrieval runtime.
+
+`POST /v1/references/authorize` checks 1–100 saved `{id,document,sha256}`
+references using current all-replica ACLs and exact content digests. It repeats
+the index check after durable audit persistence, returns 204/no body/no-store,
+and issues no reusable grant. Consumers must supply the complete trusted stored
+provenance and separately enforce record ownership and content-log-access;
+this endpoint alone does not authorize history decryption. See
+[reference authorization](workbench-reference-authorization.md).
+To capture that complete set, `/v1/answer` accepts optional
+`include_references: true` and adds server-computed `references` and
+`knowledge_base` to the authorized response. References bind every generation
+input, including uncited chunks; the model cannot choose or supply them.
+The default answer response remains `{answer,citations}`.
+
+Knowledge runtime provider configuration lives only in the controller-namespace
+ConfigMap `cozyai-workbench-runtime`, keyed by `<tenant>.json`. Tenant CRs cannot
+choose runtime trust/credential parameters. Reader and writer keys must be in
+separate workload Secrets. Resource/collection identity includes the CR UID;
+foreign objects are not adopted. The finalizer removes owned runtime objects,
+retaining namespace, Secrets, volumes and index data. Root Ready requires current retrieval replicas and both ingestion replicas ready
+with completed current-revision inventories and no pending/failed source work. Embedding model/dimensions are immutable.
+
+Workbench answer errors distinguish content decisions from availability:
+`422 {"error":{"code":"answer_not_grounded"}}` means the judge result was
+below threshold or invalid. A transport/upstream failure returns
+`502 {"error":{"code":"grounding_unavailable"}}`. Neither returns partial
+answer content. Judge completions must finish with `stop`, without refusal or
+tool calls, and contain unique, authorized citation IDs.
+
+### Untrusted parser handoff
+
+`internal/workbench/parser` owns per-attempt AppCluster sandbox resources;
+`images/workbench-parser` reads `/input/source.<pdf|docx|html|md>` and atomically
+creates `/output/result.json`. Result schema 1 contains only `attempt`,
+`input_sha256` and `text`, in addition to `schema`. Unknown fields are rejected.
+No source permissions, service keys or user tokens cross into the parser.
+`Runner.Result` requires successful Job completion and fresh trusted source ACLs;
+`ReadResult` binds attempt/digest and preserves the ACL check time. Parsing does
+not authorize embedding/index writes. The source connector must revalidate current
+source version/permissions before passing the document to `rag.Ingest`. The queue
+and source-adapter orchestration of this boundary remain unfinished.
+
+Provider `KnowledgeRuntime.ingestion` entries bind source credentials/group
+mappings to a knowledge name and UID. A nonempty array requires an exact binding
+for every reconciled knowledge CR. Source name/kind/URI/Secret must match the
+provider entry; unknown or substituted identities fail closed. The controller
+prepares a content-addressed immutable migration configuration and AppCluster Job
+with only database DSN/trust credentials, no Kubernetes token. Only JobComplete
+permits subsequent serving; JobFailed wins over conflicting completion. This
+schema-preparation gate does not assert ingestion readiness or deploy workers.
+
+Parser reservations use two fixed coordination.k8s.io/v1 Lease names per knowledge
+UID. The worker creates metadata-only requests; KnowledgeReconciler provisions and
+cleans their AppCluster namespaces. Lease UID and namespace UID are independently
+checked. Controller-owned finalizers protect cleanup, with a ten-minute expiry
+based on API creation time. Namespaced staging rights and exact namespace/runtime
+GET rights are separate grants. No worker namespace or Pod listing is necessary.
+Broker mode disables the worker's namespace-listing orphan reaper. Worker deployment
+is gated on successful schema migration and active request admission. Request admission is installed
+by KnowledgeReconciler: exact worker/slot CREATE, controller-only UPDATE, immutable
+request identity, fail-closed CEL, and 403 rejections. The controller discovers its
+AppCluster principal through SelfSubjectReview, waits for checked policy generation,
+and probes actual enforcement with a dry-run CREATE before processing reservations.
+
+
+Broker-mode parsing uses a single controller-created `session` Pod. Its worker
+Role allows GET/exec of that exact Pod and isolation reads, with no Pod/Job writes.
+The reservation-template version fences old broader grants. Session lifetime is
+300 seconds; the parser subprocess retains its 120-second deadline. Input, parser
+execution and bounded output use private exec streams; namespace/Pod UID and
+isolation are checked before every phase. The direct Job runner remains trusted
+provider-admin tooling, not the broker worker's authority.
+
+
+KnowledgeReconciler deploys two S3 ingestion worker replicas with retained per-Pod
+1-GiB audit spools, explicit credential projections, request-only base RBAC and
+private loopback health probes. Provider configuration/Secret-reference changes
+revoke request authority and drain old Pods before replacement. Withdrawal revokes
+request authority before worker/parser cleanup and retains customer PVCs/Secrets.
+`IngestionRuntimeReady` reflects current worker progress only; overall `Ready`
+remains false pending durable source-synchronization verification.
+
+Notebook credentials: the managed Hub exposes a POST-only, own-user scoped gateway
+access-token endpoint. It refreshes IdP state and rechecks subject/allowed groups;
+refresh tokens and full auth_state never leave Hub. No gateway token is put into
+Pod environment. The mounted synchronous notebook helper fetches credentials per
+request, fixes X-Tenant and gateway origin, rejects redirects and disables automatic
+inference retries. Existing servers require one restart to receive the new scope
+and helper. Scope is `custom:cozyai:gateway-token!user`, not `admin:auth_state`.
+
+Workbench `upload` knowledge sources use the same provider-bound S3 location,
+versioned discovery and authoritative effective group-read probes as `s3` sources.
+The file uploader authenticates directly as the uploading user's source identity;
+it never receives ingestion reader/group credentials or assigns chunk ACLs. Its
+receipt identifies only a versioned SSE-KMS object, not completed indexing. Failed
+writes have unknown outcome and are not automatically replayed or deleted. Source
+bucket policy and audit must enforce the provider-approved landing prefix and key;
+client configuration is not an authorization boundary.
+
+Workbench Confluence Cloud v2 sources bind one exact HTTPS origin and positive
+numeric `spaceID` to `https://<origin>/wiki/api/v2/spaces/<spaceID>` in the declared
+source URI. Provider credentials map distinct effective source identities to the
+approved Keycloak groups. Actual view probes determine inherited access; no
+client-supplied ACL or cached grant bypasses the probes. Only current pages and
+raw storage HTML are supported. Pagination is bounded, durable and generation
+fenced; expired remote cursors restart scanning without deleting committed work
+or renewing ACLs. See `docs/workbench-confluence.md` for provisioning prerequisites
+and limits; attachments and Data Center are outside this connector's protocol.
+
+Workbench SharePoint sources bind a canonical library `listID` and HTTPS site
+`endpoint` to the exact declared URI `<endpoint>/_api/web/lists(guid'<listID>')`.
+Only delegated read-only source users may probe effective groups; app-only tokens
+cannot stand in for user permissions. Actual file reads, including source download
+restrictions, govern ACLs. Numeric item-ID discovery uses durable checkpoints and
+never follows remote continuation/download URLs. Provider identity integration
+must rotate projected delegated tokens before expiry and maintain exact effective
+group-user equivalence. See `docs/workbench-sharepoint.md`.

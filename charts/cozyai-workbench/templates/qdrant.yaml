@@ -1,0 +1,149 @@
+{{- if .Values.qdrant.enabled }}
+{{- $q := .Values.qdrant }}
+{{- $name := printf "%s-qdrant" .Release.Name }}
+{{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $q.image) }}{{ fail "Qdrant image must be digest pinned" }}{{ end }}
+{{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $q.healthImage) }}{{ fail "Qdrant health image must be digest pinned" }}{{ end }}
+{{- if eq $q.tlsSecret $q.healthTLSSecret }}{{ fail "Qdrant health client requires a separate TLS Secret" }}{{ end }}
+{{- if lt (int $q.replicas) 3 }}{{ fail "Qdrant requires at least three peers" }}{{ end }}
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}-headless}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+  ports: [{name: peer, port: 6335, targetPort: peer}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+  ports: [{name: https, port: 6333, targetPort: https}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: {{ $name }}}
+spec:
+  serviceName: {{ $name }}-headless
+  replicas: {{ $q.replicas }}
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+      containers:
+        - name: qdrant
+          image: {{ $q.image | quote }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              peer="https://${POD_NAME}.{{ $name }}-headless.{{ .Release.Namespace }}.svc:6335"
+              if [ "${POD_NAME}" = "{{ $name }}-0" ]; then
+                exec /qdrant/qdrant --uri "$peer"
+              else
+                exec /qdrant/qdrant --uri "$peer" --bootstrap "https://{{ $name }}-0.{{ $name }}-headless.{{ .Release.Namespace }}.svc:6335"
+              fi
+          env:
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: QDRANT__TELEMETRY_DISABLED, value: "true"}
+            - {name: QDRANT__STORAGE__SNAPSHOTS_PATH, value: /qdrant/storage/snapshots}
+            - {name: QDRANT__STORAGE__TEMP_PATH, value: /qdrant/storage/snapshots_temp}
+            - {name: QDRANT__CLUSTER__ENABLED, value: "true"}
+            - {name: QDRANT__CLUSTER__P2P__ENABLE_TLS, value: "true"}
+            - {name: QDRANT__SERVICE__ENABLE_TLS, value: "true"}
+            - {name: QDRANT__SERVICE__VERIFY_HTTPS_CLIENT_CERTIFICATE, value: "true"}
+            - {name: QDRANT__TLS__CERT, value: /etc/qdrant/tls/tls.crt}
+            - {name: QDRANT__TLS__KEY, value: /etc/qdrant/tls/tls.key}
+            - {name: QDRANT__TLS__CA_CERT, value: /etc/qdrant/tls/ca.crt}
+            - {name: QDRANT__TLS__CERT_TTL, value: "300"}
+            - name: QDRANT__SERVICE__API_KEY
+              valueFrom: {secretKeyRef: {name: {{ required "Qdrant key Secret required" $q.apiKeySecret }}, key: api-key}}
+            - name: QDRANT__SERVICE__READ_ONLY_API_KEY
+              valueFrom: {secretKeyRef: {name: {{ $q.apiKeySecret }}, key: read-only-api-key}}
+          ports: [{name: https, containerPort: 6333}, {name: peer, containerPort: 6335}]
+          # Startup only needs the socket. The health container gates Pod readiness
+          # on this same Pod's authenticated HTTPS /readyz, never the Service.
+          startupProbe: {tcpSocket: {port: https}, periodSeconds: 5, failureThreshold: 60}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /qdrant/storage}
+            - {name: tmp, mountPath: /tmp}
+            - {name: tls, mountPath: /etc/qdrant/tls, readOnly: true}
+        - name: qdrant-health
+          image: {{ $q.healthImage | quote }}
+          command: [/workbench-qdrant-health, --wait]
+          env:
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: QDRANT_SERVER_NAME, value: "$(POD_NAME).{{ $name }}-headless.{{ .Release.Namespace }}.svc"}
+            - name: QDRANT_READ_ONLY_API_KEY
+              valueFrom: {secretKeyRef: {name: {{ $q.apiKeySecret }}, key: read-only-api-key}}
+          readinessProbe:
+            exec: {command: [/workbench-qdrant-health]}
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 1
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 64Mi}}
+          volumeMounts:
+            - {name: health-tls, mountPath: /etc/qdrant-health, readOnly: true}
+      volumes:
+        - name: health-tls
+          secret: {secretName: {{ required "Qdrant health client TLS Secret required" $q.healthTLSSecret }}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Gi}}
+        - name: tls
+          secret: {secretName: {{ required "Qdrant TLS Secret required" $q.tlsSecret }}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ required "encrypted storageClass required" $q.storageClass }}
+        resources: {requests: {storage: {{ $q.storageSize }}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{ $name }}}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $name }}}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+      ports: [{port: 6335, protocol: TCP}]
+    - from:
+        - podSelector:
+            matchLabels: {ai.aenix.io/qdrant-access: "true"}
+      ports: [{port: 6333, protocol: TCP}]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: qdrant}
+      ports: [{port: 6335, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $q.dnsNamespace }}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+{{- end }}

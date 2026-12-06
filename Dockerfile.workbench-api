@@ -1,0 +1,17 @@
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /workbench-api ./cmd/workbench-api
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /workbench-index ./cmd/workbench-index
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /workbench-ingest ./cmd/workbench-ingest
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /workbench-qdrant-health ./cmd/workbench-qdrant-health
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /workbench-api /workbench-api
+COPY --from=build /workbench-index /workbench-index
+COPY --from=build /workbench-ingest /workbench-ingest
+COPY --from=build /workbench-qdrant-health /workbench-qdrant-health
+USER 65532:65532
+ENTRYPOINT ["/workbench-api"]

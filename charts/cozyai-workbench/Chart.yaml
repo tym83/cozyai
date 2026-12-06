@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cozyai-workbench
+version: 0.1.0
+appVersion: 0.1.0
+description: Organization application-cluster MLflow tracking and draft registry
+type: application

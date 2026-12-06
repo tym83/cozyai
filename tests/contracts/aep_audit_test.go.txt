@@ -206,20 +206,20 @@ func verifyGuardrailsWORM(t *testing.T, events []Event) {
 	defer cancel()
 	bucket := fmt.Sprintf("guardrails-audit-%d", time.Now().UnixNano())
 	if err = s3.MakeBucket(ctx, bucket, minio.MakeBucketOptions{ObjectLocking: true}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("create Object Lock bucket: %v", err)
 	}
 	mode, days, unit := minio.Compliance, uint(1), minio.Days
 	if err = s3.SetObjectLockConfig(ctx, bucket, &mode, &days, &unit); err != nil {
-		t.Fatal(err)
+		t.Fatalf("set default COMPLIANCE retention: %v", err)
 	}
 	archive := S3{Store: &objectstore.Store{Client: s3, Bucket: bucket, Prefix: "audit"}}
 	if err = archive.Send(ctx, events); err != nil {
-		t.Fatal(err)
+		t.Fatalf("write audit archive: %v", err)
 	}
 	var objects []minio.ObjectInfo
 	for object := range s3.ListObjects(ctx, bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
 		if object.Err != nil {
-			t.Fatal(object.Err)
+			t.Fatalf("list archive versions: %v", object.Err)
 		}
 		objects = append(objects, object)
 	}
@@ -240,7 +240,7 @@ func verifyGuardrailsWORM(t *testing.T, events []Event) {
 	}
 	// S3 allows a new version at the same key; the protected version must survive.
 	if _, err = s3.PutObject(ctx, bucket, object.Key, strings.NewReader("tampered"), 8, minio.PutObjectOptions{}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("write tampered replacement: %v", err)
 	}
 	original, err := s3.GetObject(ctx, bucket, object.Key, minio.GetObjectOptions{VersionID: object.VersionID})
 	if err != nil {
@@ -249,7 +249,7 @@ func verifyGuardrailsWORM(t *testing.T, events []Event) {
 	payload, err := io.ReadAll(original)
 	original.Close()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read protected archive version: %v", err)
 	}
 	if !bytes.Equal(payload, JSONL(events)) {
 		t.Fatal("protected archive version changed")

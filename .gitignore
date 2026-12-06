@@ -4,3 +4,6 @@
 .DS_Store
 
 __pycache__/
+
+/tests/e2e/librechat/upstream/
+/tests/e2e/librechat/node_modules/

@@ -7,3 +7,5 @@ Status: under active development.
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).
+
+Workbench implementation status and setup: [workbench](docs/workbench.md).
