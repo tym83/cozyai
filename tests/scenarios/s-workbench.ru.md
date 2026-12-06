@@ -111,3 +111,10 @@ readiness. Проверить три peer ID через `/cluster`: probe не �
 Это проверяет `TestOrganizationChartSecurity`. Фактическое шифрование хранилища
 и экспорт/восстановление требуют отдельных подтверждений; локальные снимки
 не заменяют независимую резервную копию.
+
+S3 mTLS: `workbench_qdrant_tls_rotation.py` использует пороги **3 peers / 900 с /
+2 финальные серии / <60 с одного restart** с неизменным API key. **0** HTTP auth
+failures/server trust errors считаются отзывом клиента: нужен явный TLS alert на
+всех **4 маршрутах**. Все сертификаты действительны ещё **>=960 с** при запуске.
+Реальные mTLS-тесты меняют trust и заменяют credential-файлы после загрузки.
+[Протокол](../../docs/workbench-qdrant-tls-rotation.ru.md).

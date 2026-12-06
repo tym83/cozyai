@@ -112,3 +112,10 @@ intermediate snapshots on the existing data PVC, with **0** disk-backed
 memory-backed and bounded at **1 GiB**. `TestOrganizationChartSecurity` enforces
 these properties. Live storage encryption and export/restore evidence remain
 separate requirements; local snapshots do not satisfy independent backup.
+
+S3 mTLS client retirement: `workbench_qdrant_tls_rotation.py` uses the same
+**3-peer / 900 s / 2 final rounds / <60 s single restart** gate with an unchanged
+API key. **0** HTTP auth failures or server trust errors count as client retirement;
+old-client rejection must be an explicit TLS alert on all **4 routes**. All
+certificates remain valid for **>=960 s** at startup. Real mTLS tests switch trust
+and replace credential files after loading. [Protocol](../../docs/workbench-qdrant-tls-rotation.md).

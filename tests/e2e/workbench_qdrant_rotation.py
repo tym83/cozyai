@@ -58,6 +58,9 @@ class Probe:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                                  urllib.request.HTTPSHandler(context=context))
 
+    def open_request(self, kind, request):
+        return self.opener.open(request, timeout=15)
+
     def read(self, peer, kind, suffix, body):
         if peer not in self.config["peers"] or (suffix, body) not in OPERATIONS:
             raise ValueError("unapproved read operation")
@@ -67,7 +70,7 @@ class Probe:
                                          method="GET" if body is None else "POST",
                                          headers={"api-key": self.keys[kind], "Content-Type": "application/json"})
         try:
-            with self.opener.open(request, timeout=15) as response:
+            with self.open_request(kind, request) as response:
                 if response.status != 200:
                     raise ValueError("invalid peer response")
                 raw = response.read(8 * 1024 * 1024 + 1)
