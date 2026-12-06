@@ -1,0 +1,74 @@
+# Qualification candidate: publication remains gated on the complete dependency review.
+FROM docker.io/library/rust:1.97.0-slim-trixie@sha256:686a437ead83701e8f871e66e838c3ec55f46b5fc235b025756396ac823bdc51 AS rust
+FROM ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:1c5cf41945f978ab5d0147b48f73f5b39baa06c6c7e369726a25645c69db834f AS build
+USER root
+ARG TARGETARCH
+RUN test "$TARGETARCH" = amd64
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+ENV PATH=/usr/local/cargo/bin:/usr/lib/postgresql/17/bin:$PATH \
+    RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo CARGO_BUILD_JOBS=2 \
+    LIBCLANG_PATH=/usr/lib/llvm-19/lib
+# Match the PostgreSQL headers to the immutable operand image. A missing package
+# version fails the build; never silently upgrade the image's database binary.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential clang-19 libclang-19-dev llvm-19-dev pkg-config python3 curl ca-certificates \
+      libicu-dev libbson-dev libpcre2-dev libintelrdfpmath-dev libssl-dev \
+      "postgresql-server-dev-17=$(dpkg-query -W -f='${Version}' postgresql-17)" \
+      postgresql-17-cron \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
+COPY images/workbench-documentdb/prepare.py /work/prepare.py
+COPY images/workbench-documentdb/build.sh /work/build.sh
+COPY images/workbench-documentdb/notices.py /work/notices.py
+COPY images/workbench-documentdb/supplemental-notices /work/supplemental-notices
+RUN curl --fail --location --proto '=https' --proto-redir '=https' \
+      https://api.github.com/repos/documentdb/documentdb/tarball/965b6e7ad1c49aefb983a412a3fea0ff637cd7f1 \
+      --output /work/source.tar.gz \
+    && python3 /work/prepare.py --archive /work/source.tar.gz --destination /work/source \
+    && sh /work/build.sh
+
+FROM ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:1c5cf41945f978ab5d0147b48f73f5b39baa06c6c7e369726a25645c69db834f AS runtime
+USER root
+COPY --from=build /work/runtime-packages.txt /tmp/runtime-packages.txt
+RUN apt-get update && xargs -r apt-get install -y --no-install-recommends < /tmp/runtime-packages.txt \
+    && rm -rf /var/lib/apt/lists/* /tmp/runtime-packages.txt
+COPY --from=build /work/output/ /
+RUN test "$(postgres --version | cut -d ' ' -f 3)" = 17.12 \
+    && for component in pg_documentdb_core pg_documentdb pg_documentdb_gw_host; do \
+      test -s "/usr/lib/postgresql/17/lib/$component.so" \
+      && ldd "/usr/lib/postgresql/17/lib/$component.so" > /tmp/documentdb-libraries \
+      && ! grep -q 'not found' /tmp/documentdb-libraries || exit 1; \
+    done \
+    && rm /tmp/documentdb-libraries
+USER 26
+
+# Test tooling stays out of the runtime stage. All fixture network downloads
+# happen during build; execute the actual promotion/contract with --network=none.
+FROM runtime AS qualification
+USER root
+WORKDIR /work
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv openssl util-linux curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /work/source/pg_documentdb/pg_documentdb.so /work/source/pg_documentdb/pg_documentdb.so
+COPY --from=build /work/source/pg_documentdb_gw_host/target/release/libpg_documentdb_gw_host.so /work/host-library.so
+COPY images/workbench-documentdb/fixture-requirements.lock /work/fixture-requirements.lock
+RUN python3 -m venv /work/fixture-venv \
+    && /work/fixture-venv/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/fixture-requirements.lock
+RUN curl --fail --location --proto '=https' --proto-redir '=https' \
+      https://nodejs.org/dist/v24.12.0/node-v24.12.0-linux-x64.tar.xz --output /work/node.tar.xz \
+    && echo 'bdebee276e58d0ef5448f3d5ac12c67daa963dd5e0a9bb621a53d1cefbc852fd  /work/node.tar.xz' | sha256sum -c - \
+    && python3 -c "import tarfile; tarfile.open('/work/node.tar.xz').extractall('/opt', filter='data')" \
+    && rm /work/node.tar.xz
+ENV PATH=/opt/node-v24.12.0-linux-x64/bin:$PATH
+COPY tests/e2e/documentdb /work/contract
+RUN cd /work/contract && npm ci --ignore-scripts && node fetch-upstream.mjs
+ENV WORKBENCH_PG_ROOT=/ \
+    WORKBENCH_DOCDB_SOURCE=/work/source \
+    WORKBENCH_DOCDB_HOST_LIBRARY=/work/host-library.so \
+    WORKBENCH_PYTHON=/work/fixture-venv/bin/python \
+    WORKBENCH_NODE_MODULES=/work/contract/node_modules \
+    WORKBENCH_LIBRECHAT_SCHEMA_DIR=/work/contract/upstream
+CMD ["timeout", "240", "sh", "/work/contract/host_fixture.sh"]
+
+FROM runtime AS final

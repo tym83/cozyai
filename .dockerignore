@@ -1,3 +1,8 @@
 .git
 bin
 dist
+
+.workbench-*
+**/__pycache__
+tests/e2e/documentdb/node_modules
+tests/e2e/documentdb/upstream

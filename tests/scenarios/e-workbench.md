@@ -200,3 +200,10 @@ promoted hosted gateway with its **120 s** deadline. This is a startup/promotion
 prerequisite, not split-brain, operator HA or full LibreChat acceptance.
 
 Driver: `timeout 240 sh tests/e2e/documentdb/host_fixture.sh`; [fixture inputs](../../docs/workbench-documentdb-source.md).
+
+The image qualification job runs the same J5 prerequisite against
+`Dockerfile.workbench-documentdb`'s `qualification` target with no external
+network, **2 CPUs**, **3 GiB** memory and a **240 s** whole-fixture deadline.
+The independently enforced Mongoose deadline remains **120 s**. Require zero
+missing runtime shared libraries and successful cleanup; no upstream schema
+fetch is permitted during execution. See [image qualification](../../docs/workbench-documentdb-image.md).

@@ -15,7 +15,10 @@ assert pymongo.version == '4.20.2', 'pinned PyMongo required'
 sockets=[]
 try:
  for port in (55439,55440,55441,55442):
-  listener=socket.socket();sockets.append(listener);listener.bind(('127.0.0.1',port))
+  listener=socket.socket();sockets.append(listener)
+  # A completed earlier fixture may leave TIME_WAIT sockets, not listeners.
+  listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+  listener.bind(('127.0.0.1',port));listener.listen(1)
 finally:
  for listener in sockets:listener.close()
 PYCODE
@@ -154,5 +157,10 @@ mkdir "$fixture/contract"
 cp "$script_dir/config.mjs" "$script_dir/fetch-upstream.mjs" "$script_dir/probe.mjs" "$script_dir/package.json" "$fixture/contract/"
 cd "$fixture/contract"
 ln -s "$WORKBENCH_NODE_MODULES" node_modules
-node fetch-upstream.mjs
+if [ -n "${WORKBENCH_LIBRECHAT_SCHEMA_DIR:-}" ]; then
+ mkdir upstream
+ cp -a "$WORKBENCH_LIBRECHAT_SCHEMA_DIR/." upstream/
+else
+ node fetch-upstream.mjs
+fi
 node --import tsx probe.mjs --config "$fixture/mongoose.json"

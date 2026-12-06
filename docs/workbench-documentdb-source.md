@@ -129,3 +129,8 @@ three immutable/hash-checked LibreChat schema/license files, stores contract fil
 inside its temporary directory, and cleans up both PostgreSQL instances. A hard
 kill still requires operator cleanup. This controlled promotion is not an
 AppCluster/operator failover, concurrent-load or split-brain acceptance result.
+
+For an offline fixture, set `WORKBENCH_LIBRECHAT_SCHEMA_DIR` to a prepared directory
+containing the three pinned upstream files. They are copied into the temporary
+fixture and verified again before import; this suppresses the source download.
+The qualification image uses this mode with network disabled.

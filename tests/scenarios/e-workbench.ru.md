@@ -193,3 +193,10 @@ committed-записей, **0** aborted-записей и успешная но�
 split-brain, HA оператора или полная приёмка LibreChat.
 
 Driver: `timeout 240 sh tests/e2e/documentdb/host_fixture.sh`; [параметры fixture](../../docs/workbench-documentdb-source.ru.md).
+
+CI квалификации образа выполняет тот же prerequisite J5 на target `qualification`
+из `Dockerfile.workbench-documentdb`: без внешней сети, **2 CPU**, **3 GiB** памяти,
+дедлайн всего fixture **240 с**. Независимый дедлайн Mongoose остаётся **120 с**.
+Требуются отсутствие недостающих динамических библиотек и успешная очистка;
+загрузка схем upstream во время выполнения запрещена. См.
+[квалификацию образа](../../docs/workbench-documentdb-image.ru.md).

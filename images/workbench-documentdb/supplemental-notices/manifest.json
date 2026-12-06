@@ -1,0 +1,182 @@
+{
+  "nacelle-0.3.1": {
+    "files": [
+      {
+        "name": "nacelle.txt",
+        "role": "upstream_license",
+        "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+        "source": "https://raw.githubusercontent.com/microsoft/nacelle/acb9d62a9c13f890b52a554cb3abafce245d6524/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "acb9d62a9c13f890b52a554cb3abafce245d6524"
+  },
+  "nacelle-codec-0.3.1": {
+    "files": [
+      {
+        "name": "nacelle.txt",
+        "role": "upstream_license",
+        "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+        "source": "https://raw.githubusercontent.com/microsoft/nacelle/acb9d62a9c13f890b52a554cb3abafce245d6524/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "acb9d62a9c13f890b52a554cb3abafce245d6524"
+  },
+  "nacelle-core-0.3.1": {
+    "files": [
+      {
+        "name": "nacelle.txt",
+        "role": "upstream_license",
+        "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+        "source": "https://raw.githubusercontent.com/microsoft/nacelle/acb9d62a9c13f890b52a554cb3abafce245d6524/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "acb9d62a9c13f890b52a554cb3abafce245d6524"
+  },
+  "nacelle-openssl-0.3.1": {
+    "files": [
+      {
+        "name": "nacelle.txt",
+        "role": "upstream_license",
+        "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+        "source": "https://raw.githubusercontent.com/microsoft/nacelle/acb9d62a9c13f890b52a554cb3abafce245d6524/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "acb9d62a9c13f890b52a554cb3abafce245d6524"
+  },
+  "nacelle-tcp-0.3.1": {
+    "files": [
+      {
+        "name": "nacelle.txt",
+        "role": "upstream_license",
+        "sha256": "d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb",
+        "source": "https://raw.githubusercontent.com/microsoft/nacelle/acb9d62a9c13f890b52a554cb3abafce245d6524/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "acb9d62a9c13f890b52a554cb3abafce245d6524"
+  },
+  "pathsearch-0.2.0": {
+    "files": [
+      {
+        "name": "pathsearch.txt",
+        "role": "upstream_license",
+        "sha256": "43c331652dc60152fd33c03ccf9e1445a64498a840e1a1966e759d246859869d",
+        "source": "https://raw.githubusercontent.com/wez/wzsh/b91fa4e4b3aaefa9bcc9cbf9e90e820e82f48449/LICENSE.md"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "b91fa4e4b3aaefa9bcc9cbf9e90e820e82f48449"
+  },
+  "pgrx-0.16.0": {
+    "files": [
+      {
+        "name": "pgrx.txt",
+        "role": "upstream_license",
+        "sha256": "074f7499b019ffe4bc37b61842f709ccd8bf9800c456e6a2d14f0353c4973fe3",
+        "source": "https://raw.githubusercontent.com/pgcentralfoundation/pgrx/a7a95bf0a96376e9610271349bc20c780bd10955/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "a7a95bf0a96376e9610271349bc20c780bd10955"
+  },
+  "pgrx-bindgen-0.16.0": {
+    "files": [
+      {
+        "name": "pgrx.txt",
+        "role": "upstream_license",
+        "sha256": "074f7499b019ffe4bc37b61842f709ccd8bf9800c456e6a2d14f0353c4973fe3",
+        "source": "https://raw.githubusercontent.com/pgcentralfoundation/pgrx/a7a95bf0a96376e9610271349bc20c780bd10955/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "a7a95bf0a96376e9610271349bc20c780bd10955"
+  },
+  "pgrx-macros-0.16.0": {
+    "files": [
+      {
+        "name": "pgrx.txt",
+        "role": "upstream_license",
+        "sha256": "074f7499b019ffe4bc37b61842f709ccd8bf9800c456e6a2d14f0353c4973fe3",
+        "source": "https://raw.githubusercontent.com/pgcentralfoundation/pgrx/a7a95bf0a96376e9610271349bc20c780bd10955/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "a7a95bf0a96376e9610271349bc20c780bd10955"
+  },
+  "pgrx-pg-config-0.16.0": {
+    "files": [
+      {
+        "name": "pgrx.txt",
+        "role": "upstream_license",
+        "sha256": "074f7499b019ffe4bc37b61842f709ccd8bf9800c456e6a2d14f0353c4973fe3",
+        "source": "https://raw.githubusercontent.com/pgcentralfoundation/pgrx/a7a95bf0a96376e9610271349bc20c780bd10955/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "a7a95bf0a96376e9610271349bc20c780bd10955"
+  },
+  "pgrx-pg-sys-0.16.0": {
+    "files": [
+      {
+        "name": "pgrx.txt",
+        "role": "upstream_license",
+        "sha256": "074f7499b019ffe4bc37b61842f709ccd8bf9800c456e6a2d14f0353c4973fe3",
+        "source": "https://raw.githubusercontent.com/pgcentralfoundation/pgrx/a7a95bf0a96376e9610271349bc20c780bd10955/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "a7a95bf0a96376e9610271349bc20c780bd10955"
+  },
+  "pgrx-sql-entity-graph-0.16.0": {
+    "files": [
+      {
+        "name": "pgrx.txt",
+        "role": "upstream_license",
+        "sha256": "074f7499b019ffe4bc37b61842f709ccd8bf9800c456e6a2d14f0353c4973fe3",
+        "source": "https://raw.githubusercontent.com/pgcentralfoundation/pgrx/a7a95bf0a96376e9610271349bc20c780bd10955/LICENSE"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "a7a95bf0a96376e9610271349bc20c780bd10955"
+  },
+  "seahash-4.1.0": {
+    "files": [
+      {
+        "name": "seahash-Cargo.toml",
+        "role": "upstream_declaration",
+        "sha256": "dd213de338ca98b7ef7a2562bcf4e4214d215d1a8277750a6a72b4e809c8d0dd",
+        "source": "https://raw.githubusercontent.com/redox-unofficial-mirrors/seahash/94b632aeac099031c373599313d5b5f0acbbaec0/Cargo.toml"
+      },
+      {
+        "name": "MIT-reference.txt",
+        "role": "license_reference",
+        "sha256": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0",
+        "source": "https://raw.githubusercontent.com/xfix/enum-map/c788a9c4bd0431308d889942719f7a38761d9884/LICENSES/MIT.txt"
+      }
+    ],
+    "license": "MIT",
+    "vcs_revision": "94b632aeac099031c373599313d5b5f0acbbaec0"
+  },
+  "sptr-0.3.2": {
+    "files": [
+      {
+        "name": "sptr-Cargo.toml",
+        "role": "upstream_declaration",
+        "sha256": "5b0a31f0a9d41e64fea52fae884f74a931cfd3800cdaf4967a2031e24d55b0a4",
+        "source": "https://raw.githubusercontent.com/Gankra/sptr/e59792814876b4948279ec3121921fbe827b1077/Cargo.toml"
+      },
+      {
+        "name": "MIT-reference.txt",
+        "role": "license_reference",
+        "sha256": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0",
+        "source": "https://raw.githubusercontent.com/xfix/enum-map/c788a9c4bd0431308d889942719f7a38761d9884/LICENSES/MIT.txt"
+      }
+    ],
+    "license": "MIT OR Apache-2.0",
+    "vcs_revision": "e59792814876b4948279ec3121921fbe827b1077"
+  }
+}
