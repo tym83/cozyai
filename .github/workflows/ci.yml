@@ -140,6 +140,12 @@ jobs:
           node-version: '24.12.0'
       - name: Document-store driver configuration and source integrity
         run: node --test tests/e2e/documentdb/config.test.mjs
+      - name: LibreChat gateway profile and pinned OpenID token contract
+        run: |
+          npm ci --prefix tests/e2e/librechat --ignore-scripts --no-audit --no-fund
+          node --test images/workbench-librechat/profile.test.mjs
+          node tests/e2e/librechat/fetch-upstream.mjs
+          node --test tests/e2e/librechat/identity.test.mjs
       - name: Workbench races and real upstream chart rendering
         env:
           COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz

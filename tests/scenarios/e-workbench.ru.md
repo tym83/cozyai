@@ -220,3 +220,22 @@ API. Failure/eviction, отказ узла, подмена и потеря да�
 `TestSavedReferencesRequireCurrentACLAndIdenticalEvidence`,
 `TestSavedReferenceBoundsBeforeNetwork`, `TestReferenceAuthorizationBoundary`.
 Интеграция читателей истории и живая приёмка AppCluster ещё не выполнены.
+
+### E6 / J5 Подготовка identity-профиля LibreChat и SSO start
+
+Выполните [EN/RU процедуру](../../docs/workbench-librechat-identity.ru.md).
+Renderer принимает <=32 KiB, 1–64 разные модели и 0 дополнительных полей.
+Опасные адреса, общие credentials и замена headers дают 0 конфигураций на stdout.
+Закреплённые upstream helpers независимо разрешают двух пользователей и одну
+ротацию access token, отвергают freshness на границе 30 секунд и не выводят в
+логи access/ID/refresh tokens. Изменение hash, размера или прав источника запрещает
+импорт. Это проверки helpers/configuration, не полного login или HTTP-вызова LibreChat.
+
+На развёрнутом `workbench-e2e-*` запустите `tests/e2e/workbench_chat_sso.py`.
+Два независимых GET завершаются за 60 секунд; каждый возвращает ровно один 302
+Location заданного Keycloak realm, code flow с S256, точные client/callback/scopes
+и разные state/challenge/session-cookie. Cookie: Secure, HttpOnly, host-only,
+path `/`, lifetime >0 и <=900 секунд. Observer следует по 0 redirects и выполняет
+0 логинов. Ошибки TLS, повтор значений, неоднозначные параметры, другой адрес и
+превышение deadline приводят к отказу. Live остаётся NOT RUN без fixture; callback,
+refresh, gateway metering и авторизация истории/трасс — отдельные E6/J5 условия.

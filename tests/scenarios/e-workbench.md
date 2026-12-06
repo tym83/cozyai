@@ -227,3 +227,24 @@ index failure or audit failure releases zero source content. TLS regression test
 `TestSavedReferencesRequireCurrentACLAndIdenticalEvidence`,
 `TestSavedReferenceBoundsBeforeNetwork`, `TestReferenceAuthorizationBoundary`.
 Full history-reader integration/live AppCluster acceptance remains NOT RUN.
+
+### E6 / J5 LibreChat identity preparation and SSO start
+
+Run the EN/RU [identity profile procedure](../../docs/workbench-librechat-identity.md).
+The renderer accepts <=32 KiB, 1–64 distinct models and zero extra input keys;
+unsafe destinations, shared credentials and header overrides must produce zero
+stdout configuration. Pinned upstream helpers must resolve two users independently,
+observe one access-token rotation, reject freshness at the 30-second buffer boundary,
+and emit zero access/ID/refresh token values into captured logs. Source digest,
+size or permission drift must prevent import. These are helper/configuration gates,
+not proof of a complete login or HTTP request through LibreChat.
+
+On a deployed `workbench-e2e-*` fixture run `tests/e2e/workbench_chat_sso.py`.
+Two fresh GETs complete within 60 seconds; both return exactly one 302 Location
+at the configured Keycloak realm, authorization code flow with S256, exact
+client/callback/scopes and independent state/challenge/session-cookie values.
+Session cookie: Secure, HttpOnly, host-only, path `/`, lifetime >0 and <=900 seconds.
+The observer follows zero redirects and performs zero logins. Missing/bad TLS,
+replayed values, ambiguous parameters, wrong destinations and deadline overruns
+must fail. Live execution remains NOT RUN without a fixture; callback, refresh,
+per-user gateway metering and history/trace authorization remain separate E6/J5 gates.

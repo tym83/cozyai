@@ -1,8 +1,8 @@
 # Organization workbench
 
 Status: **partial implementation, not a bank-ready release**. The repository now
-contains notebook reconciliation, a retrieval service and the MLflow draft export
-boundary. It does not yet contain the complete ingestion/connectors, complete source synchronization, LibreChat history protection or Langfuse integration. Do not enable
+contains notebook reconciliation, retrieval/ingestion services and the MLflow draft export
+boundary. LibreChat deployment/history protection and Langfuse integration remain incomplete. Do not enable
 chat/history/traces on the assumption that these protections exist.
 
 ## Notebooks
@@ -208,6 +208,10 @@ IDs only; durable AEP audit delivery uses the per-replica spool below. HTTP bodi
 not logged.
 
 ## Chat, traces and licensing
+
+The [LibreChat identity profile](workbench-librechat-identity.md) supplies a strict
+gateway/Keycloak configuration bundle, pinned token-helper tests and an executable
+SSO-start observer. It does not deploy LibreChat or protect saved history.
 
 LibreChat and Langfuse are **not deployed** by this implementation. Encryption of
 all chat storage paths, current-ACL rechecks of history/traces, content-log-access
