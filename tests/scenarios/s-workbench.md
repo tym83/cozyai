@@ -137,10 +137,10 @@ PID; a competing session must acquire zero locks during DDL/autocommit. Forced
 backend loss must prevent continuation on another connection, including explicit
 invalidation/rollback. Unknown schema heads must perform zero initialization DDL.
 Two concurrent initializers finish within 60 seconds. Tracking/registry fixtures
-must match exactly after 3.5.0 → 3.6.0, retry, and restoration to a distinct database
-read by 3.5.0; fresh initialization must accept real 3.6.0 writes. These versions
-share schema head bf29a5ff90ea, so synthetic DDL and fresh initialization separately
-exercise migration execution. Autocommit failure may retain committed DDL and
+must match exactly after 3.17.2 → 3.18.0, retry, and restoration to a distinct database
+read by 3.17.2; fresh initialization must accept real 3.18.0 writes. The schema
+must advance from dc11669786a5 to f4a9b2c7d1e6. Synthetic DDL and fresh initialization
+also exercise migration execution. Autocommit failure may retain committed DDL and
 requires backup rollback. This does not qualify S3 restore, Cozystack/AppCluster,
 RPO/RTO or future revisions. See the EN/RU MLflow migration procedure.
 

@@ -10,7 +10,7 @@ import time
 import urllib.parse
 
 LOCK_ID = 721843091
-SUPPORTED_VERSION = "3.6.0"
+SUPPORTED_VERSION = "3.18.0"
 # The stock MLflow env.py opens another engine connection even when a connection
 # is supplied. Use Alembic's public environment contract with the existing session.
 ENVIRONMENT = '''from alembic import context
@@ -26,7 +26,7 @@ def migration_versions():
 
     if mlflow.__version__ != SUPPORTED_VERSION:
         raise ValueError("unreviewed MLflow migration version")
-    for package, expected in (("SQLAlchemy", "2.0.44"), ("alembic", "1.17.2")):
+    for package, expected in (("SQLAlchemy", "2.0.44"), ("alembic", "1.20.1")):
         if importlib.metadata.version(package) != expected:
             raise ValueError("unreviewed migration dependency version")
     versions = pathlib.Path(mlflow.__file__).resolve().parent / "store/db_migrations/versions"
@@ -60,9 +60,9 @@ def initialize(connection):
         Base.metadata.create_all(connection)
     elif "alembic_version" in tables:
         revisions = list(connection.execute(sqlalchemy.text("SELECT version_num FROM alembic_version")).scalars())
-        # MLflow 3.5.0 and 3.6.0 share this schema revision. Other versions and
+        # Only the qualified previous and current schema heads are accepted. Other versions and
         # partially committed upgrades need explicit qualification/restore.
-        if revisions != ["bf29a5ff90ea"]:
+        if revisions not in (["dc11669786a5"], ["f4a9b2c7d1e6"]):
             raise ValueError("unreviewed existing MLflow schema")
     elif tables != set(Base.metadata.tables):
         raise ValueError("nonempty unversioned database")
@@ -158,7 +158,7 @@ def migrate():
             signal.alarm(180)
             initialize(connection)
             upgrade(connection, versions)
-            verify_runtime(runtime_uri, "bf29a5ff90ea")
+            verify_runtime(runtime_uri, "f4a9b2c7d1e6")
     finally:
         engine.dispose()
 

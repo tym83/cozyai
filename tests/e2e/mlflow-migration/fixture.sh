@@ -3,7 +3,7 @@ set -eu
 # Private disposable Linux PostgreSQL fixture; no existing cluster is used.
 : "${WORKBENCH_PG_ROOT:?private PostgreSQL 17 root required}"
 : "${WORKBENCH_MLFLOW_PYTHON:?qualified test Python required}"
-: "${WORKBENCH_MLFLOW_PREVIOUS_PYTHON:?MLflow 3.5.0 Python required}"
+: "${WORKBENCH_MLFLOW_PREVIOUS_PYTHON:?MLflow 3.17.2 Python required}"
 test "$(id -u)" = 0
 pgbin=$WORKBENCH_PG_ROOT/usr/lib/postgresql/17/bin
 export LD_LIBRARY_PATH="$WORKBENCH_PG_ROOT/usr/lib/x86_64-linux-gnu:$WORKBENCH_PG_ROOT/usr/lib/postgresql/17/lib"
@@ -65,7 +65,7 @@ export MLFLOW_MIGRATION_TEST_URI="$MLFLOW_RUNTIME_STORE_URI"
 "$pgbin/pg_restore" --exit-on-error --no-owner -d rollback "$fixture/previous.dump"
 export MLFLOW_MIGRATION_TEST_URI="postgresql://mlflow_runtime:public-runtime-fixture@127.0.0.1:55449/rollback?sslmode=verify-full&sslrootcert=$fixture/server.crt"
 "$WORKBENCH_MLFLOW_PREVIOUS_PYTHON" tests/e2e/mlflow-migration/records.py verify "$fixture/records.json"
-echo 'MLflow 3.5.0 to 3.6.0 migration and isolated backup rollback passed'
+echo 'MLflow 3.17.2 to 3.18.0 migration and isolated backup rollback passed'
 "$pgbin/createdb" fresh
 grant_runtime fresh
 export MLFLOW_MIGRATION_TEST_URI="postgresql://mlflow_migrator:public-migrator-fixture@127.0.0.1:55449/fresh?sslmode=verify-full&sslrootcert=$fixture/server.crt"

@@ -49,7 +49,7 @@ class MigrationTests(unittest.TestCase):
                 patch.object(migration, 'upgrade', side_effect=upgrade) as run, patch.object(migration.signal, 'alarm') as alarm:
             migration.migrate()
         run.assert_called_once()
-        self.assertEqual([call.args for call in runtime.call_args_list], [(RUNTIME_URI,), (RUNTIME_URI, 'bf29a5ff90ea')])
+        self.assertEqual([call.args for call in runtime.call_args_list], [(RUNTIME_URI,), (RUNTIME_URI, 'f4a9b2c7d1e6')])
         self.assertEqual(connection.execute.call_args_list[0].args[0], 'SELECT pg_try_advisory_lock(721843091)')
         engine.connect.assert_called_once()
         engine.dispose.assert_called_once()
@@ -112,8 +112,8 @@ class MigrationTests(unittest.TestCase):
 
     def test_unreviewed_migration_dependency_fails_closed(self):
         for rejected in ('SQLAlchemy', 'alembic'):
-            versions = {'SQLAlchemy': '2.0.44', 'alembic': '1.17.2', rejected: '0.0.0'}
-            with patch.dict('sys.modules', {'mlflow': types.SimpleNamespace(__version__='3.6.0')}), \
+            versions = {'SQLAlchemy': '2.0.44', 'alembic': '1.20.1', rejected: '0.0.0'}
+            with patch.dict('sys.modules', {'mlflow': types.SimpleNamespace(__version__='3.18.0')}), \
                     patch.object(migration.importlib.metadata, 'version', side_effect=versions.__getitem__):
                 with self.assertRaises(ValueError): migration.migration_versions()
 

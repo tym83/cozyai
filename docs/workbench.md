@@ -100,7 +100,7 @@ digest and a consistent pre-upgrade database/artifact backup. A Git image revert
 does not undo a database migration: restore the backup to isolated storage, deploy
 the prior digest against it, verify with the recovery driver, then switch the
 approved GitOps routing. Never start the old binary on an upgraded schema without
-explicit compatibility evidence. The repository qualifies MLflow 3.5.0/3.6.0
+explicit compatibility evidence. The repository qualifies MLflow 3.17.2/3.18.0
 compatibility and backup rollback on disposable PostgreSQL; live Cozystack/AppCluster migration,
 artifact backups and customer-sized restore still need acceptance before production.
 

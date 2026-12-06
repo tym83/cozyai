@@ -17,7 +17,7 @@ destination = sqlalchemy.engine.make_url(uri)
 if (mode not in ('seed', 'seed-current', 'verify') or destination.host != '127.0.0.1'
         or destination.port != 55449 or destination.database not in ('postgres', 'rollback', 'fresh')):
     raise ValueError('private disposable fixture required')
-if mlflow.__version__ not in ('3.5.0', '3.6.0'):
+if mlflow.__version__ not in ('3.17.2', '3.18.0'):
     raise ValueError('pinned fixture version required')
 if destination.username == 'mlflow_runtime':
     engine = sqlalchemy.create_engine(uri, poolclass=sqlalchemy.pool.NullPool)
@@ -32,9 +32,26 @@ if destination.username == 'mlflow_runtime':
         engine.dispose()
 tracking = Tracking(uri, 's3://workbench-e2e-migration/artifacts')
 registry = Registry(uri)
+engine = sqlalchemy.create_engine(uri, poolclass=sqlalchemy.pool.NullPool)
+try:
+    with engine.connect() as connection:
+        expected_head = 'dc11669786a5' if mlflow.__version__ == '3.17.2' else 'f4a9b2c7d1e6'
+        if list(connection.execute(sqlalchemy.text('SELECT version_num FROM alembic_version')).scalars()) != [expected_head]:
+            raise AssertionError('unexpected qualified schema head')
+        inspector = sqlalchemy.inspect(connection)
+        tables = set(inspector.get_table_names())
+        if mlflow.__version__ == '3.18.0':
+            if not {'skills', 'skill_versions', 'skill_aliases', 'issue_categories'} <= tables:
+                raise AssertionError('new migration tables missing')
+            if not {'last_seen_timestamp', 'last_updated_by', 'metadata'} <= {column['name'] for column in inspector.get_columns('issues')}:
+                raise AssertionError('new issue columns missing')
+        elif 'skills' in tables:
+            raise AssertionError('previous backup unexpectedly contains upgraded schema')
+finally:
+    engine.dispose()
 name = 'workbench-e2e-migration'
 if mode in ('seed', 'seed-current'):
-    expected_version = '3.5.0' if mode == 'seed' else '3.6.0'
+    expected_version = '3.17.2' if mode == 'seed' else '3.18.0'
     if mlflow.__version__ != expected_version: raise ValueError('pinned seed version required')
     experiment_id = tracking.create_experiment(name)
     run = tracking.create_run(experiment_id, 'fixture-user', 1700000000000,
