@@ -51,6 +51,7 @@ import (
 	"github.com/tym83/cozyai/internal/organizationapi"
 	"github.com/tym83/cozyai/internal/orgpolicy"
 	"github.com/tym83/cozyai/internal/pam"
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/store"
 )
 
@@ -130,6 +131,9 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	rcfg, err := rest.InClusterConfig()
+	if err == nil {
+		rcfg, err = security.HardenKubernetesConfig(rcfg)
+	}
 	if err != nil {
 		return err
 	}
@@ -328,7 +332,12 @@ func Run(ctx context.Context, o Options) error {
 			return errors.New("invalid guardrails CA")
 		}
 		guardClient := contentlog.HTTPClient()
-		guardClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { c, e := loadCert(); return &c, e }}}
+		guardTLS, err := security.CorporateTLSConfig(roots)
+		if err != nil {
+			return fmt.Errorf("guardrails TLS policy: %w", err)
+		}
+		guardTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { c, e := loadCert(); return &c, e }
+		guardClient.Transport = &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: guardTLS}
 		direct, err := client.New(rcfg, client.Options{Scheme: scheme})
 		if err != nil {
 			return err
@@ -440,7 +449,11 @@ func Run(ctx context.Context, o Options) error {
 	bs := store.NewPGBatches(pool)
 	batch := &gateway.BatchAPI{Files: bs, Batches: bs, Jobs: &store.PGBatchQueue{Pool: pool}, Router: router, QueueID: cfg.BatchQueue, OpenLimit: 1000, MaxBytes: cfg.BodyLimits["/v1/files"]}
 	if cfg.S3Endpoint != "" {
-		s3, err := minio.New(cfg.S3Endpoint, &minio.Options{Creds: credentials.NewEnvAWS(), Secure: true})
+		transport, err := security.ObjectStorageTransport()
+		if err != nil {
+			return fmt.Errorf("configure object storage TLS: %w", err)
+		}
+		s3, err := minio.New(cfg.S3Endpoint, &minio.Options{Creds: credentials.NewEnvAWS(), Secure: true, Transport: transport})
 		if err != nil {
 			return err
 		}

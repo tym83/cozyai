@@ -28,9 +28,9 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/identity-ci/tls.key -out /tmp/identity-ci/tls.crt -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
           chmod 644 /tmp/identity-ci/tls.key
           docker run -d --name identity-keycloak --network host -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-only-password -v /tmp/identity-ci:/certs:ro quay.io/keycloak/keycloak:26.8.1 start-dev --https-certificate-file=/certs/tls.crt --https-certificate-key-file=/certs/tls.key --http-enabled=false --hostname=https://localhost:8443 --truststore-paths=/certs/tls.crt
-          for i in $(seq 1 90); do curl --cacert /tmp/identity-ci/tls.crt -fsS https://localhost:8443/realms/master/.well-known/openid-configuration >/dev/null && break; sleep 2; done
+          for _ in $(seq 1 90); do curl --cacert /tmp/identity-ci/tls.crt -fsS https://localhost:8443/realms/master/.well-known/openid-configuration >/dev/null && break; sleep 2; done
           curl --cacert /tmp/identity-ci/tls.crt -fsS https://localhost:8443/realms/master/.well-known/openid-configuration >/dev/null
-          docker run -d --name identity-openbao --network host -e BAO_DEV_ROOT_TOKEN_ID=ci-only-bao openbao/openbao:2.6.6 server -dev -dev-listen-address=127.0.0.1:8200
+          docker run -d --name identity-openbao --network host --read-only --user 100:1000 --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,uid=100,gid=1000,mode=1777 --tmpfs /openbao/data:rw,uid=100,gid=1000 --tmpfs /home/openbao:rw,uid=100,gid=1000 -e SKIP_CHOWN=true -e SKIP_SETCAP=true -e BAO_DEV_ROOT_TOKEN_ID=ci-only-bao openbao/openbao:2.6.6 server -dev -dev-listen-address=127.0.0.1:8200
       - name: Reconcile realm twice and run SCIM lifecycle
         env:
           SSL_CERT_FILE: /tmp/identity-ci/tls.crt
@@ -43,9 +43,15 @@ jobs:
               if resource and resource.get('metadata', {}).get('name') == 'cozyai-keycloak-realm':
                   Path('/tmp/identity-ci/realm.json').write_text(resource['data']['realm.json'])
           PY
-          for i in 1 2; do
-            docker run --rm --network host -v /tmp/identity-ci:/config:ro -e KEYCLOAK_URL=https://localhost:8443 -e KEYCLOAK_SSLVERIFY=false -e KEYCLOAK_USER=admin -e KEYCLOAK_PASSWORD=ci-only-password -e IMPORT_FILES_LOCATIONS=/config/realm.json -e IMPORT_VARSUBSTITUTION_ENABLED=true -e SCIM_CLIENT_SECRET=ci-only-scim-client-secret -e IMPORT_MANAGED_USER=no-delete -e IMPORT_MANAGED_GROUP=no-delete quay.io/adorsys/keycloak-config-cli:6.6.0-26.8.1
-          done
+          configure_identity() {
+            docker run --rm --network host --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,uid=1000,gid=1000,mode=1777 -v /tmp/identity-ci:/config:ro -v /tmp/identity-ci:/certificates:ro -e USE_SYSTEM_CA_CERTS=true -e IMPORT_CACHE_ENABLED=false -e KEYCLOAK_URL=https://localhost:8443 -e KEYCLOAK_SSLVERIFY=true -e KEYCLOAK_USER=admin -e KEYCLOAK_PASSWORD=ci-only-password -e IMPORT_FILES_LOCATIONS=/config/realm.json -e IMPORT_VARSUBSTITUTION_ENABLED=true -e SCIM_CLIENT_SECRET=ci-only-scim-client-secret -e IMPORT_MANAGED_USER=no-delete -e IMPORT_MANAGED_GROUP=no-delete "$@" quay.io/adorsys/keycloak-config-cli:6.6.0-26.8.1
+          }
+          if configure_identity -e KEYCLOAK_HTTPPROXY=http://127.0.0.1:1 > /tmp/identity-ci/proxy-denied.log 2>&1; then
+            echo 'Keycloak config ignored the configured proxy' >&2
+            exit 1
+          fi
+          grep -q '127.0.0.1:1' /tmp/identity-ci/proxy-denied.log
+          for _ in 1 2; do configure_identity; done
           python - <<'PY'
           import json, urllib.request, urllib.parse
           from pathlib import Path
@@ -65,7 +71,7 @@ jobs:
       - name: Transit rotation and shredding
         if: ${{ !cancelled() }}
         run: |
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null && break; sleep 1; done
           curl -fsS -H 'X-Vault-Token: ci-only-bao' -d '{"type":"transit"}' http://127.0.0.1:8200/v1/sys/mounts/cozyai-transit
           printf %s ci-only-bao > /tmp/identity-ci/bao-token
           IDENTITY_CI_LOOPBACK=1 python tests/e2e/identity.py shredding --url http://127.0.0.1:8200 --token-file /tmp/identity-ci/bao-token | tee /tmp/k7-evidence.json

@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/tym83/cozyai/internal/security"
+
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -129,6 +131,9 @@ func (r *SecretResolver) fromSecret(ns string, src Source, s *corev1.Secret) (*C
 		return nil, fmt.Errorf("secret %s has no key %q", name, src.Key)
 	}
 	cfg, err := clientcmd.RESTConfigFromKubeConfig(data)
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("parse kubeconfig in %s: %w", name, err)
 	}

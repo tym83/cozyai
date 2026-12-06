@@ -1,11 +1,11 @@
 package limits
 
 import (
-	"github.com/alicebob/miniredis/v2"
-	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 	"os"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestExternalProviderSharedAdmission(t *testing.T) {
@@ -19,10 +19,14 @@ func TestExternalProviderSharedAdmission(t *testing.T) {
 			if real && addr == "" {
 				t.Skip("COZYAI_TEST_REDIS is not set")
 			}
-			if !real {
-				addr = miniredis.RunT(t).Addr()
+			var rd *redis.Client
+			if real {
+				rd = redis.NewClient(&redis.Options{Addr: addr, DB: 1})
+			} else {
+				// The strict FIPS profile uses real Valkey; miniredis hashes
+				// Lua scripts with SHA-1 inside the test process.
+				rd = testRedis(t)
 			}
-			rd := redis.NewClient(&redis.Options{Addr: addr})
 			defer rd.Close()
 			id := "test-external-" + uuid.NewString()
 			ms := []*Manager{{Redis: rd, Replica: id + "a", Replicas: 3}, {Redis: rd, Replica: id + "b", Replicas: 3}, {Redis: rd, Replica: id + "c", Replicas: 3}}

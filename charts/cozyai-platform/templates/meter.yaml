@@ -38,6 +38,7 @@ spec:
             - --webhook-cert-dir=/var/run/webhook
             {{- end }}
           env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
             - name: COZYAI_PG_DSN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.meter.credentialsSecret }}, key: dsn}
@@ -61,13 +62,17 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           resources: {{ toYaml .Values.meter.resources | nindent 12 }}
-          {{- if .Values.meter.webhook.enabled }}
           volumeMounts:
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
+            {{- if .Values.meter.webhook.enabled }}
             - {name: webhook, mountPath: /var/run/webhook, readOnly: true}
+            {{- end }}
       volumes:
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
+        {{- if .Values.meter.webhook.enabled }}
         - name: webhook
           secret: {secretName: cozyai-meter-webhook}
-          {{- end }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -124,7 +129,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: {{ .Values.meter.ingress.issuer }}
 spec:
-  ingressClassName: {{ .Values.meter.ingress.className }}
+  ingressClassName: {{ include "cozyai.ingressClass" (dict "root" . "class" .Values.meter.ingress.className) | quote }}
   tls:
     - hosts: [{{ .Values.meter.ingress.host | quote }}]
       secretName: {{ .Values.meter.ingress.tlsSecret }}

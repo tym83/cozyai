@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 
 	"k8s.io/client-go/dynamic"
@@ -28,6 +29,7 @@ type leaderRun struct{ run func(context.Context) error }
 func (l leaderRun) NeedLeaderElection() bool        { return true }
 func (l leaderRun) Start(ctx context.Context) error { return l.run(ctx) }
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("meter-agent")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)
@@ -63,6 +65,9 @@ func run() error {
 		return fmt.Errorf("cluster, tenant, meter-url and positive checkpoint are required")
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}

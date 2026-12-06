@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tym83/cozyai/internal/security"
+
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sync/errgroup"
@@ -31,6 +33,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -70,6 +73,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	host, err = security.SSHHostSigner(host)
+	if err != nil {
+		return fmt.Errorf("apply security policy: %w", err)
+	}
 	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
 		return err
 	}
@@ -81,6 +88,9 @@ func run() error {
 		return err
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}
@@ -99,10 +109,11 @@ func run() error {
 	s := &podaccess.Server{Targets: &podaccess.KubernetesTargets{Management: mgmt, Resolver: &workload.SecretResolver{Management: mgmt, Scheme: scheme}}, Identity: identity, Executor: podaccess.KubernetesStreams{}, Forwarder: podaccess.KubernetesStreams{}, Audit: &podaccess.JSONAudit{Writer: os.Stdout}, PublicOrigin: origin, TCPDomain: domain, Slots: make(chan struct{}, max), MaxDuration: duration}
 	ctx := ctrl.SetupSignalHandler()
 	group, ctx := errgroup.WithContext(ctx)
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	tlsCfg := security.TLSConfig()
+	tlsCfg.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		return &cert, err
-	}}
+	}
 	sshListener, err := net.Listen("tcp", ":2222")
 	if err != nil {
 		return err

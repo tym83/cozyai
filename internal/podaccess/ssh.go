@@ -2,9 +2,12 @@ package podaccess
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/tym83/cozyai/internal/security"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
@@ -22,11 +25,18 @@ func SSHRoute(user string) (string, string, error) {
 // ServeSSH authorizes the GPUPod's key and executes in container "workload".
 // There is no shell or customer process inside the management gateway.
 func (s *Server) ServeSSH(ctx context.Context, l net.Listener, host ssh.Signer) error {
+	var err error
+	host, err = security.SSHHostSigner(host)
+	if err != nil {
+		return fmt.Errorf("apply security policy: %w", err)
+	}
 	return s.serve(ctx, l, func(ctx context.Context, raw net.Conn) {
 		handshake, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
-		var authorized ssh.PublicKey
-		cfg := &ssh.ServerConfig{MaxAuthTries: 3, PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		cfg := &ssh.ServerConfig{Config: security.SSHConfig(), PublicKeyAuthAlgorithms: security.SSHSignatureAlgorithms(), MaxAuthTries: 3, PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if err := security.ValidateSSHPublicKey(key); err != nil {
+				return nil, ErrDenied
+			}
 			tenant, name, err := SSHRoute(meta.User())
 			if err != nil {
 				return nil, ErrDenied
@@ -36,8 +46,7 @@ func (s *Server) ServeSSH(ctx context.Context, l net.Listener, host ssh.Signer) 
 				_ = s.event(uuid.NewString(), "ssh", ssh.FingerprintSHA256(key), meta.RemoteAddr().String(), "auth", "denied", Target{Tenant: tenant, Name: name})
 				return nil, ErrDenied
 			}
-			authorized = key
-			return &ssh.Permissions{Extensions: map[string]string{"tenant": tenant, "name": name, "uid": target.UID}}, nil
+			return &ssh.Permissions{Extensions: map[string]string{"tenant": tenant, "name": name, "uid": target.UID, "public-key": string(key.Marshal())}}, nil
 		}}
 		cfg.AddHostKey(host)
 		raw.SetDeadline(time.Now().Add(10 * time.Second))
@@ -46,6 +55,10 @@ func (s *Server) ServeSSH(ctx context.Context, l net.Listener, host ssh.Signer) 
 			return
 		}
 		defer conn.Close()
+		authorized, err := ssh.ParsePublicKey([]byte(conn.Permissions.Extensions["public-key"]))
+		if err != nil {
+			return
+		}
 		raw.SetDeadline(time.Time{})
 		stop()
 		session, cancel := context.WithTimeout(ctx, s.duration())
@@ -70,6 +83,7 @@ func (s *Server) ServeSSH(ctx context.Context, l net.Listener, host ssh.Signer) 
 		}
 	})
 }
+
 func (s *Server) sshSession(ctx context.Context, cancel context.CancelFunc, ch ssh.Channel, requests <-chan *ssh.Request, conn *ssh.ServerConn, key ssh.PublicKey) {
 	defer cancel()
 	defer ch.Close()

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 
 	"k8s.io/client-go/kubernetes"
@@ -30,6 +31,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	shutdown, telemetryErr := telemetry.Start("serverless")
 	if telemetryErr != nil {
 		fmt.Fprintln(os.Stderr, telemetryErr)
@@ -99,6 +101,9 @@ func run() error {
 	cfg, e := rest.InClusterConfig()
 	if kubeconfig != "" {
 		cfg, e = clientcmd.BuildConfigFromFlags("", kubeconfig)
+	}
+	if e == nil {
+		cfg, e = security.HardenKubernetesConfig(cfg)
 	}
 	if e != nil {
 		return fmt.Errorf("management cluster config: %w", e)

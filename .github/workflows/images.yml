@@ -3,13 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: Image to publish from the selected ref
+        description: "Component to publish, or all for complete release evidence"
+        default: all
         type: choice
-        options: [downloader, controller, pod-access, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, sandbox-api, gateway, serverless, meter, meter-agent, runtime-audit]
-        default: downloader
+        options: [all, controller, gateway, serverless, meter, meter-agent, sandbox-api, downloader, pod-access, cozyai, enterprise, evaluation, redteam, training-smoke, training, guardrails, guardrails-worker, runtime-audit]
   push:
-    branches: [main]
+    branches: [main, feat/hardening]
     tags: ["v*"]
+concurrency:
+  group: images-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 permissions:
   contents: read
   packages: write
@@ -17,26 +20,36 @@ permissions:
   id-token: write
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.component != 'runtime-audit'
+    if: inputs.component != 'runtime-audit'
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
+      max-parallel: 4
       matrix:
-        name: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        name: ${{ github.event_name == 'workflow_dispatch' && inputs.component != 'all' && inputs.component != 'runtime-audit' && fromJSON(format('["{0}"]', inputs.component)) || fromJSON('["controller","gateway","serverless","meter","meter-agent","sandbox-api","downloader","pod-access","cozyai","enterprise","evaluation","redteam","training-smoke","training","guardrails","guardrails-worker"]') }}
+        variant: [standard, fips]
+        exclude:
+          - {name: evaluation, variant: fips}
+          - {name: redteam, variant: fips}
+          - {name: training-smoke, variant: fips}
+          - {name: training, variant: fips}
+          - {name: guardrails-worker, variant: fips}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        if: matrix.name == 'evaluation' || matrix.name == 'redteam' || matrix.name == 'guardrails-worker' || matrix.name == 'downloader'
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
-          flavor: latest=false
+          flavor: |
+            latest=false
+            suffix=${{ matrix.variant == 'fips' && '-fips' || '' }}
           tags: |
             type=sha,format=long,enable=${{ github.ref_type != 'tag' }}
             type=semver,pattern={{version}},enable=${{ github.ref_type == 'tag' }}
@@ -49,22 +62,197 @@ jobs:
           else
             echo "value=sha-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
+      - name: Free runner space for the CUDA image
+        if: matrix.name == 'training'
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet
       - id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: Dockerfile.${{ matrix.name }}
-          build-args: COZYAI_VERSION=${{ steps.version.outputs.value }}
+          build-args: |
+            COZYAI_VERSION=${{ steps.version.outputs.value }}
+            GOFIPS140=${{ matrix.variant == 'fips' && 'v1.0.0' || 'off' }}
+            FIPS_MODULE=${{ matrix.variant == 'fips' && 'v1.0.0' || '' }}
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ matrix.variant }}
+          provenance: mode=max
+          sbom: true
           push: true
           platforms: ${{ matrix.name == 'training' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-      - uses: sigstore/cosign-installer@v3
+      - name: Exercise the shipped runtime and FIPS downgrade guard
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}@${{ steps.build.outputs.digest }}
+          COMPONENT: ${{ matrix.name }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          arches="amd64 arm64"
+          [ "$COMPONENT" != training ] || arches=amd64
+          for arch in $arches; do
+            case "$COMPONENT" in
+              downloader|evaluation|redteam|training|training-smoke|guardrails-worker)
+                docker run --rm -i --read-only --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" - < images/python/check-openssl.py
+                ;;
+            esac
+            if [ "$COMPONENT" = training ] || [ "$COMPONENT" = training-smoke ]; then
+              docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 --platform "linux/$arch" --entrypoint python "$IMAGE" -c 'import boto3; import sys; sys.path.insert(0, "/opt/cozyai"); import checkpoints'
+              if [ "$COMPONENT" = training ]; then
+                docker run --rm -i --network none --read-only --tmpfs /tmp:rw,uid=1000,gid=1000 --env HOME=/tmp --platform "linux/$arch" --entrypoint python "$IMAGE" - < tests/e2e/training-runtime.py
+              fi
+              continue
+            fi
+            if [ "$COMPONENT" = evaluation ]; then
+              docker run --rm -i --read-only --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" - < images/python/check-packaging.py
+              docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'from lm_eval import evaluator; import garak.generators.openai; import boto3'
+              docker run --rm --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/garak "$IMAGE" --help
+              continue
+            fi
+            if [ "$COMPONENT" = guardrails-worker ]; then
+              docker run --rm --network none --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'import os, pathlib, importlib.util; import worker, onnxruntime, nemoguardrails, presidio_analyzer; assert os.getuid() != 0; assert not pathlib.Path("/bin/sh").exists(); assert importlib.util.find_spec("pip") is None'
+              continue
+            fi
+            if [ "$COMPONENT" = redteam ]; then
+              for python in /usr/local/bin/python3.12 /opt/garak/bin/python /opt/pyrit/bin/python; do
+                docker run --rm -i --read-only --platform "linux/$arch" --entrypoint "$python" "$IMAGE" - < images/python/check-packaging.py
+              done
+              docker run --rm -i --read-only --tmpfs /tmp:rw,uid=65532,gid=65532 --platform "linux/$arch" --workdir /opt/cozyai --entrypoint /opt/pyrit/bin/python "$IMAGE" - < images/redteam/smoke.py
+              continue
+            fi
+            binary="/$COMPONENT"
+            if [ "$COMPONENT" = downloader ]; then
+              binary=/usr/local/bin/model-artifact
+              docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" -c 'import modelscan, model_signing, boto3, huggingface_hub; import OpenSSL, sqlite3, bz2, lzma, ctypes, ssl, uuid; print("downloader imports passed")'
+              docker run --rm --platform "linux/$arch" --entrypoint /usr/local/bin/model_signing "$IMAGE" verify sigstore --help | grep -- --identity_provider
+              docker run --rm -i --read-only --tmpfs /work:rw,uid=65532,gid=65532,mode=700 --platform "linux/$arch" --entrypoint /usr/local/bin/python3.12 "$IMAGE" - < tests/e2e/downloader-runtime.py
+            fi
+            docker run --rm --platform "linux/$arch" --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-help.log 2>&1 || true
+            grep -Ei 'usage' /tmp/runtime-help.log
+            if [ "$VARIANT" = fips ]; then
+              if docker run --rm --platform "linux/$arch" --env GODEBUG=fips140=off --entrypoint "$binary" "$IMAGE" -h > /tmp/runtime-downgrade.log 2>&1; then
+                echo 'image accepted FIPS downgrade' >&2
+                exit 1
+              fi
+              grep -q 'required FIPS module v1.0.0 is not active' /tmp/runtime-downgrade.log
+            fi
+          done
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - name: Sign the published digest (keyless)
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE,,}@${DIGEST}"
+
+      - name: Record immutable image subject
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/cozyai-${{ matrix.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          NAME: ${{ matrix.name }}-${{ matrix.variant }}
+        run: |
+          mkdir -p subjects
+          jq -n --arg image "${IMAGE,,}" --arg digest "$DIGEST" --arg name "$NAME" '{image:$image,digest:$digest,name:$name}' > "subjects/$NAME.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subject-${{ matrix.name }}-${{ matrix.variant }}
+          path: subjects/*.json
+          if-no-files-found: error
+  subjects:
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.collect.outputs.matrix }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: subject-*
+          path: subjects
+          merge-multiple: true
+      - id: collect
+        run: echo "matrix=$(jq -cs '{include:.}' subjects/*.json)" >> "$GITHUB_OUTPUT"
+  provenance:
+    needs: subjects
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      packages: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
+    with:
+      image: ${{ matrix.image }}
+      digest: ${{ matrix.digest }}
+      registry-username: ${{ github.actor }}
+    secrets:
+      registry-password: ${{ secrets.GITHUB_TOKEN }}
+  release-materials:
+    needs: [subjects, provenance]
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.subjects.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: SBOM in both bank intake formats
+        env:
+          IMAGE: ${{ matrix.image }}@${{ matrix.digest }}
+        run: |
+          mkdir -p materials
+          arches="amd64 arm64"
+          [ "${{ matrix.name }}" != training-standard ] || arches=amd64
+          for arch in $arches; do
+            syft scan "registry:$IMAGE" --platform "linux/$arch" -o "cyclonedx-json=materials/$arch.cdx.json" -o "spdx-json=materials/$arch.spdx.json"
+          done
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          image-ref: ${{ matrix.image }}@${{ matrix.digest }}
+          format: json
+          output: materials/amd64.scan.json
+          exit-code: '0'
+      - name: Conservative VEX and signed attestations
+        env:
+          IMAGE: ${{ matrix.image }}@${{ matrix.digest }}
+        run: |
+          arches=amd64
+          if [ "${{ matrix.name }}" != training-standard ]; then
+            trivy image --platform linux/arm64 --format json --output materials/arm64.scan.json "$IMAGE"
+            arches="amd64 arm64"
+          fi
+          for arch in $arches; do
+            python3 tools/release_vex.py "materials/$arch.scan.json" "$IMAGE" > "materials/$arch.vex.json"
+            vex_type=openvex
+            if jq -e '.schema == "cozyai.vex-disposition/v1"' "materials/$arch.vex.json" >/dev/null; then
+              vex_type=custom
+            fi
+            cosign attest --yes --type "$vex_type" --predicate "materials/$arch.vex.json" "$IMAGE"
+            cosign attest --yes --type cyclonedx --predicate "materials/$arch.cdx.json" "$IMAGE"
+            cosign attest --yes --type spdxjson --predicate "materials/$arch.spdx.json" "$IMAGE"
+          done
+          cosign download attestation "$IMAGE" > materials/attestations.jsonl
+          printf '%s\n' "$IMAGE" > materials/image.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: materials-${{ matrix.name }}
+          path: materials/
+          if-no-files-found: error
+      - name: Reject unresolved critical findings
+        run: |
+          for report in materials/*.scan.json; do
+            jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length == 0' "$report"
+          done
+
   runtime-audit:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'runtime-audit'
     runs-on: ubuntu-latest
@@ -76,7 +264,7 @@ jobs:
       matrix:
         runtime: [vllmGPU, vllmCPU, triton]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: python3 -m pip install PyYAML==6.0.3
       - name: Read the exact deployed image
         id: image
@@ -101,8 +289,132 @@ jobs:
           output-file: vulnerabilities.json
           # This is the complete inventory, not an assertion of zero upstream CVEs.
           fail-build: false
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vulnerabilities-${{ matrix.runtime }}
           path: vulnerabilities.json
           retention-days: 90
+
+  bank-e2e:
+    if: inputs.component != 'runtime-audit'
+    uses: ./.github/workflows/hardening-e2e.yml
+  fips-evidence:
+    if: inputs.component != 'runtime-audit'
+    runs-on: ubuntu-latest
+    services:
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Fetch modules before strict runtime enforcement
+        run: go mod download
+      - name: Strict approved-algorithm paths
+        env:
+          GOFIPS140: v1.0.0
+          GODEBUG: fips140=only
+          COZYAI_TEST_VALKEY_ADDR: localhost:6379
+          COZYAI_TEST_REDIS: localhost:6379
+        run: |
+          mkdir -p artifacts
+          go test -count=1 -json ./internal/security ./internal/keymaterial ./internal/serverless ./internal/meter ./internal/gateway/... ./internal/modelartifact ./internal/podaccess ./internal/sandboxapi ./internal/identity ./internal/pam ./internal/audit ./internal/enterprise ./internal/guardrails ./internal/contentlog ./internal/orgpolicy ./internal/organizationapi ./internal/telemetry ./internal/mrm > artifacts/fips-tests.jsonl || { cat artifacts/fips-tests.jsonl; exit 1; }
+      - name: Every shipped Go binary rejects FIPS downgrade
+        env:
+          GOFIPS140: v1.0.0
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          go build -ldflags '-X github.com/tym83/cozyai/internal/security.RequiredModule=v1.0.0' -o bin/ ./cmd/...
+          for binary in bin/*; do
+            if GODEBUG=fips140=off "$binary" -h > /tmp/self-check.log 2>&1; then
+              echo "FIPS downgrade accepted: $binary" >&2
+              exit 1
+            fi
+            grep -q 'required FIPS module v1.0.0 is not active' /tmp/self-check.log
+            printf '%s: downgrade refused\n' "$binary" >> artifacts/startup-checks.log
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: bank-fips
+          path: artifacts/
+          if-no-files-found: error
+  evidence-release:
+    if: github.event_name != 'workflow_dispatch' || inputs.component == 'all'
+    needs: [release-materials, bank-e2e, fips-evidence]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: materials-*
+          path: bank-run/materials
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bank-e2e
+          path: bank-run/e2e
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bank-fips
+          path: bank-run/fips
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: subject-*
+          path: bank-run/subjects
+          merge-multiple: true
+      - name: Verify immutable release signatures and provenance source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          go install github.com/slsa-framework/slsa-verifier/v2/cli/slsa-verifier@v2.7.1
+          for subject in bank-run/subjects/*.json; do
+            image=$(jq -r '.image + "@" + .digest' "$subject")
+            name=$(jq -r .name "$subject")
+            cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/images.yml@$GITHUB_REF" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" > "bank-run/materials/materials-$name/signature-verification.json"
+            slsa-verifier verify-image "$image" --source-uri "github.com/$GITHUB_REPOSITORY" --print-provenance > "bank-run/materials/materials-$name/provenance-verification.json"
+          done
+      - name: Generate immutable deployment values from verified subjects
+        run: |
+          tag="sha-$GITHUB_SHA"
+          [ "$GITHUB_REF_TYPE" != tag ] || tag="$GITHUB_REF_NAME"
+          python3 tools/release_values.py --subjects bank-run/subjects --output bank-run/deployment --commit "$GITHUB_SHA" --tag "$tag"
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+      - name: Validate both deployment profiles against chart consumers
+        run: bash tests/e2e/release-values.sh bank-run/deployment
+      - name: Generate run manifest from successful executable results
+        run: python3 tools/release_run.py bank-run
+      - name: Package, sign, verify and reject one-byte tampering
+        run: |
+          make evidence RUN_DIR=bank-run EVIDENCE_OUTPUT=dist/evidence.tar.gz
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/images.yml@$GITHUB_REF"
+          cosign verify-blob --bundle dist/evidence.tar.gz.sigstore.json --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/evidence.tar.gz
+          cp dist/evidence.tar.gz /tmp/tampered.tar.gz
+          printf x >> /tmp/tampered.tar.gz
+          if cosign verify-blob --bundle dist/evidence.tar.gz.sigstore.json --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com /tmp/tampered.tar.gz; then
+            echo 'tampered evidence accepted' >&2
+            exit 1
+          fi
+          jq -n --arg sha256 "$(sha256sum dist/evidence.tar.gz | cut -d' ' -f1)" '{archiveSHA256:$sha256,signatureVerified:true,tamperRejected:true}' > dist/verification.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-release-evidence
+          path: dist/
+          if-no-files-found: error
+      - name: Publish release evidence
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/evidence.tar.gz dist/evidence.tar.gz.sigstore.json dist/verification.json

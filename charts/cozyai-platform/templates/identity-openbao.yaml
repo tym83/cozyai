@@ -2,6 +2,10 @@
 {{- $b := .config }}
 {{- $name := .name }}
 {{- $tenant := .tenant }}
+{{- $root := .root }}
+{{- $imageRepo := $b.imageRepository }}
+{{- with $root.Values.global.imageRegistry }}{{- $imageRepo = printf "%s/%s" (trimSuffix "/" .) $imageRepo }}{{- end }}
+{{- if and $root.Values.hardening.privateOnly (eq $b.chartRepositoryURL "https://openbao.github.io/openbao-helm") }}{{ fail "privateOnly OpenBao requires a bank chartRepositoryURL" }}{{ end }}
 {{- if not (has $b.seal (list "kmip" "awskms" "azurekeyvault" "gcpckms" "transit")) }}{{ fail "unsupported external OpenBao seal" }}{{ end }}
 {{- if not (hasPrefix "2.6." $b.imageTag) }}{{ fail "OpenBao seal configuration is qualified for 2.6.x; 2.7 requires external cloud KMS plugins" }}{{ end }}
 {{- if not $b.secretEnvironment }}{{ fail "OpenBao seal Secret environment references are required" }}{{ end }}
@@ -33,13 +37,27 @@ spec:
     injector: {enabled: false}
     global: {tlsDisable: false}
     server:
-      image: {repository: openbao/openbao, tag: {{ $b.imageTag | quote }}}
+      image: {repository: {{ $imageRepo | quote }}, tag: {{ $b.imageTag | quote }}}
       serviceAccount:
         annotations: {{ $b.serviceAccountAnnotations | toJson }}
+      statefulSet:
+        securityContext:
+          pod: {runAsNonRoot: true, runAsUser: 100, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+          container: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       extraEnvironmentVars:
+        {{- range $key, $value := dict "HTTP_PROXY" $root.Values.hardening.httpProxy "HTTPS_PROXY" $root.Values.hardening.httpsProxy "NO_PROXY" $root.Values.hardening.noProxy "http_proxy" $root.Values.hardening.httpProxy "https_proxy" $root.Values.hardening.httpsProxy "no_proxy" $root.Values.hardening.noProxy }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+        {{- if $root.Values.hardening.caBundleConfigMap }}
+        SSL_CERT_FILE: /etc/cozyai/corporate-ca/ca-bundle.crt
+        SSL_CERT_DIR: /etc/cozyai/corporate-ca
+        {{- end }}
         BAO_CACERT: /openbao/tls/ca.crt
       extraSecretEnvironmentVars: {{ $b.secretEnvironment | toJson }}
       volumes:
+        - name: hardening-tmp
+          emptyDir: {sizeLimit: 256Mi}
+        {{- include "cozyai.corporateVolume" $root | nindent 8 }}
         {{- if $b.sealCredentialsSecret }}
         - name: kms
           secret: {secretName: {{ $b.sealCredentialsSecret }}, defaultMode: 288}
@@ -47,6 +65,8 @@ spec:
         - name: tls
           secret: {secretName: {{ $b.tlsSecret }}, defaultMode: 288}
       volumeMounts:
+        - {name: hardening-tmp, mountPath: /tmp}
+        {{- include "cozyai.corporateMount" $root | nindent 8 }}
         {{- if $b.sealCredentialsSecret }}
         - {name: kms, mountPath: /openbao/kms, readOnly: true}
         {{- end }}
@@ -73,6 +93,7 @@ spec:
               tls_cert_file = "/openbao/tls/tls.crt"
               tls_key_file = "/openbao/tls/tls.key"
               tls_min_version = "tls12"
+              tls_cipher_suites = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
             }
             seal {{ $b.seal | quote }} {
               {{- if $b.sealKeyID }}
@@ -100,10 +121,10 @@ metadata:
   name: cozyai-openbao
 spec:
   interval: 1h
-  url: https://openbao.github.io/openbao-helm
+  url: {{ .Values.openbao.chartRepositoryURL | quote }}
 {{- if .Values.openbao.enabled }}
 ---
-{{ include "cozyai.openbao.instance" (dict "config" .Values.openbao "name" "cozyai-openbao" "tenant" "") }}
+{{ include "cozyai.openbao.instance" (dict "root" . "config" .Values.openbao "name" "cozyai-openbao" "tenant" "") }}
 {{- end }}
 {{- $keys := dict }}
 {{- if .Values.openbao.sealKeyID }}{{ $_ := set $keys .Values.openbao.sealKeyID true }}{{ end }}
@@ -118,6 +139,6 @@ spec:
 {{- $b := mergeOverwrite (deepCopy $.Values.openbao) (deepCopy $config) }}
 {{- $name := printf "cozyai-bao-%s-%s" (trunc 24 $tenant | trimSuffix "-") (sha256sum $tenant | trunc 8) }}
 ---
-{{ include "cozyai.openbao.instance" (dict "config" $b "name" $name "tenant" $tenant) }}
+{{ include "cozyai.openbao.instance" (dict "root" $ "config" $b "name" $name "tenant" $tenant) }}
 {{- end }}
 {{- end }}

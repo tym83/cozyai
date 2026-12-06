@@ -5,12 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"golang.org/x/crypto/ssh"
 	"strings"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/usage"
+	"golang.org/x/crypto/ssh"
+
+	"github.com/tym83/cozyai/internal/security"
+
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -18,12 +18,18 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/usage"
 )
 
-const ownerLabel = "ai.aenix.io/gpupod-uid"
-const labelGPUClass = "ai.aenix.io/gpu-class"
-const labelCapacityClass = "ai.aenix.io/capacity-class"
-const specHash = "ai.aenix.io/pod-spec-hash"
+const (
+	ownerLabel         = "ai.aenix.io/gpupod-uid"
+	labelGPUClass      = "ai.aenix.io/gpu-class"
+	labelCapacityClass = "ai.aenix.io/capacity-class"
+	specHash           = "ai.aenix.io/pod-spec-hash"
+)
 
 // Config controls exposure in the workload cluster. TLSSecret must exist there.
 type Config struct {
@@ -41,6 +47,7 @@ func Name(p *api.GPUPod) string { return "gpupod-" + string(p.UID) }
 func selector(p *api.GPUPod) map[string]string {
 	return core.Selector(p.Namespace, map[string]string{ownerLabel: string(p.UID)})
 }
+
 func labels(p *api.GPUPod) map[string]string {
 	l := core.Labels(p.Namespace, usage.ProductGPUPod, map[string]string{ownerLabel: string(p.UID), api.LabelGPUPod: p.Name})
 	capacity := p.Spec.CapacityClass
@@ -113,10 +120,14 @@ func Render(p *api.GPUPod, s api.GPUPodSpec, compute core.Compute, claim, namesp
 			return nil, nil, fmt.Errorf("shared SSH address is required")
 		}
 		for _, entry := range s.SSHPublicKeys {
-			_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(entry))
+			key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(entry))
 			if err != nil || len(options) > 0 || len(strings.TrimSpace(string(rest))) > 0 {
 				return nil, nil, fmt.Errorf("invalid SSH public key")
 			}
+			if err := security.ValidateSSHPublicKey(key); err != nil {
+				return nil, nil, fmt.Errorf("apply security policy: %w", err)
+			}
+
 		}
 	}
 
