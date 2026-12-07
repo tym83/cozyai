@@ -188,9 +188,14 @@ jobs:
           cat > "$RUNNER_TEMP/guardrails-s3.json" <<'JSON'
           {"identities":[{"name":"guardrails-test","credentials":[{"accessKey":"guardrails-test","secretKey":"guardrails-test-secret"}],"actions":["Admin","Read","Write","List","Tagging"]}]}
           JSON
-          docker run -d --name guardrails-worm --network host -v "$RUNNER_TEMP/guardrails-seaweed:/data" -v "$RUNNER_TEMP/guardrails-s3.json:/etc/s3.json:ro" chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d server -ip=127.0.0.1 -dir=/data -volume.max=1 -master.volumeSizeLimitMB=64 -s3 -s3.config=/etc/s3.json
+          # _meta and the audit bucket each need volumes. With one slot, whichever
+          # collection grows first starves the other. Allow two default 7-volume
+          # growth batches while retaining the small 64 MiB fixture volume limit.
+          docker run -d --name guardrails-worm --network host -v "$RUNNER_TEMP/guardrails-seaweed:/data" -v "$RUNNER_TEMP/guardrails-s3.json:/etc/s3.json:ro" chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d server -ip=127.0.0.1 -dir=/data -volume.max=16 -master.volumeSizeLimitMB=64 -s3 -s3.config=/etc/s3.json
           for i in $(seq 1 60); do curl -sS -o /dev/null http://127.0.0.1:8333 && break; sleep 1; done
           curl -sS -o /dev/null http://127.0.0.1:8333
+          # Exercise the formerly failing allocation order deterministically.
+          curl --fail --silent --show-error -X POST 'http://127.0.0.1:9333/vol/grow?count=1&collection=_meta'
       - name: Actual AEP receiver, TLS syslog, WORM and tamper verification
         env:
           COZYAI_TEST_S3_HTTP_URL: http://127.0.0.1:8333
@@ -198,8 +203,13 @@ jobs:
           export COZYAI_AUDIT_CONTRACT_FIXTURE="$RUNNER_TEMP/guardrails-audit.json"
           set -o pipefail
           tests/contracts/guardrails-aep-audit.sh "$PWD/.aep-contract" | tee -a guardrails-lifecycle.txt
+      - name: Object Lock backend diagnostics
+        if: failure()
+        run: docker logs guardrails-worm > guardrails-worm.log 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: guardrails-lifecycle
-          path: guardrails-lifecycle.txt
+          path: |
+            guardrails-lifecycle.txt
+            guardrails-worm.log

@@ -1,0 +1,3 @@
+# Qualification fixture only: CPython 3.13 / Linux amd64, never runtime dependencies.
+pymongo==4.20.2 --hash=sha256:cc3377c8332ab3cce606ab59967e135553499c4bb63eeb0e2aa5aa017d26a8bc
+dnspython==2.9.2 --hash=sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8

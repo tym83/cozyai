@@ -1,0 +1,27 @@
+# Test fixture only: this is not an MLflow production image.
+FROM ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:1c5cf41945f978ab5d0147b48f73f5b39baa06c6c7e369726a25645c69db834f
+USER root
+ARG TARGETARCH
+RUN test "$TARGETARCH" = amd64 \
+    && apt-get update && apt-get install -y --no-install-recommends python3-venv openssl util-linux \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
+COPY tests/e2e/mlflow-migration/current.lock tests/e2e/mlflow-migration/previous.lock tests/e2e/mlflow-migration/s3.lock /work/locks/
+COPY images/workbench-parser/qualify_numpy.py /work/qualify_numpy.py
+COPY images/workbench-mlflow /work/ui-qualification
+# Exclude unqualified assets before this install layer is committed. Removing
+# them in a later RUN would still distribute their bytes in the lower layer.
+RUN python3 -m venv /work/current && python3 -m venv /work/previous \
+    && /work/current/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/current.lock -r /work/locks/s3.lock \
+    && /work/previous/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /work/locks/previous.lock \
+    && /work/current/bin/python /work/qualify_numpy.py && rm /work/qualify_numpy.py \
+    && /work/current/bin/python -m unittest discover -s /work/ui-qualification -p 'test_*.py' -v \
+    && /work/current/bin/python /work/ui-qualification/qualify_ui.py \
+    && rm -rf /work/ui-qualification
+COPY charts/cozyai-workbench/files/mlflow-migrate.py /work/charts/cozyai-workbench/files/mlflow-migrate.py
+COPY tests/e2e/mlflow-migration /work/tests/e2e/mlflow-migration
+ENV WORKBENCH_PG_ROOT=/ \
+    WORKBENCH_MLFLOW_PYTHON=/work/current/bin/python \
+    WORKBENCH_MLFLOW_PREVIOUS_PYTHON=/work/previous/bin/python \
+    MLFLOW_DISABLE_TELEMETRY=true
+CMD ["timeout", "480", "sh", "tests/e2e/mlflow-migration/fixture.sh"]

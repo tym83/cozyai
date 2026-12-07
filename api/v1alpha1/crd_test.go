@@ -44,8 +44,8 @@ func TestCRDsValidOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 21 {
-		t.Fatalf("expected 21 CRDs, found %d", len(paths))
+	if len(paths) != 23 {
+		t.Fatalf("expected 23 CRDs, found %d", len(paths))
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -262,5 +262,54 @@ func TestOrganizationPolicyAdmission(t *testing.T) {
 				t.Fatal(errs)
 			}
 		})
+	}
+}
+
+func TestWorkbenchAdmission(t *testing.T) {
+	kb := func() M {
+		return M{"aiSystem": "risk", "embeddingModel": "embed", "dimensions": 1024, "groundingModel": "judge", "sources": []any{M{"name": "files", "kind": "s3", "uri": "s3://bank/docs", "credentialsSecretName": "bucket"}}}
+	}
+	a := loadAdmission(t, "aiknowledgebases")
+	if errs := a.admit(t, object("AIKnowledgeBase", kb()), nil); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, field := range []string{"syncSeconds", "groundingThresholdPercent", "dimensions"} {
+		s := kb()
+		s[field] = 100000
+		if errs := a.admit(t, object("AIKnowledgeBase", s), nil); len(errs) == 0 {
+			t.Errorf("%s out of bounds accepted", field)
+		}
+	}
+	n := M{"chart": M{"repositoryName": "jupyter", "version": "4.3.1"}, "oidc": M{"issuerURL": "https://id.example/realms/bank", "clientID": "notebooks", "secretName": "oidc", "allowedGroups": []any{"research"}}, "host": "notebooks.example", "tlsSecretName": "tls", "gatewayURL": "https://ai.example/v1", "hubImage": "hub@" + digest, "proxyImage": "proxy@" + digest, "encryptedStorageClass": "encrypted", "profiles": []any{M{"name": "gpu", "image": "notebook@" + digest, "gpu": M{"class": "h100"}}}}
+	a = loadAdmission(t, "ainotebooks")
+	if errs := a.admit(t, object("AINotebooks", n), nil); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	n["hubImage"] = "hub:latest"
+	if errs := a.admit(t, object("AINotebooks", n), nil); len(errs) == 0 {
+		t.Fatal("mutable hub image accepted")
+	}
+}
+
+func TestKnowledgeEmbeddingConfigurationImmutable(t *testing.T) {
+	a := loadAdmission(t, "aiknowledgebases")
+	base := M{"aiSystem": "risk", "embeddingModel": "embed-v1", "dimensions": 1024, "groundingModel": "judge", "sources": []any{M{"name": "files", "kind": "s3", "uri": "s3://bank/docs", "credentialsSecretName": "bucket"}}}
+	old := object("AIKnowledgeBase", base)
+	for _, field := range []string{"embeddingModel", "dimensions"} {
+		updated := jsonObject(t, old)
+		spec := updated["spec"].(map[string]any)
+		if field == "dimensions" {
+			spec[field] = 2048
+		} else {
+			spec[field] = "embed-v2"
+		}
+		if errs := a.admit(t, updated, old); len(errs) == 0 {
+			t.Errorf("accepted changed %s", field)
+		}
+	}
+	updated := jsonObject(t, old)
+	updated["spec"].(map[string]any)["answerModel"] = "answer-v2"
+	if errs := a.admit(t, updated, old); len(errs) != 0 {
+		t.Fatal("answer model update blocked", errs)
 	}
 }

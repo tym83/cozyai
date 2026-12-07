@@ -1,0 +1,7 @@
+{
+  "name": "cozyai-workbench-documentdb-contract",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test config.test.mjs", "probe": "node --import tsx probe.mjs"},
+  "dependencies": {"mongoose": "8.24.9", "tsx": "4.21.0"}
+}

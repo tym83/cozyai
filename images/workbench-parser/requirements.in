@@ -1,0 +1,2 @@
+# Native Docling parsing only: no OCR/model downloads or remote inference.
+docling-slim[format-pdf-docling,format-docx,format-html,format-markdown]==2.156.0

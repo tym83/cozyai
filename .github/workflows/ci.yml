@@ -113,3 +113,116 @@ jobs:
           file: Dockerfile.training
           push: false
           platforms: linux/amd64
+
+  workbench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - name: Fetch pinned upstream JupyterHub chart (no workloads or models)
+        run: helm pull jupyterhub --repo https://hub.jupyter.org/helm-chart/ --version 4.3.1 --destination /tmp
+      - name: Pinned notebook authentication and SDK tests
+        run: |
+          python3 -m venv /tmp/workbench-notebook
+          /tmp/workbench-notebook/bin/pip install jupyterhub==5.4.1 oauthenticator==17.3.0 openai==2.3.0
+          /tmp/workbench-notebook/bin/python -m unittest discover -s tests/notebook -v
+      - name: Live-driver failure semantics
+        run: python3 -m unittest discover -s tests/e2e -v
+      - name: DocumentDB source preparation boundaries
+        run: python3 -m unittest discover -s images/workbench-documentdb -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+      - name: Document-store driver configuration and source integrity
+        run: node --test tests/e2e/documentdb/config.test.mjs
+      - name: LibreChat gateway profile and pinned OpenID token contract
+        run: |
+          npm ci --prefix tests/e2e/librechat --ignore-scripts --no-audit --no-fund
+          node --test images/workbench-librechat/profile.test.mjs
+          node tests/e2e/librechat/fetch-upstream.mjs
+          node --test tests/e2e/librechat/identity.test.mjs
+      - name: Workbench races and real upstream chart rendering
+        env:
+          COZYAI_JUPYTER_CHART: /tmp/jupyterhub-4.3.1.tgz
+        run: go test -race ./internal/workbench/... ./internal/controller/workbench
+
+  workbench-rbac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Real Kubernetes authorization for parser grants
+        env:
+          COZYAI_WORKBENCH_ENVTEST: "1"
+        run: go test -count=1 -run 'TestParserAccessEnvtest|TestIngestionWorkerEnvtest' -v ./internal/workbench/parser ./internal/controller/workbench
+
+  workbench-parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parser boundary unit tests without model downloads
+        run: python3 -m unittest discover -s images/workbench-parser -v
+      - uses: docker/setup-buildx-action@v3
+      - name: Build hash-locked native Docling worker (no model weights)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.workbench-parser
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: cozyai-parser:ci
+      - name: Real Docling in a credential-free networkless container
+        run: python3 images/workbench-parser/smoke.py
+      - name: Private transfer uses exec streams, not container logs
+        run: python3 images/workbench-parser/transfer_smoke.py
+
+  workbench-mlflow-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build hash-locked MLflow migration qualification fixture
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.workbench-mlflow-qualification
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: cozyai-mlflow:qualification
+          cache-from: type=gha,scope=workbench-mlflow-migration
+          cache-to: type=gha,mode=max,scope=workbench-mlflow-migration
+      - name: Same-session fencing, N-1 migration and backup rollback offline
+        run: docker run --rm --network=none --cpus=2 --memory=2g cozyai-mlflow:qualification
+
+  workbench-documentdb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build pinned PostgreSQL hosted gateway and offline fixture
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.workbench-documentdb
+          target: qualification
+          load: true
+          push: false
+          platforms: linux/amd64
+          tags: cozyai-documentdb:qualification
+          cache-from: type=gha,scope=workbench-documentdb
+          cache-to: type=gha,mode=max,scope=workbench-documentdb
+      - name: Physical standby promotion and pinned LibreChat storage contract
+        run: docker run --rm --network=none --cpus=2 --memory=3g cozyai-documentdb:qualification
