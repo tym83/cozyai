@@ -141,3 +141,20 @@ Upgrade all journal readers before enabling citation-bearing writers: older stri
 readers reject the new optional field. A rollback to those readers must disable
 new writes and will not read citation-bearing records; do not erase citations to
 make a downgrade appear compatible.
+
+## Local source checks for shared recorders
+
+`service.Server.AuthorizeReferences` implements `Journal.Sources` for a recorder
+inside the organization RAG process. It takes the authenticated principal on every
+call and holds no user bearer. Both this adapter and the HTTP reference endpoint
+use the same configuration, two all-replica source checks and durable audit logic.
+The local entry point additionally binds the requested knowledge-base name and
+tenant before index access. Configuration is re-read after audit, and cancellation,
+suspension, mismatched scope or failed audit prevents acknowledgement.
+
+Set `journal.Sources = ragServer` when composing this in-process integration.
+This does not grant the journal authority to authenticate browser JSON: the RAG
+handler must still verify the current token before invoking the recorder. Tests
+alternate Alice/Bob/Alice against one shared server, verify separate audit actors,
+and change source ACL/configuration during audit. The PostgreSQL generation
+fixture uses this local adapter; separate TLS tests cover the remote adapter.

@@ -17,9 +17,9 @@ import (
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
-// authorizeReferences discloses no source text and issues no reusable grant.
+// authorizeReferenceHTTP discloses no source text and issues no reusable grant.
 // History ownership, complete provenance and content-log-access are separate gates.
-func (s *Server) authorizeReferences(w http.ResponseWriter, r *http.Request) {
+func (s *Server) authorizeReferenceHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	fail := func(status int, code string) {
@@ -53,6 +53,50 @@ func (s *Server) authorizeReferences(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalid_request")
 		return
 	}
+	if problem := s.checkSavedReferences(ctx, p, knowledge, refs, time.Now); problem != nil {
+		fail(problem.status, problem.code)
+		return
+	}
+	bindReferenceResponse(w.Header(), p, knowledge.Name, nonces)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ErrSourceAuthorizationUnavailable means no current source decision is available.
+var ErrSourceAuthorizationUnavailable = errors.New("source authorization unavailable")
+
+// AuthorizeReferences is the in-process history source adapter. The caller must
+// supply a freshly authenticated principal; this method does not authenticate
+// client input. It retains no identity/token state and uses the same current
+// configuration, all-replica checks and durable audit as the HTTP endpoint.
+func (s *Server) AuthorizeReferences(ctx context.Context, p rag.Principal, kb string, refs []rag.Reference, now func() time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, rag.MaxRequestDuration)
+	defer cancel()
+	if s == nil || s.Knowledge == nil || now == nil || ctx.Err() != nil {
+		return ErrSourceAuthorizationUnavailable
+	}
+	if p.Tenant != s.Tenant {
+		return rag.ErrDenied
+	}
+	if _, err := rag.Filter(p, kb, now()); err != nil {
+		return rag.ErrDenied
+	}
+	knowledge, err := s.Knowledge()
+	if err != nil || knowledge.Name == "" || knowledge.Suspended {
+		return ErrSourceAuthorizationUnavailable
+	}
+	if kb != knowledge.Name {
+		return rag.ErrDenied
+	}
+	if problem := s.checkSavedReferences(ctx, p, knowledge, refs, now); problem != nil {
+		if problem.status == http.StatusForbidden {
+			return rag.ErrDenied
+		}
+		return ErrSourceAuthorizationUnavailable
+	}
+	return nil
+}
+
+func (s *Server) checkSavedReferences(ctx context.Context, p rag.Principal, knowledge Knowledge, refs []rag.Reference, now func() time.Time) *requestFailure {
 	requestID := uuid.NewString()
 	record := func(phase, result string) error {
 		if s.Audit == nil {
@@ -61,40 +105,34 @@ func (s *Server) authorizeReferences(w http.ResponseWriter, r *http.Request) {
 		return s.Audit.Append(audit.Event{ID: requestID + "/" + phase, Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "cozyai.workbench", Action: "knowledge.references." + phase, Actor: p.Subject, Organization: s.Tenant, Resource: knowledge.Name, Details: audit.Details{RequestID: requestID, Policy: knowledge.Name, AISystem: knowledge.AISystem, Result: result}})
 	}
 	if record("requested", "accepted") != nil {
-		fail(http.StatusServiceUnavailable, "audit_unavailable")
-		return
+		return &requestFailure{http.StatusServiceUnavailable, auditUnavailable}
 	}
-	sourceFailure := func(err error) {
+	sourceFailure := func(err error) *requestFailure {
 		status, code := http.StatusServiceUnavailable, "source_unavailable"
 		if errors.Is(err, rag.ErrDenied) {
 			status, code = http.StatusForbidden, "source_access_changed"
 		}
 		if record("denied", code) != nil {
-			status, code = http.StatusServiceUnavailable, "audit_unavailable"
+			status, code = http.StatusServiceUnavailable, auditUnavailable
 		}
-		fail(status, code)
+		return &requestFailure{status, code}
 	}
-	if err = s.Index.AuthorizeReferences(ctx, p, knowledge.Name, refs, time.Now); err != nil {
-		sourceFailure(err)
-		return
+	if err := s.Index.AuthorizeReferences(ctx, p, knowledge.Name, refs, now); err != nil {
+		return sourceFailure(err)
 	}
 	if record("checked", "authorized") != nil {
-		fail(http.StatusServiceUnavailable, "audit_unavailable")
-		return
+		return &requestFailure{http.StatusServiceUnavailable, auditUnavailable}
 	}
 	// Audit persistence may block. Repeat the index check afterwards so its delay
 	// cannot turn a current authorization into a stale release decision.
-	if err = s.Index.AuthorizeReferences(ctx, p, knowledge.Name, refs, time.Now); err != nil {
-		sourceFailure(err)
-		return
+	if err := s.Index.AuthorizeReferences(ctx, p, knowledge.Name, refs, now); err != nil {
+		return sourceFailure(err)
 	}
 	current, err := s.Knowledge()
 	if err != nil || current != knowledge || ctx.Err() != nil {
-		fail(http.StatusServiceUnavailable, "knowledge_changed")
-		return
+		return &requestFailure{http.StatusServiceUnavailable, "knowledge_changed"}
 	}
-	bindReferenceResponse(w.Header(), p, knowledge.Name, nonces)
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func bindReferenceResponse(header http.Header, p rag.Principal, kb string, nonces []string) {

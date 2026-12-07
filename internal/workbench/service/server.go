@@ -65,7 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("POST /v1/search", s.search)
 	mux.HandleFunc("POST /v1/answer", s.answer)
-	mux.HandleFunc("POST /v1/references/authorize", s.authorizeReferences)
+	mux.HandleFunc("POST /v1/references/authorize", s.authorizeReferenceHTTP)
 	return mux
 }
 func (s *Server) search(w http.ResponseWriter, r *http.Request) { s.respond(w, r, searchRequest) }
@@ -74,8 +74,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) { s.respond(w, r
 type requestKind string
 
 const (
-	searchRequest requestKind = "knowledge.search"
-	answerRequest requestKind = "knowledge.answer"
+	auditUnavailable             = "audit_unavailable"
+	searchRequest    requestKind = "knowledge.search"
+	answerRequest    requestKind = "knowledge.answer"
 )
 
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, kind requestKind) {
@@ -93,7 +94,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, kind requestKin
 	}
 	fail := func(status int, code string) {
 		if actor != "" && knowledge != "" && record("denied", knowledge, code) != nil {
-			status, code = 503, "audit_unavailable"
+			status, code = 503, auditUnavailable
 		}
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code}})
@@ -126,7 +127,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, kind requestKin
 		return
 	}
 	if err = record("requested", k.Name, "accepted"); err != nil {
-		fail(503, "audit_unavailable")
+		fail(503, auditUnavailable)
 		return
 	}
 	gateway := s.Gateway

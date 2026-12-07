@@ -140,7 +140,7 @@ func (c knowledgeCall) retrieve(ctx context.Context) ([]rag.Chunk, bool) {
 	// Evidence is durable before generation, even when no answer is released.
 	for _, chunk := range chunks {
 		if c.record("retrieved", chunk.ID, "authorized") != nil {
-			c.fail(http.StatusServiceUnavailable, "audit_unavailable")
+			c.fail(http.StatusServiceUnavailable, auditUnavailable)
 			return nil, false
 		}
 	}
@@ -208,12 +208,12 @@ func (c knowledgeCall) release(ctx context.Context, chunks []rag.Chunk) bool {
 	// Append every authorization decision before releasing any content.
 	for _, chunk := range chunks {
 		if c.record("source", chunk.ID, "authorized") != nil {
-			c.fail(http.StatusServiceUnavailable, "audit_unavailable")
+			c.fail(http.StatusServiceUnavailable, auditUnavailable)
 			return false
 		}
 	}
 	if c.record("release", c.knowledge.Name, "authorized") != nil {
-		c.fail(http.StatusServiceUnavailable, "audit_unavailable")
+		c.fail(http.StatusServiceUnavailable, auditUnavailable)
 		return false
 	}
 	if ctx.Err() != nil {

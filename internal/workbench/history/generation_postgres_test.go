@@ -21,6 +21,10 @@ import (
 func TestPostgresTrustedGenerationThroughHTTP(t *testing.T) {
 	pool := pgtest.Pool(t)
 	j, _, p, entry := fixture()
+	// Source state predates the query, as required by the Qdrant prefilter.
+	// Use a live verifier clock rather than fixture()'s frozen unit-test clock.
+	j.Now = nil
+	checkedAt := time.Now().Add(-time.Second).UnixMilli()
 	j.Store = &contentlog.Store{Pool: pool, Crypto: &testCrypto{keys: map[string][]byte{}, destroyed: map[string]bool{}}}
 	var revoked atomic.Bool
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +52,7 @@ func TestPostgresTrustedGenerationThroughHTTP(t *testing.T) {
 				if revoked.Load() && ref.ID == "uncited" {
 					groups = []string{"other"}
 				}
-				points = append(points, map[string]any{"id": ref.ID, "payload": map[string]any{"tenant": p.Tenant, "knowledge_base": entry.KnowledgeBase, "document": ref.Document, "text": "private source " + ref.ID, "groups": groups, "acl_checked_at": time.Now().UnixMilli()}})
+				points = append(points, map[string]any{"id": ref.ID, "payload": map[string]any{"tenant": p.Tenant, "knowledge_base": entry.KnowledgeBase, "document": ref.Document, "text": "private source " + ref.ID, "groups": groups, "acl_checked_at": checkedAt}})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"points": points}})
 		}
@@ -68,9 +72,9 @@ func TestPostgresTrustedGenerationThroughHTTP(t *testing.T) {
 		Gateway:   rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport},
 		Index:     rag.Qdrant{Collection: "research", Client: rag.JSONClient{BaseURL: upstream.URL, Transport: upstream.Client().Transport}},
 	}
-	endpoint := httptest.NewTLSServer(server.Handler())
-	defer endpoint.Close()
-	j.Sources = RemoteSources{Auth: auth, Token: "user-token", Transport: endpoint.Client().Transport, Resolve: func(context.Context, string) (string, error) { return endpoint.URL, nil }}
+	// The shared recorder uses the in-process, per-call identity adapter; no
+	// user's bearer is cached in the server's recorder.
+	j.Sources = &server
 	invoke := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/answer", strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer user-token")
@@ -86,7 +90,7 @@ func TestPostgresTrustedGenerationThroughHTTP(t *testing.T) {
 		References []rag.Reference `json:"references"`
 	}
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &answer) != nil || answer.SavedID == "" || answer.Text != entry.Answer || len(answer.References) != 0 {
-		t.Fatal("trusted generation failed", response.Code)
+		t.Fatal("trusted generation failed", response.Code, response.Body.String())
 	}
 	saved, err := j.Read(t.Context(), p, answer.SavedID, "approval")
 	if err != nil || saved.Question != entry.Question || saved.Answer != entry.Answer || len(saved.References) != 2 || saved.References[1].ID != "uncited" || !reflect.DeepEqual(saved.Citations, []string{"cited"}) {

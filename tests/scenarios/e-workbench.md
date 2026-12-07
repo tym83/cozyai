@@ -334,3 +334,8 @@ uncited source is revoked. Service tests require zero released answer/receipt on
 storage failure, missing AI-system binding or post-save source/config changes.
 The same 300-second fixture and 30-second request budgets apply. This is not a
 LibreChat route or production command deployment test.
+
+Shared local recorder source checks alternate Alice/Bob/Alice: five index calls,
+six metadata events with the correct actors, and zero cross-tenant/knowledge-base
+index calls. Post-audit ACL revocation, changed configuration, audit failure and
+cancelled contexts must all deny acknowledgement. No user bearer is retained.
