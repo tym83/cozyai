@@ -70,6 +70,7 @@ type Journal struct {
 type Entry struct {
 	Question      string          `json:"question"`
 	Answer        string          `json:"answer"`
+	Citations     []string        `json:"citations,omitempty"`
 	KnowledgeBase string          `json:"knowledge_base,omitempty"`
 	References    []rag.Reference `json:"references,omitempty"`
 }
@@ -121,7 +122,7 @@ func validEntry(e Entry) bool {
 		return false
 	}
 	if e.KnowledgeBase == "" {
-		return len(e.References) == 0
+		return len(e.References) == 0 && len(e.Citations) == 0
 	}
 	if len(validation.IsDNS1123Subdomain(e.KnowledgeBase)) != 0 || len(e.References) == 0 || len(e.References) > 100 {
 		return false
@@ -135,6 +136,16 @@ func validEntry(e Entry) bool {
 			return false
 		}
 		seen[ref.ID] = true
+	}
+	if len(e.Citations) > len(e.References) {
+		return false
+	}
+	cited := make(map[string]bool, len(e.Citations))
+	for _, id := range e.Citations {
+		if !seen[id] || cited[id] {
+			return false
+		}
+		cited[id] = true
 	}
 	return true
 }
@@ -167,6 +178,7 @@ func (j *Journal) Save(ctx context.Context, p rag.Principal, entry Entry) (Recei
 	}
 	// Do not retain a caller's mutable provenance slice across I/O.
 	entry.References = append([]rag.Reference(nil), entry.References...)
+	entry.Citations = append([]string(nil), entry.Citations...)
 	sys, err := j.policy(ctx, p)
 	if err != nil {
 		return Receipt{}, err

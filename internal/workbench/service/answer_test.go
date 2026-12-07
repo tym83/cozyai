@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,13 +19,20 @@ import (
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
+type answerRecorderFunc func(context.Context, rag.Principal, rag.GeneratedAnswer) (string, error)
+
+func (f answerRecorderFunc) RecordAnswer(ctx context.Context, p rag.Principal, a rag.GeneratedAnswer) (string, error) {
+	return f(ctx, p, a)
+}
+
 func TestGroundedAnswerPipeline(t *testing.T) {
-	for _, scenario := range []string{"success", "success-default", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed", "audit-evidence-failed"} {
+	for _, scenario := range []string{"success", "success-default", "success-saved", "success-saved-hidden", "save-failed", "save-missing-system", "save-revoked", "save-config-changed", "empty", "revoked-before-generation", "revoked-during-generation", "uncited-revoked", "changed-content", "revoked-during-judge", "invented-citation", "judge-rejects", "judge-unavailable", "configuration-changed", "audit-release-failed", "audit-evidence-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			now := time.Now()
 			generated, judged, checks := 0, 0, 0
 			var logs bytes.Buffer
-			k := Knowledge{Name: "kb", EmbeddingModel: "embed", Dimensions: 2, AnswerModel: "answer-model", GroundingModel: "judge", GroundingThresholdPercent: 90}
+			k := Knowledge{AISystem: "research", Name: "kb", EmbeddingModel: "embed", Dimensions: 2, AnswerModel: "answer-model", GroundingModel: "judge", GroundingThresholdPercent: 90}
+			var saveRevoked atomic.Bool
 			upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -81,7 +89,7 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 					}
 					points := []any{}
 					for _, id := range []string{"c1", "c2"} {
-						revoked := scenario == "empty" || (scenario == "revoked-before-generation" && scroll) || (scenario == "revoked-during-generation" && generated > 0) || (scenario == "uncited-revoked" && generated > 0 && id == "c2") || (scenario == "revoked-during-judge" && judged > 0)
+						revoked := saveRevoked.Load() || scenario == "empty" || (scenario == "revoked-before-generation" && scroll) || (scenario == "revoked-during-generation" && generated > 0) || (scenario == "uncited-revoked" && generated > 0 && id == "c2") || (scenario == "revoked-during-judge" && judged > 0)
 						if revoked {
 							continue
 						}
@@ -107,8 +115,31 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 					return sink.Append(e)
 				})
 			}
+			savedCalls := 0
+			recorder := answerRecorderFunc(func(ctx context.Context, p rag.Principal, a rag.GeneratedAnswer) (string, error) {
+				savedCalls++
+				if ctx.Err() != nil || p.Subject != "alice" || p.Tenant != "tenant-bank" || a.AISystem != "research" || a.KnowledgeBase != "kb" || a.Question != "private-question" || a.Answer.Text != "private-answer" || len(a.References) != 2 || a.References[1].ID != "c2" {
+					t.Fatal("trusted generation provenance lost")
+				}
+				if scenario == "save-failed" {
+					return "", errors.New("sensitive storage error")
+				}
+				if scenario == "save-revoked" {
+					saveRevoked.Store(true)
+				}
+				if scenario == "save-config-changed" {
+					k.Suspended = true
+				}
+				return "01020304-1234-4567-89ab-010203040506", nil
+			})
+			if strings.Contains(scenario, "save") {
+				server.Answers = recorder
+				if scenario == "save-missing-system" {
+					k.AISystem = ""
+				}
+			}
 			body := `{"query":"private-question","include_references":true}`
-			if scenario == "success-default" {
+			if scenario == "success-default" || scenario == "success-saved-hidden" {
 				body = `{"query":"private-question"}`
 			}
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/answer", strings.NewReader(body))
@@ -116,11 +147,24 @@ func TestGroundedAnswerPipeline(t *testing.T) {
 			w := httptest.NewRecorder()
 			server.Handler().ServeHTTP(w, r)
 			if strings.HasPrefix(scenario, "success") {
-				if w.Code != 200 || !strings.Contains(w.Body.String(), "private-answer") || checks != 3 || generated != 1 || judged != 1 {
+				wantChecks := 3
+				if server.Answers != nil {
+					wantChecks++
+				}
+				if w.Code != 200 || !strings.Contains(w.Body.String(), "private-answer") || checks != wantChecks || generated != 1 || judged != 1 {
 					t.Fatalf("status %d checks %d generation %d judge %d: %s", w.Code, checks, generated, judged, w.Body.String())
 				}
 			} else if w.Code == 200 || strings.Contains(w.Body.String(), "private-") {
 				t.Fatalf("unverified answer exposed: %d %s", w.Code, w.Body.String())
+			}
+			if strings.HasPrefix(scenario, "success-saved") && (savedCalls != 1 || !strings.Contains(w.Body.String(), "saved_answer_id")) {
+				t.Fatal("missing saved receipt")
+			}
+			if scenario == "success-saved-hidden" && strings.Contains(w.Body.String(), "references") {
+				t.Fatal("optional references exposed")
+			}
+			if scenario == "save-missing-system" && savedCalls != 0 {
+				t.Fatal("unbound system reached persistence")
 			}
 			if scenario == "success" {
 				assertAnswerProvenance(t, w.Body.Bytes())

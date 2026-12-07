@@ -61,8 +61,13 @@ func (c knowledgeCall) run(ctx context.Context) {
 		return
 	}
 	var answer rag.Answer
+	var savedID string
 	if c.answerRequested {
 		answer, ok = c.generate(ctx, chunks)
+		if !ok {
+			return
+		}
+		savedID, ok = c.saveAnswer(ctx, answer, chunks)
 		if !ok {
 			return
 		}
@@ -71,23 +76,54 @@ func (c knowledgeCall) run(ctx context.Context) {
 		return
 	}
 	if c.answerRequested {
-		if c.input.IncludeReferences {
-			refs := make([]rag.Reference, 0, len(chunks))
-			for _, chunk := range chunks {
-				digest := sha256.Sum256([]byte(chunk.Text))
-				refs = append(refs, rag.Reference{ID: chunk.ID, Document: chunk.ACL.Document, SHA256: hex.EncodeToString(digest[:])})
+		if c.input.IncludeReferences || c.server.Answers != nil {
+			var refs []rag.Reference
+			var kb string
+			if c.input.IncludeReferences {
+				refs, kb = inputReferences(chunks), c.knowledge.Name
 			}
 			_ = json.NewEncoder(c.writer).Encode(struct {
 				rag.Answer
-				References    []rag.Reference `json:"references"`
-				KnowledgeBase string          `json:"knowledge_base"`
-			}{Answer: answer, References: refs, KnowledgeBase: c.knowledge.Name})
+				References    []rag.Reference `json:"references,omitempty"`
+				KnowledgeBase string          `json:"knowledge_base,omitempty"`
+				SavedAnswerID string          `json:"saved_answer_id,omitempty"`
+			}{Answer: answer, References: refs, KnowledgeBase: kb, SavedAnswerID: savedID})
 			return
 		}
 		_ = json.NewEncoder(c.writer).Encode(answer)
 		return
 	}
 	_ = json.NewEncoder(c.writer).Encode(map[string]any{"chunks": chunks})
+}
+
+func inputReferences(chunks []rag.Chunk) []rag.Reference {
+	refs := make([]rag.Reference, 0, len(chunks))
+	for _, chunk := range chunks {
+		digest := sha256.Sum256([]byte(chunk.Text))
+		refs = append(refs, rag.Reference{ID: chunk.ID, Document: chunk.ACL.Document, SHA256: hex.EncodeToString(digest[:])})
+	}
+	return refs
+}
+
+func (c knowledgeCall) saveAnswer(ctx context.Context, answer rag.Answer, chunks []rag.Chunk) (string, bool) {
+	if c.server.Answers == nil {
+		return "", true
+	}
+	if c.knowledge.AISystem == "" {
+		c.fail(http.StatusServiceUnavailable, "history_unavailable")
+		return "", false
+	}
+	id, err := c.server.Answers.RecordAnswer(ctx, c.principal, rag.GeneratedAnswer{AISystem: c.knowledge.AISystem, KnowledgeBase: c.knowledge.Name, Question: c.input.Query, Answer: answer, References: inputReferences(chunks)})
+	if err != nil || ctx.Err() != nil {
+		c.fail(http.StatusServiceUnavailable, "history_unavailable")
+		return "", false
+	}
+	// Persistence can block. Reauthorize even with a recorder whose backend
+	// already checks sources, before the final configuration/audit release gate.
+	if !c.reauthorize(ctx, chunks) {
+		return "", false
+	}
+	return id, true
 }
 
 func (c knowledgeCall) retrieve(ctx context.Context) ([]rag.Chunk, bool) {

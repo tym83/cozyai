@@ -799,3 +799,10 @@ Successful reference authorization binds the knowledge base, tenant, subject SHA
 and optional request UUID nonce in `X-CozyAI-*` response headers; the history adapter
 requires all bindings and `no-store`, rejects redirects/replays, and caches nothing.
 See the saved-answer journal contract for exact headers, limits and runtime duties.
+
+The knowledge service accepts a trusted `AnswerRecorder` implementation;
+`history.Journal.RecordAnswer` binds its generated question/answer/citations and
+all-input references to the provider-selected AI system. When configured, storage
+failure blocks content release; `saved_answer_id` is only an opaque receipt, never
+a grant. Browser requests cannot set provenance or identity. Production command
+wiring and LibreChat routes are still separate release gates; see the journal docs.

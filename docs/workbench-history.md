@@ -108,3 +108,36 @@ The adapter has a 30-second deadline and caches no authorization decision.
 TLS integration tests exercise the real RAG HTTP handler and simulated Qdrant
 responses, including uncited references, revocation and replay. They do not prove
 production route projection, Keycloak provisioning or LibreChat wiring.
+
+## Trusted RAG generation writer
+
+The RAG HTTP handler can use a server-configured `service.AnswerRecorder`.
+`Journal.RecordAnswer` implements it: the service assembles the question, grounded
+answer, citations and complete source digests directly from its generation inputs.
+Browser JSON cannot supply an owner, answer, provenance, AI system or record ID.
+Every policy read is bound to the AI-system name in provider-owned knowledge
+configuration. Citations must be unique IDs from the complete reference set and
+are retained inside the encrypted envelope; uncited inputs remain mandatory ACL
+checks. Older envelopes without citations remain readable.
+
+When a recorder is configured, every successful answer must be persisted before
+release. Failure returns a content-free `503`; no answer or record ID is sent.
+After persistence the handler rechecks source access, then its normal durable
+release audit, configuration, identity and deadline gates. A later release failure
+can leave an inaccessible-to-this-response retained record, as with `Save`.
+`off` returns no record ID; other modes may return `saved_answer_id`, which is not
+a read grant. `include_references` still controls only response metadata, never
+the provenance retained by the writer. Search calls do not create answer records.
+
+This is an injectable server integration, not enabled storage in the deployed
+workbench command. Production still needs policy/storage/approval configuration,
+a current local source adapter or a request-scoped remote adapter, and LibreChat
+route coverage. Never place a user-specific `RemoteSources` instance in a shared
+multi-user recorder. The PostgreSQL fixture uses one explicit test principal;
+it exercises the real RAG generation/reference handlers, journal and encrypted
+store, with modeled gateway/Qdrant responses and test encryption (not OpenBao).
+
+Upgrade all journal readers before enabling citation-bearing writers: older strict
+readers reject the new optional field. A rollback to those readers must disable
+new writes and will not read citation-bearing records; do not erase citations to
+make a downgrade appear compatible.

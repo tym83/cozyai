@@ -325,3 +325,12 @@ identity/route/CA, duplicate or missing response bindings and replayed `204`.
 Limits: 30-second deadline, 32 KiB bearer, 100 references in 256 KiB; zero successful
 releases after denial or replay, zero redirect follows and no decision caching.
 Deployment and full LibreChat history acceptance remain NOT RUN.
+
+The journal PostgreSQL driver also exercises the trusted RAG generation writer:
+exactly one encrypted record for a successful grounded answer, both cited and
+uncited references retained, citations restored, zero additional writes for five
+browser-forged authority/provenance fields, and zero readable content after an
+uncited source is revoked. Service tests require zero released answer/receipt on
+storage failure, missing AI-system binding or post-save source/config changes.
+The same 300-second fixture and 30-second request budgets apply. This is not a
+LibreChat route or production command deployment test.

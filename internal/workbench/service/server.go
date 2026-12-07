@@ -38,6 +38,12 @@ type Knowledge struct {
 // AuditSink must durably persist metadata before returning success.
 type AuditSink interface{ Append(audit.Event) error }
 
+// AnswerRecorder persists trusted generation output and rechecks current policy
+// and complete source access before acknowledging. An ID is never a read grant.
+type AnswerRecorder interface {
+	RecordAnswer(context.Context, rag.Principal, rag.GeneratedAnswer) (string, error)
+}
+
 // Server serves authenticated, audited and permission-filtered knowledge requests.
 type Server struct {
 	Audit     AuditSink
@@ -47,6 +53,9 @@ type Server struct {
 	Gateway   rag.JSONClient
 	Index     rag.Qdrant
 	Logger    *slog.Logger
+	// Answers is optional for retrieval-only deployments. When configured, every
+	// grounded answer must be recorded successfully before any content is sent.
+	Answers AnswerRecorder
 }
 
 // Handler constructs the knowledge HTTP routes.
