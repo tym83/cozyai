@@ -784,3 +784,11 @@ restrictions, govern ACLs. Numeric item-ID discovery uses durable checkpoints an
 never follows remote continuation/download URLs. Provider identity integration
 must rotate projected delegated tokens before expiry and maintain exact effective
 group-user equivalence. See `docs/workbench-sharepoint.md`.
+
+Workbench's internal saved-answer journal (`internal/workbench/history`) accepts
+writes only from trusted generation code and binds encrypted records to the row
+ID, owner, tenant, AISystem UID and complete source provenance. Reads require a
+current content-log-access grant, owner match, current all-replica source checks,
+durable audit and final retention/key availability. Configuration stays Kubernetes-
+owned. This is not an HTTP or browser-write contract and is not yet wired into
+LibreChat persistence. See `docs/workbench-history.md` and its `.ru.md` counterpart.

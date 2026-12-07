@@ -20,6 +20,23 @@ type Authorizer interface {
 	Authorize(context.Context, string, string, string) (Grant, error)
 }
 
+// CheckRecord rechecks retention and key deletion after a caller's other release
+// checks. It grants no access and returns no content; callers must independently
+// enforce the approved grant, ownership, source ACLs and audit.
+func (s *Store) CheckRecord(ctx context.Context, tenant, systemUID, id string) error {
+	var available bool
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM content_logs l
+JOIN content_log_keys k USING(system_uid) WHERE l.id=$1 AND k.system_uid=$2
+AND k.tenant=$3 AND NOT k.destroyed AND l.mode='encrypted-full' AND l.expires_at>now())`, id, systemUID, tenant).Scan(&available)
+	if err != nil {
+		return operationError("content CheckRecord", err)
+	}
+	if !available {
+		return errors.New("content unavailable")
+	}
+	return ctx.Err()
+}
+
 func (s *Store) Read(ctx context.Context, a Authorizer, actor, tenant, id, requestID string) ([]byte, error) {
 	grant, err := a.Authorize(ctx, actor, tenant, requestID)
 	if err != nil {

@@ -299,3 +299,20 @@ HTTP root must show the bounded upstream missing-UI diagnostic; the static index
 and excluded font return 404; all existing tracking/registry/S3
 and gateway-denial tests still pass within the 480-second fixture. This does not
 qualify a production UI or the full image license inventory.
+
+### J5 saved-answer journal prerequisite
+
+Run `tests/e2e/history/postgres.sh` in the builder with an outer **300-second**
+limit. PostgreSQL/TLS tests must retain zero bodies for off, reject reads for
+hashed, and roundtrip encrypted-full only for the bound owner/system and approval.
+Reusing a record ID must not overwrite content; swapping ciphertext between two
+records must return zero answer bytes. Audit insertion failure must roll back the
+content row. Expiry or key tombstoning during read-audit persistence must prevent
+release. All source references (including the uncited fixture input) are checked
+before and after audit, with grant/policy changes denied. Unit gates: 30-second
+operation deadline, 64 KiB question, 256 KiB answer, <=100 references, <=1 MiB
+envelope. See [journal contract](../../docs/workbench-history.md).
+
+These are storage/read-boundary tests with a test crypto adapter and controlled
+source/grant authorities. LibreChat write/read wiring, real policy/source adapters,
+OpenBao deployment and live application acceptance remain separate J5 gates.

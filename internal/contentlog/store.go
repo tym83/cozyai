@@ -51,10 +51,14 @@ type Event struct {
 // AppendAudit persists before returning success. The forwarder sends the same
 // immutable event ID on retries; the AEP collector owns WORM/hash-chain export.
 func AppendAudit(ctx context.Context, tx pgx.Tx, action, actor, tenant, resource string) error {
-	if action == "" || actor == "" || tenant == "" || resource == "" {
+	return appendAudit(ctx, tx, "cozyai.guardrails", action, actor, tenant, resource)
+}
+
+func appendAudit(ctx context.Context, tx pgx.Tx, source, action, actor, tenant, resource string) error {
+	if source == "" || action == "" || actor == "" || tenant == "" || resource == "" {
 		return errors.New("missing audit identity")
 	}
-	e := Event{Version: "aep.audit/v1", ID: uuid.NewString(), Time: time.Now().UTC().Format(time.RFC3339Nano), Source: "cozyai.guardrails", Action: action, Actor: actor, Organization: tenant, Resource: resource}
+	e := Event{Version: "aep.audit/v1", ID: uuid.NewString(), Time: time.Now().UTC().Format(time.RFC3339Nano), Source: source, Action: action, Actor: actor, Organization: tenant, Resource: resource}
 	b, err := json.Marshal(e)
 	if err != nil {
 		return operationError("content AppendAudit", err)
@@ -65,12 +69,17 @@ func AppendAudit(ctx context.Context, tx pgx.Tx, action, actor, tenant, resource
 
 // Audit commits a metadata event before acknowledging the operation.
 func (s *Store) Audit(ctx context.Context, action, actor, tenant, resource string) error {
+	return s.AuditSource(ctx, "cozyai.guardrails", action, actor, tenant, resource)
+}
+
+// AuditSource commits metadata from a trusted server component before release.
+func (s *Store) AuditSource(ctx context.Context, source, action, actor, tenant, resource string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return operationError("content Audit", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = AppendAudit(ctx, tx, action, actor, tenant, resource); err != nil {
+	if err = appendAudit(ctx, tx, source, action, actor, tenant, resource); err != nil {
 		return operationError("content Audit", err)
 	}
 	return operationError("commit content transaction", tx.Commit(ctx))
@@ -82,6 +91,27 @@ func keyName(uid string) string {
 }
 
 func (s *Store) Write(ctx context.Context, sys System, phase, action string, body []byte) error {
+	return s.WriteRecord(ctx, sys, Record{ID: uuid.NewString(), Phase: phase, Action: action, Actor: "gateway", Source: "cozyai.guardrails", Resource: sys.Name, Body: body})
+}
+
+// Record binds a caller-generated immutable ID and audit identity to one write.
+// Callers obtain these fields from trusted server context, never request JSON.
+// An ID collision fails the transaction; records cannot be overwritten.
+type Record struct {
+	ID, Phase, Action, Actor, Source, Resource string
+	Body                                       []byte
+}
+
+// WriteRecord persists content and its audit event atomically. A caller may put
+// the ID inside the encrypted body to detect ciphertext substitution on reads.
+func (s *Store) WriteRecord(ctx context.Context, sys System, record Record) error {
+	if record.Resource == "" {
+		record.Resource = record.ID
+	}
+	id, err := uuid.Parse(record.ID)
+	if err != nil || id == uuid.Nil || id.String() != record.ID || record.Phase == "" || record.Action == "" || record.Actor == "" || record.Source == "" {
+		return errors.New("invalid content record")
+	}
 	if sys.UID == "" || sys.Tenant == "" || sys.Name == "" {
 		return errors.New("invalid system identity")
 	}
@@ -107,16 +137,20 @@ func (s *Store) Write(ctx context.Context, sys System, phase, action string, bod
 		return operationError("content Write", err)
 	}
 	var destroyed bool
-	if err = tx.QueryRow(ctx, "SELECT destroyed FROM content_log_keys WHERE system_uid=$1", sys.UID).Scan(&destroyed); err != nil {
+	var tenant, name string
+	if err = tx.QueryRow(ctx, "SELECT destroyed,tenant,system_name FROM content_log_keys WHERE system_uid=$1", sys.UID).Scan(&destroyed, &tenant, &name); err != nil {
 		return operationError("content Write", err)
 	}
 	if destroyed {
 		return errors.New("system key destroyed")
 	}
-	if err = s.persistContent(ctx, tx, sys, phase, body); err != nil {
+	if tenant != sys.Tenant || name != sys.Name {
+		return errors.New("system identity changed")
+	}
+	if err = s.persistContent(ctx, tx, sys, record); err != nil {
 		return err
 	}
-	if err = AppendAudit(ctx, tx, action, "gateway", sys.Tenant, sys.Name); err != nil {
+	if err = appendAudit(ctx, tx, record.Source, record.Action, record.Actor, sys.Tenant, record.Resource); err != nil {
 		return operationError("content Write", err)
 	}
 	return operationError("commit content transaction", tx.Commit(ctx))
@@ -140,7 +174,13 @@ func (s *Store) Destroy(ctx context.Context, uid string) error {
 		if err != nil {
 			return operationError("content Destroy", err)
 		}
-		return operationError("commit content transaction", tx.Commit(ctx))
+		if err = tx.Commit(ctx); err != nil {
+			return operationError("commit content transaction", err)
+		}
+		// A failed write may have created a transit key before its database
+		// transaction rolled back. Fence first, then delete the deterministic
+		// key even when no committed key row was found. Missing keys are safe.
+		return operationError("content Destroy", s.Crypto.Destroy(ctx, keyName(uid)))
 	}
 	if err != nil {
 		return operationError("content Destroy", err)
@@ -156,15 +196,15 @@ func (s *Store) Destroy(ctx context.Context, uid string) error {
 	if err = s.Crypto.Destroy(ctx, key); err != nil {
 		return operationError("content Destroy", err)
 	}
-	// A deletion that won the race before first use has only a UID tombstone;
-	// it never created a key/content record and has no tenant audit identity.
+	// A UID-only tombstone has no committed tenant audit identity. This also
+	// covers a key created externally before a failed database write rolled back.
 	if tenant == "" && name == "" {
 		return nil
 	}
 	return s.Audit(ctx, "content.crypto-shred", "controller", tenant, name)
 }
 
-func (s *Store) persistContent(ctx context.Context, tx pgx.Tx, sys System, phase string, body []byte) error {
+func (s *Store) persistContent(ctx context.Context, tx pgx.Tx, sys System, record Record) error {
 	if sys.Mode == modeOff {
 		return nil
 	}
@@ -175,14 +215,14 @@ func (s *Store) persistContent(ctx context.Context, tx pgx.Tx, sys System, phase
 	}
 	var payload string
 	if sys.Mode == "hashed" {
-		payload, err = s.Crypto.Hash(ctx, key, body)
+		payload, err = s.Crypto.Hash(ctx, key, record.Body)
 	} else {
-		payload, err = s.Crypto.Encrypt(ctx, key, body)
+		payload, err = s.Crypto.Encrypt(ctx, key, record.Body)
 	}
 	if err != nil {
 		return operationError("content Write", err)
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO content_logs(id,system_uid,phase,mode,payload,expires_at) VALUES ($1,$2,$3,$4,$5,$6)", uuid.NewString(), sys.UID, phase, sys.Mode, payload, time.Now().Add(sys.Retention))
+	_, err = tx.Exec(ctx, "INSERT INTO content_logs(id,system_uid,phase,mode,payload,expires_at) VALUES ($1,$2,$3,$4,$5,$6)", record.ID, sys.UID, record.Phase, sys.Mode, payload, time.Now().Add(sys.Retention))
 	if err != nil {
 		return operationError("content Write", err)
 	}
