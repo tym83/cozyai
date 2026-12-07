@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,6 +48,11 @@ func (s *Server) authorizeReferences(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalid_request")
 		return
 	}
+	nonces := r.Header.Values(rag.ReferenceNonceHeader)
+	if !validReferenceNonce(nonces) {
+		fail(http.StatusBadRequest, "invalid_request")
+		return
+	}
 	requestID := uuid.NewString()
 	record := func(phase, result string) error {
 		if s.Audit == nil {
@@ -86,7 +93,29 @@ func (s *Server) authorizeReferences(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "knowledge_changed")
 		return
 	}
+	bindReferenceResponse(w.Header(), p, knowledge.Name, nonces)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func bindReferenceResponse(header http.Header, p rag.Principal, kb string, nonces []string) {
+	header.Set(rag.ReferenceKnowledgeHeader, kb)
+	header.Set(rag.ReferenceTenantHeader, p.Tenant)
+	subjectDigest := sha256.Sum256([]byte(p.Subject))
+	header.Set(rag.ReferenceSubjectHeader, hex.EncodeToString(subjectDigest[:]))
+	if len(nonces) == 1 {
+		header.Set(rag.ReferenceNonceHeader, nonces[0])
+	}
+}
+
+func validReferenceNonce(values []string) bool {
+	if len(values) == 0 {
+		return true
+	}
+	if len(values) != 1 {
+		return false
+	}
+	parsed, err := uuid.Parse(values[0])
+	return err == nil && parsed != uuid.Nil && parsed.String() == values[0]
 }
 
 func decodeReferences(w http.ResponseWriter, r *http.Request) ([]rag.Reference, error) {

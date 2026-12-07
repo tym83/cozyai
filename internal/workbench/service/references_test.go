@@ -36,6 +36,8 @@ func TestReferenceAuthorizationBoundary(t *testing.T) {
 		{"revoked after audit", 403},
 		{"changed config", 503},
 		{"index outage", 503},
+		{"bad nonce", 400},
+		{"duplicate nonce", 400},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			now := time.Now()
@@ -94,6 +96,16 @@ func TestReferenceAuthorizationBoundary(t *testing.T) {
 			if scenario.name != "anonymous" {
 				r.Header.Set("Authorization", "Bearer user-token")
 			}
+			nonce := "01020304-1234-4567-89ab-010203040506"
+			switch scenario.name {
+			case "allowed":
+				r.Header.Set(rag.ReferenceNonceHeader, nonce)
+			case "bad nonce":
+				r.Header.Set(rag.ReferenceNonceHeader, "bad")
+			case "duplicate nonce":
+				r.Header.Add(rag.ReferenceNonceHeader, nonce)
+				r.Header.Add(rag.ReferenceNonceHeader, nonce)
+			}
 			w := httptest.NewRecorder()
 			s.Handler().ServeHTTP(w, r)
 			if w.Code != scenario.status || w.Header().Get("Cache-Control") != "no-store" {
@@ -101,6 +113,15 @@ func TestReferenceAuthorizationBoundary(t *testing.T) {
 			}
 			if scenario.name == "allowed" && (calls != 2 || len(events) != 2 || w.Body.Len() != 0) {
 				t.Fatal("missing repeated authorization/audit or response disclosed data")
+			}
+			identity := sha256.Sum256([]byte("alice"))
+			for name, value := range map[string]string{rag.ReferenceKnowledgeHeader: "kb", rag.ReferenceTenantHeader: "bank", rag.ReferenceSubjectHeader: hex.EncodeToString(identity[:]), rag.ReferenceNonceHeader: nonce} {
+				if scenario.status != 204 {
+					value = ""
+				}
+				if w.Header().Get(name) != value {
+					t.Fatal("authorization context binding missing or emitted on denial")
+				}
 			}
 			if (scenario.status == 400 || scenario.status == 401 || scenario.name == "wrong tenant" || scenario.name == "audit failure" || scenario.name == "suspended") && calls != 0 {
 				t.Fatal("unauthorized index access")

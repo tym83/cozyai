@@ -48,6 +48,7 @@ func (m *memory) WriteRecord(_ context.Context, sys contentlog.System, r content
 	}
 	return nil
 }
+
 func (m *memory) Read(ctx context.Context, a contentlog.Authorizer, actor, tenant, id, req string) ([]byte, error) {
 	m.reads++
 	if _, err := a.Authorize(ctx, actor, tenant, req); err != nil {
@@ -59,19 +60,22 @@ func (m *memory) Read(ctx context.Context, a contentlog.Authorizer, actor, tenan
 	}
 	return append([]byte(nil), b...), nil
 }
+
 func (m *memory) CheckRecord(_ context.Context, _, _, id string) error {
 	if _, ok := m.records[id]; !ok {
 		return ErrUnavailable
 	}
 	return nil
 }
-func (m *memory) AuditSource(_ context.Context, source, action, actor, tenant, resource string) error {
+
+func (m *memory) AuditSource(_ context.Context, _, _, _, _, _ string) error {
 	m.audits++
 	if m.afterAudit != nil {
 		m.afterAudit()
 	}
 	return m.auditErr
 }
+
 func fixture() (*Journal, *memory, rag.Principal, Entry) {
 	now := time.Now()
 	p := rag.Principal{Tenant: "tenant-bank", Subject: "alice", Groups: []string{"research"}, ValidUntil: now.Add(time.Hour)}
@@ -86,6 +90,7 @@ func fixture() (*Journal, *memory, rag.Principal, Entry) {
 	e := Entry{Question: "sensitive fixture question", Answer: "sensitive fixture answer", KnowledgeBase: "research", References: []rag.Reference{{ID: "cited", Document: "doc-a", SHA256: strings.Repeat("a", 64)}, {ID: "uncited", Document: "doc-b", SHA256: strings.Repeat("b", 64)}}}
 	return j, m, p, e
 }
+
 func save(t *testing.T, j *Journal, p rag.Principal, e Entry) Receipt {
 	t.Helper()
 	r, err := j.Save(t.Context(), p, e)
@@ -94,6 +99,7 @@ func save(t *testing.T, j *Journal, p rag.Principal, e Entry) Receipt {
 	}
 	return r
 }
+
 func denied(t *testing.T, j *Journal, p rag.Principal, id string, want error) {
 	t.Helper()
 	e, err := j.Read(t.Context(), p, id, "approval")

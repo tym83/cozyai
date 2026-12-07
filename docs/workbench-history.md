@@ -85,3 +85,26 @@ while audit is persisted, audit rollback, retention and destroyed keys. Unit tes
 cover unknown/trailing/oversized envelopes, input limits and empty results on denial.
 This does not establish a deployed LibreChat history flow, real source/approval
 adapters, organization backup/key rotation or live stand acceptance.
+
+## HTTPS source authorization
+
+`RemoteSources` implements the source check against the existing RAG service.
+Construct it separately for each request with the current user's bearer token,
+the trusted identity verifier, an explicit TLS transport and a provider-owned
+route resolver. The resolver must reject missing/suspended knowledge bases; it is
+called again after the response. Only HTTPS origins are accepted, redirects are
+refused, and tokens (maximum 32 KiB) never appear in JSON or errors. The verified
+token must match the caller's subject, tenant, group set and validity window.
+
+Each POST sends at most 100 references in 256 KiB and a fresh UUID in
+`X-CozyAI-Authorization-Nonce`. A successful empty `204` must contain exactly one
+matching nonce, `X-CozyAI-Knowledge-Base`, `X-CozyAI-Tenant`,
+`X-CozyAI-Subject-SHA256` and `Cache-Control: no-store`. Missing, duplicate or
+mismatched bindings, replayed responses, redirects and expired identities fail
+closed. These headers are response bindings, not reusable grants. The server
+accepts older clients without a nonce; the history adapter always requires one.
+The adapter has a 30-second deadline and caches no authorization decision.
+
+TLS integration tests exercise the real RAG HTTP handler and simulated Qdrant
+responses, including uncited references, revocation and replay. They do not prove
+production route projection, Keycloak provisioning or LibreChat wiring.

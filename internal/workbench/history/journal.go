@@ -19,12 +19,20 @@ import (
 	"github.com/tym83/cozyai/internal/workbench/rag"
 )
 
-const maxRecordBytes = 1 << 20
+const (
+	maxRecordBytes = 1 << 20
+	modeOff        = "off"
+	modeHashed     = "hashed"
+	modeEncrypted  = "encrypted-full"
+)
 
 var (
-	ErrDenied      = errors.New("history access denied")
+	// ErrDenied refuses access without returning any saved content.
+	ErrDenied = errors.New("history access denied")
+	// ErrUnavailable hides sensitive backend failures and releases no content.
 	ErrUnavailable = errors.New("history unavailable")
-	ErrInvalid     = errors.New("invalid history entry")
+	// ErrInvalid rejects an entry before storage.
+	ErrInvalid = errors.New("invalid history entry")
 )
 
 // Backend must atomically persist each record and its audit event, reject ID
@@ -37,6 +45,8 @@ type Backend interface {
 	AuditSource(context.Context, string, string, string, string, string) error
 }
 
+// Sources checks current knowledge configuration and complete source evidence
+// across all replicas, honoring the context deadline without caching decisions.
 type Sources interface {
 	AuthorizeReferences(context.Context, rag.Principal, string, []rag.Reference, func() time.Time) error
 }
@@ -64,6 +74,7 @@ type Entry struct {
 	References    []rag.Reference `json:"references,omitempty"`
 }
 
+// Receipt is returned only after persistence and release checks. Off has no ID.
 type Receipt struct {
 	ID   string `json:"id,omitempty"`
 	Mode string `json:"mode"`
@@ -97,8 +108,8 @@ func (j *Journal) policy(ctx context.Context, p rag.Principal) (contentlog.Syste
 	}
 	sys, err := j.Policy(ctx)
 	if err != nil || ctx.Err() != nil || sys.UID == "" || sys.Name == "" || sys.Tenant != p.Tenant ||
-		(sys.Mode != "off" && sys.Mode != "hashed" && sys.Mode != "encrypted-full") ||
-		(sys.Mode != "off" && (sys.Retention < 24*time.Hour || sys.Retention > 10*366*24*time.Hour)) {
+		(sys.Mode != modeOff && sys.Mode != modeHashed && sys.Mode != modeEncrypted) ||
+		(sys.Mode != modeOff && (sys.Retention < 24*time.Hour || sys.Retention > 10*366*24*time.Hour)) {
 		return contentlog.System{}, ErrUnavailable
 	}
 	return sys, nil
@@ -168,7 +179,7 @@ func (j *Journal) Save(ctx context.Context, p rag.Principal, entry Entry) (Recei
 	if err != nil || len(body) > maxRecordBytes {
 		return Receipt{}, ErrInvalid
 	}
-	if sys.Mode == "off" {
+	if sys.Mode == modeOff {
 		body = nil
 	}
 	err = j.Store.WriteRecord(ctx, sys, contentlog.Record{ID: id, Phase: "workbench.history", Action: "history.saved", Actor: p.Subject, Source: "cozyai.workbench", Resource: sys.UID + "/" + id, Body: body})
@@ -182,7 +193,7 @@ func (j *Journal) Save(ctx context.Context, p rag.Principal, entry Entry) (Recei
 	if err != nil || current != sys {
 		return Receipt{}, ErrUnavailable
 	}
-	if sys.Mode == "off" {
+	if sys.Mode == modeOff {
 		id = ""
 	}
 	return Receipt{ID: id, Mode: sys.Mode}, nil
@@ -223,7 +234,7 @@ func (j *Journal) Read(ctx context.Context, p rag.Principal, id, request string)
 	if err != nil {
 		return Entry{}, err
 	}
-	if sys.Mode != "encrypted-full" {
+	if sys.Mode != modeEncrypted {
 		return Entry{}, ErrDenied
 	}
 	grant := scopedGrant{authorizer: j.Grants, principal: p, system: sys, request: request, now: j.now}

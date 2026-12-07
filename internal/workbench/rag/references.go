@@ -8,6 +8,15 @@ import (
 	"time"
 )
 
+// Reference authorization responses bind their decision to the server's
+// authoritative context. They are metadata, not reusable authorization grants.
+const (
+	ReferenceKnowledgeHeader = "X-CozyAI-Knowledge-Base"
+	ReferenceTenantHeader    = "X-CozyAI-Tenant"
+	ReferenceSubjectHeader   = "X-CozyAI-Subject-SHA256"
+	ReferenceNonceHeader     = "X-CozyAI-Authorization-Nonce"
+)
+
 // Reference binds saved evidence to its exact indexed text without retaining text
 // or stale ACLs. Readers must obtain the complete set from trusted stored history,
 // including uncited generation inputs; caller-selected subsets grant no authority.

@@ -316,3 +316,12 @@ envelope. See [journal contract](../../docs/workbench-history.md).
 These are storage/read-boundary tests with a test crypto adapter and controlled
 source/grant authorities. LibreChat write/read wiring, real policy/source adapters,
 OpenBao deployment and live application acceptance remain separate J5 gates.
+
+### E5 HTTPS history source check
+
+Builder race tests for `internal/workbench/history`, `service` and `rag` cover
+real TLS handler calls with all saved references, revoked uncited sources, wrong
+identity/route/CA, duplicate or missing response bindings and replayed `204`.
+Limits: 30-second deadline, 32 KiB bearer, 100 references in 256 KiB; zero successful
+releases after denial or replay, zero redirect follows and no decision caching.
+Deployment and full LibreChat history acceptance remain NOT RUN.

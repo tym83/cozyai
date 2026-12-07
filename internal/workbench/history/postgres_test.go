@@ -41,6 +41,7 @@ func (c *testCrypto) Create(_ context.Context, k string) error {
 	}
 	return nil
 }
+
 func (c *testCrypto) aead(k string) (cipher.AEAD, error) {
 	b, err := aes.NewCipher(c.keys[k])
 	if err != nil {
@@ -48,6 +49,7 @@ func (c *testCrypto) aead(k string) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCM(b)
 }
+
 func (c *testCrypto) Encrypt(_ context.Context, k string, b []byte) (string, error) {
 	a, err := c.aead(k)
 	if err != nil {
@@ -59,6 +61,7 @@ func (c *testCrypto) Encrypt(_ context.Context, k string, b []byte) (string, err
 	}
 	return base64.StdEncoding.EncodeToString(a.Seal(nonce, nonce, b, nil)), nil
 }
+
 func (c *testCrypto) Decrypt(_ context.Context, k, v string) ([]byte, error) {
 	a, err := c.aead(k)
 	if err != nil {
@@ -70,11 +73,13 @@ func (c *testCrypto) Decrypt(_ context.Context, k, v string) ([]byte, error) {
 	}
 	return a.Open(nil, b[:a.NonceSize()], b[a.NonceSize():], nil)
 }
+
 func (c *testCrypto) Hash(_ context.Context, k string, b []byte) (string, error) {
 	h := hmac.New(sha256.New, c.keys[k])
 	_, _ = h.Write(b)
 	return "hmac:" + hex.EncodeToString(h.Sum(nil)), nil
 }
+
 func (c *testCrypto) Destroy(_ context.Context, k string) error {
 	if c.destroyErr != nil {
 		return c.destroyErr
@@ -277,6 +282,7 @@ func (h auditHook) AuditSource(ctx context.Context, s, a, u, t, r string) error 
 	h.after()
 	return nil
 }
+
 func TestPostgresHistoryRetentionAndTombstoneAfterAudit(t *testing.T) {
 	for _, change := range []string{"expiry", "tombstone"} {
 		t.Run(change, func(t *testing.T) {

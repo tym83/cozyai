@@ -792,3 +792,10 @@ current content-log-access grant, owner match, current all-replica source checks
 durable audit and final retention/key availability. Configuration stays Kubernetes-
 owned. This is not an HTTP or browser-write contract and is not yet wired into
 LibreChat persistence. See `docs/workbench-history.md` and its `.ru.md` counterpart.
+
+The request-scoped history `RemoteSources` adapter forwards the current verified
+user bearer over explicitly configured TLS to the provider-resolved RAG origin.
+Successful reference authorization binds the knowledge base, tenant, subject SHA256
+and optional request UUID nonce in `X-CozyAI-*` response headers; the history adapter
+requires all bindings and `no-store`, rejects redirects/replays, and caches nothing.
+See the saved-answer journal contract for exact headers, limits and runtime duties.

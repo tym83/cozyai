@@ -34,7 +34,7 @@ AND k.tenant=$3 AND NOT k.destroyed AND l.mode='encrypted-full' AND l.expires_at
 	if !available {
 		return errors.New("content unavailable")
 	}
-	return ctx.Err()
+	return operationError("content CheckRecord", ctx.Err())
 }
 
 func (s *Store) Read(ctx context.Context, a Authorizer, actor, tenant, id, requestID string) ([]byte, error) {

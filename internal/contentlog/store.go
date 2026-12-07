@@ -51,14 +51,14 @@ type Event struct {
 // AppendAudit persists before returning success. The forwarder sends the same
 // immutable event ID on retries; the AEP collector owns WORM/hash-chain export.
 func AppendAudit(ctx context.Context, tx pgx.Tx, action, actor, tenant, resource string) error {
-	return appendAudit(ctx, tx, "cozyai.guardrails", action, actor, tenant, resource)
+	return persistAudit(ctx, tx, Event{Source: "cozyai.guardrails", Action: action, Actor: actor, Organization: tenant, Resource: resource})
 }
 
-func appendAudit(ctx context.Context, tx pgx.Tx, source, action, actor, tenant, resource string) error {
-	if source == "" || action == "" || actor == "" || tenant == "" || resource == "" {
+func persistAudit(ctx context.Context, tx pgx.Tx, e Event) error {
+	if e.Source == "" || e.Action == "" || e.Actor == "" || e.Organization == "" || e.Resource == "" {
 		return errors.New("missing audit identity")
 	}
-	e := Event{Version: "aep.audit/v1", ID: uuid.NewString(), Time: time.Now().UTC().Format(time.RFC3339Nano), Source: source, Action: action, Actor: actor, Organization: tenant, Resource: resource}
+	e.Version, e.ID, e.Time = "aep.audit/v1", uuid.NewString(), time.Now().UTC().Format(time.RFC3339Nano)
 	b, err := json.Marshal(e)
 	if err != nil {
 		return operationError("content AppendAudit", err)
@@ -79,7 +79,7 @@ func (s *Store) AuditSource(ctx context.Context, source, action, actor, tenant, 
 		return operationError("content Audit", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = appendAudit(ctx, tx, source, action, actor, tenant, resource); err != nil {
+	if err = persistAudit(ctx, tx, Event{Source: source, Action: action, Actor: actor, Organization: tenant, Resource: resource}); err != nil {
 		return operationError("content Audit", err)
 	}
 	return operationError("commit content transaction", tx.Commit(ctx))
@@ -150,7 +150,7 @@ func (s *Store) WriteRecord(ctx context.Context, sys System, record Record) erro
 	if err = s.persistContent(ctx, tx, sys, record); err != nil {
 		return err
 	}
-	if err = appendAudit(ctx, tx, record.Source, record.Action, record.Actor, sys.Tenant, record.Resource); err != nil {
+	if err = persistAudit(ctx, tx, Event{Source: record.Source, Action: record.Action, Actor: record.Actor, Organization: sys.Tenant, Resource: record.Resource}); err != nil {
 		return operationError("content Write", err)
 	}
 	return operationError("commit content transaction", tx.Commit(ctx))
