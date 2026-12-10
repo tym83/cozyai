@@ -18,6 +18,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=pathlib.Path, required=True)
     parser.add_argument('--timeout', type=int, default=900)
+    # Approval spec is immutable: renewal creates a new object whose name carries the expiry date.
+    parser.add_argument('--days', type=int, default=180)
     args = parser.parse_args()
     lock = json.loads((ROOT / 'tests/e2e/fixtures/models.lock.json').read_text())['models']
     names = {'e2e-qwen': 'Qwen/Qwen2.5-0.5B-Instruct', 'e2e-embedding': 'intfloat/e5-small-v2'}
@@ -43,9 +45,9 @@ def main():
                 continue
             if scan.get('hasExecutableCode'):
                 raise SystemExit('Refusing approval: executable content detected')
-            expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
+            expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=args.days)
             items.append({'apiVersion': 'ai.aenix.io/v1alpha1', 'kind': 'ModelApproval',
-                          'metadata': {'name': name + '-stand-' + digest[7:19], 'namespace': 'tenant-aiprov',
+                          'metadata': {'name': name + '-stand-' + digest[7:19] + '-' + expiry.strftime('%Y%m%d'), 'namespace': 'tenant-aiprov',
                                        'annotations': {'ai.aenix.io/managed-by': 'gitops'}},
                           'spec': {'model': {'kind': 'ClusterModel', 'name': name}, 'digest': digest,
                                    'approvedBy': 'provider/stand-acceptance', 'trustRemoteCode': False,

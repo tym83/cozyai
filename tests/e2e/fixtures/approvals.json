@@ -6,7 +6,7 @@
       "apiVersion": "ai.aenix.io/v1alpha1",
       "kind": "ModelApproval",
       "metadata": {
-        "name": "e2e-qwen-stand-464ab1c1ecf0",
+        "name": "e2e-qwen-stand-464ab1c1ecf0-20270608",
         "namespace": "tenant-aiprov",
         "annotations": {
           "ai.aenix.io/managed-by": "gitops"
@@ -21,14 +21,14 @@
         "approvedBy": "provider/stand-acceptance",
         "trustRemoteCode": false,
         "reason": "Pinned acceptance fixture; successful independent model scan",
-        "expiresAt": "2026-12-06T02:57:36.018835Z"
+        "expiresAt": "2027-06-08T00:00:00Z"
       }
     },
     {
       "apiVersion": "ai.aenix.io/v1alpha1",
       "kind": "ModelApproval",
       "metadata": {
-        "name": "e2e-embedding-stand-23e73e19b993",
+        "name": "e2e-embedding-stand-23e73e19b993-20270608",
         "namespace": "tenant-aiprov",
         "annotations": {
           "ai.aenix.io/managed-by": "gitops"
@@ -43,7 +43,7 @@
         "approvedBy": "provider/stand-acceptance",
         "trustRemoteCode": false,
         "reason": "Pinned acceptance fixture; successful independent model scan",
-        "expiresAt": "2026-12-06T02:57:36.911108Z"
+        "expiresAt": "2027-06-08T00:00:00Z"
       }
     }
   ]

@@ -128,8 +128,14 @@ func (r *Reconciler) approveResult(ctx context.Context, obj client.Object, spec 
 	if approved {
 		result.Phase = api.ModelReady
 	}
-	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionApproved, approved, "ApprovalEvaluated", "")
-	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionReady, approved, "ApprovalEvaluated", "")
+	message := ""
+	if !approved {
+		// Scan and verification passed; only a current approval is missing. Say so,
+		// otherwise an expired approval looks like a scan that never finished.
+		message = "no current ModelApproval for digest " + result.Digest + " (missing, expired or trustRemoteCode mismatch)"
+	}
+	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionApproved, approved, "ApprovalEvaluated", message)
+	core.SetCondition(&result.Conditions, obj.GetGeneration(), api.ConditionReady, approved, "ApprovalEvaluated", message)
 	*status = result
 	return nil
 }
