@@ -8,7 +8,7 @@ spec:
   interval: 1m
   url: https://github.com/tym83/cozyai
   ref:
-    branch: feat/e2e
+    branch: main
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
