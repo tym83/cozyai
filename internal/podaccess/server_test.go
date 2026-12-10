@@ -404,7 +404,29 @@ func TestTTYInputKeepsOutputOpenUntilSessionEnds(t *testing.T) {
 	}
 }
 
+func TestSSHStandardBuildKeepsModernDefaults(t *testing.T) {
+	t.Cleanup(security.OverrideFIPSMode(false))
+	s, key, _, _ := testServer(t)
+	host := signer(t)
+	l := listener(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = s.ServeSSH(ctx, l, host) }()
+	for _, config := range []ssh.Config{
+		{KeyExchanges: []string{"curve25519-sha256"}},
+		{Ciphers: []string{"chacha20-poly1305@openssh.com"}},
+	} {
+		client := &ssh.ClientConfig{Config: config, User: "tenant-a/demo", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: time.Second}
+		conn, err := ssh.Dial("tcp", l.Addr().String(), client)
+		if err != nil {
+			t.Fatalf("standard build rejected %v: %v", config, err)
+		}
+		_ = conn.Close()
+	}
+}
+
 func TestSSHRejectsUnapprovedNegotiation(t *testing.T) {
+	t.Cleanup(security.OverrideFIPSMode(true))
 	s, key, _, _ := testServer(t)
 	host := signer(t)
 	l := listener(t)

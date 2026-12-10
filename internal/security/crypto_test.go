@@ -51,7 +51,10 @@ func TestTLSPolicy(t *testing.T) {
 // Deny cryptographic primitives outside the reviewed platform allow-list. This
 // complements execution under GODEBUG=fips140=only, which catches dependencies.
 func TestApprovedAlgorithms(t *testing.T) {
-	approved := map[string]bool{"crypto/hmac": true, "crypto/sha256": true, "crypto/sha512": true, "crypto/rand": true, "crypto/tls": true, "crypto/x509": true, "crypto/fips140": true, "crypto/subtle": true, "crypto": true, "crypto/rsa": true, "crypto/ecdsa": true, "crypto/elliptic": true, "crypto/aes": true, "crypto/cipher": true}
+	approved := map[string]bool{"crypto/hmac": true, "crypto/sha256": true, "crypto/sha512": true, "crypto/rand": true, "crypto/tls": true, "crypto/x509": true, "crypto/fips140": true, "crypto/subtle": true, "crypto": true, "crypto/rsa": true, "crypto/ecdsa": true, "crypto/elliptic": true, "crypto/aes": true, "crypto/cipher": true,
+		// Ed25519 is part of the Go FIPS 140-3 module (FIPS 186-5); ssh.go only
+		// type-switches on it and rejects it as an SSH key in FIPS mode.
+		"crypto/ed25519": true}
 	for _, root := range []string{"../../internal", "../../cmd"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
