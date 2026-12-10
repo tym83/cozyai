@@ -206,8 +206,24 @@ func crudProbe(t *testing.T, cfg *rest.Config, cell roleCell) (bool, error) {
 	case "get":
 		_, err = actor.Get(ctx, name, metav1.GetOptions{})
 	case "update":
-		fixture.SetAnnotations(map[string]string{"ai.aenix.io/e2e-update": "true"})
-		_, err = actor.Update(ctx, fixture, metav1.UpdateOptions{})
+		// Controllers add finalizers and status right after creation; update the
+		// current version so a stale resourceVersion is not mistaken for authz.
+		for attempt := 0; attempt < 5; attempt++ {
+			current, getErr := admin.Get(ctx, name, metav1.GetOptions{})
+			if getErr != nil {
+				return false, fmt.Errorf("fixture read: %w", getErr)
+			}
+			annotations := current.GetAnnotations()
+			if annotations == nil {
+				annotations = map[string]string{}
+			}
+			annotations["ai.aenix.io/e2e-update"] = "true"
+			current.SetAnnotations(annotations)
+			_, err = actor.Update(ctx, current, metav1.UpdateOptions{})
+			if !apierrors.IsConflict(err) {
+				break
+			}
+		}
 	case "delete":
 		err = actor.Delete(ctx, name, metav1.DeleteOptions{})
 	}

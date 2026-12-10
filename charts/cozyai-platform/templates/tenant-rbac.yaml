@@ -11,14 +11,50 @@ metadata:
   name: cozy:tenant:view:ai
   labels:
     {{- include "cozyai.labels" . | nindent 4 }}
+    # Cozystack aggregates each access level separately (view, use, admin,
+    # super-admin and the base tenant role); none includes another. Every
+    # tenant member must be able to read the tenant's own AI objects.
+    rbac.cozystack.io/aggregate-to-tenant: "true"
     rbac.cozystack.io/aggregate-to-tenant-view: "true"
+    rbac.cozystack.io/aggregate-to-tenant-use: "true"
+    rbac.cozystack.io/aggregate-to-tenant-admin: "true"
+    rbac.cozystack.io/aggregate-to-tenant-super-admin: "true"
 rules:
   - apiGroups: ["ai.aenix.io"]
     resources: ["aitrainingjobs", "models", "modelapprovals", "inferenceendpoints", "serverlessendpoints", "gpupods", "networkvolumes", "sandboxpools", "apikeys", "usagepolicies", "agentpolicies", "mcpservers", "aiguardrails", "aiorganizationpolicies"]
     verbs: ["get", "list", "watch"]
+---
+{{- /*
+The provider catalog (ClusterModel, GPUClass, GPUPodTemplate, RateCard) is
+cluster-scoped. A namespaced tenant RoleBinding cannot grant access to
+cluster-scoped objects, so the catalog is published read-only to every
+authenticated identity. It holds no tenant data and no credentials.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cozyai:catalog:read
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+rules:
   - apiGroups: ["ai.aenix.io"]
     resources: ["clustermodels", "gpuclasses", "gpupodtemplates", "ratecards"]
     verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cozyai:catalog:read
+  labels:
+    {{- include "cozyai.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cozyai:catalog:read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:authenticated
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
