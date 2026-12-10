@@ -1,0 +1,79 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: cozyai-e2e
+  namespace: tenant-aicust1
+spec:
+  interval: 1m
+  url: https://github.com/tym83/cozyai
+  ref:
+    branch: feat/e2e
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cozyai-e2e-workload
+  namespace: tenant-aicust1
+  labels:
+    sharding.fluxcd.io/key: tenants
+spec:
+  interval: 1m
+  timeout: 5m
+  chart:
+    spec:
+      chart: ./stand/platform/workload-common
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: cozyai-e2e
+  kubeConfig:
+    secretRef:
+      name: computeplane-cluster-admin-kubeconfig
+      key: super-admin.svc
+  releaseName: cozyai-e2e-workload
+  targetNamespace: cozy-ai-system
+  storageNamespace: cozy-ai-system
+  install:
+    createNamespace: true
+    remediation:
+      retries: 3
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: cozyai-e2e
+  namespace: tenant-aicust2
+spec:
+  interval: 1m
+  url: https://github.com/tym83/cozyai
+  ref:
+    branch: feat/e2e
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cozyai-e2e-workload
+  namespace: tenant-aicust2
+  labels:
+    sharding.fluxcd.io/key: tenants
+spec:
+  interval: 1m
+  timeout: 5m
+  chart:
+    spec:
+      chart: ./stand/platform/workload-common
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: cozyai-e2e
+  kubeConfig:
+    secretRef:
+      name: computeplane-cluster-admin-kubeconfig
+      key: super-admin.svc
+  releaseName: cozyai-e2e-workload
+  targetNamespace: cozy-ai-system
+  storageNamespace: cozy-ai-system
+  install:
+    createNamespace: true
+    remediation:
+      retries: 3

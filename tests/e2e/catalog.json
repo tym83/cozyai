@@ -1,0 +1,459 @@
+[
+  {
+    "id": "A1",
+    "name": "ModelSupplyChain",
+    "components": [
+      "controller"
+    ],
+    "steps": "Reject unsafe pickle and unapproved remote code; approve a scanned safetensors revision; replace one artifact and retry activation.",
+    "threshold": "0 unsafe activations; digest mismatch rejected",
+    "evidence": "scan report, AI-BOM, approval and pod events"
+  },
+  {
+    "id": "A2",
+    "name": "OpenAICompatibility",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Create CPU Qwen2.5-0.5B-Instruct and small embedding endpoints; call chat, completions, responses, embeddings and models with the OpenAI Go SDK; stream chat and send tool/JSON-schema requests.",
+    "threshold": "5 APIs succeed; stream has >1 chunk; tools/schema unchanged",
+    "evidence": "SDK responses, chunk counts and backend request evidence"
+  },
+  {
+    "id": "A3",
+    "name": "SingleActivation",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Wait for Idle; launch a tenant-aiprov Job issuing 50 simultaneous calls; watch activation and replica transitions; repeat with unavailable capacity and exhausted quota.",
+    "threshold": "50 concurrent; exactly 1 activation; response or 503+Retry-After by 120s; distinct capacity/quota errors",
+    "evidence": "Job results, Lease events and endpoint transitions"
+  },
+  {
+    "id": "A4",
+    "name": "StreamDrain",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Start a long response; trigger idle timeout and scale-down during streaming; consume the complete stream.",
+    "threshold": "0 truncated streams",
+    "evidence": "chunk timestamps, final usage and scale events"
+  },
+  {
+    "id": "A5",
+    "name": "KeyRevocation",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Create a restricted key; access a forbidden model and list models; revoke key; probe every replica, then repeat during a database outage.",
+    "threshold": "403 forbidden model; 0 forbidden models listed; revoke propagation <=5s including DB outage",
+    "evidence": "HTTP codes per replica and propagation timing"
+  },
+  {
+    "id": "A6",
+    "name": "DistributedLimits",
+    "components": [
+      "controller",
+      "gateway",
+      "meter"
+    ],
+    "steps": "Use three gateway replicas; configure 60 RPM and 10000 TPM; submit 200 parallel streams from a Job; repeat at the key budget boundary.",
+    "threshold": "accepted <=63 requests/min; tokens <=10000 plus at most one request per replica; budget overshoot <= documented reservation+journal bound",
+    "evidence": "in-cluster load distribution, reservations and priced usage"
+  },
+  {
+    "id": "A7",
+    "name": "TokenAccounting",
+    "components": [
+      "controller",
+      "gateway",
+      "meter"
+    ],
+    "steps": "Compare model usage and ledger for completed, client-aborted and backend-error requests.",
+    "threshold": "exact token match; abort estimated=true; model errors cost=0",
+    "evidence": "request IDs, model usage, ledger events"
+  },
+  {
+    "id": "A8",
+    "name": "ModelIsolation",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Use both tenant keys to list/call provider and private endpoints; attempt direct network access from each ComputePlane to the other.",
+    "threshold": "provider visible to both; 0 cross-tenant model/network successes",
+    "evidence": "bidirectional HTTP results and network probe logs"
+  },
+  {
+    "id": "A9",
+    "name": "Canary",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Set revision weights 90/10; send 1000 requests inside a Job; roll back weights while sending requests.",
+    "threshold": "canary share 7..13%; 0 rollback request failures",
+    "evidence": "revision counts and timeline"
+  },
+  {
+    "id": "A10",
+    "name": "LoRA",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Attach two compatible LoRA adapters to one base; call each by its distinct public name.",
+    "threshold": "2 distinct adapter names route to the intended adapters",
+    "evidence": "routing metadata and responses"
+  },
+  {
+    "id": "S1",
+    "name": "KeySecrecy",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "After key creation try to retrieve key material through public API, Cozystack API, UI and Secrets as tenant admin/viewer and the other tenant.",
+    "threshold": "0 disclosures after initial delivery; consumer secret is accessible only to its intended identity",
+    "evidence": "redacted HTTP/RBAC/UI observations"
+  },
+  {
+    "id": "S2",
+    "name": "RemoteCodeIsolation",
+    "components": [
+      "controller"
+    ],
+    "steps": "Submit a remote-code fixture attempting egress and service-account-token reads; test before and after approval.",
+    "threshold": "0 unapproved launches; approved execution only in customer ComputePlane; 0 management/neighbor access; audit event present",
+    "evidence": "scan, placement, network and audit evidence"
+  },
+  {
+    "id": "B1",
+    "name": "RunPodSDK",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Run unchanged Python SDK workers for 2.2.1, 2.3.0 and 2.4.1 in the customer ComputePlane; exercise run/status, runsync and streaming.",
+    "threshold": "3 SDK versions; COMPLETED with exact output; all stream chunks retained",
+    "evidence": "versioned worker pod identity and API results"
+  },
+  {
+    "id": "B2",
+    "name": "CancelRetry",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Cancel queued and running jobs; verify handler termination; fail a job and retry it.",
+    "threshold": "running handler stops <=30s; cancelled jobs never complete; retry succeeds",
+    "evidence": "job states, pod/handler stop timestamps"
+  },
+  {
+    "id": "B3",
+    "name": "LeaseRecovery",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Kill a worker during a job; wait for the lease to expire and a new worker to finish.",
+    "threshold": "attempt count increases; exactly 1 terminal COMPLETED",
+    "evidence": "worker deletion, lease and terminal event history"
+  },
+  {
+    "id": "B4",
+    "name": "BusyWorkerDrain",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Keep one handler busy while idle workers scale down.",
+    "threshold": "0 busy worker deletions; busy job completes",
+    "evidence": "worker UIDs, lease and scale timeline"
+  },
+  {
+    "id": "B5",
+    "name": "RestartPersistence",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Queue jobs and restart serverless API and controller; wait for completion.",
+    "threshold": "0 lost jobs; 0 duplicate completion records",
+    "evidence": "submitted/terminal ID sets, rollout and DB event evidence"
+  },
+  {
+    "id": "B6",
+    "name": "QueueFairness",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Measure customer 2 baseline dequeue latency; launch 10000 customer 1 jobs from an in-cluster Job and measure customer 2 again.",
+    "threshold": "10000 jobs; customer 2 dequeue latency increase <=20%",
+    "evidence": "baseline and loaded latency distributions, Job logs"
+  },
+  {
+    "id": "B7",
+    "name": "WebhookRetry",
+    "components": [
+      "controller",
+      "serverless",
+      "controller/serverless"
+    ],
+    "steps": "Use a receiver which rejects the first delivery, then succeeds; verify HMAC signature and repeated delivery.",
+    "threshold": "valid signature; >=2 attempts; stable job identity and terminal body",
+    "evidence": "receiver logs with signatures redacted"
+  },
+  {
+    "id": "C1",
+    "name": "ComputePlanePlacement",
+    "components": [
+      "controller",
+      "controller/gpupod"
+    ],
+    "steps": "Create a GPUPod from a GPU template; inspect placement and allocated nvidia.com/gpu; inspect only allowed management namespaces.",
+    "threshold": "1 simulated GPU; 0 customer workload pods in management namespaces",
+    "evidence": "GPUPod status, workload Pod/node metadata"
+  },
+  {
+    "id": "C2",
+    "name": "PodAccess",
+    "components": [
+      "controller",
+      "gateway",
+      "controller/gpupod"
+    ],
+    "steps": "Create Jupyter template pod; access notebook through public proxy, SSH with a key and web terminal.",
+    "threshold": "all 3 access methods succeed; wrong SSH key denied",
+    "evidence": "HTTP, SSH and terminal session outcomes"
+  },
+  {
+    "id": "C3",
+    "name": "VolumePersistence",
+    "components": [
+      "controller",
+      "meter",
+      "controller/gpupod"
+    ],
+    "steps": "Write a marker to NetworkVolume; stop/restart GPUPod; check marker and metering intervals.",
+    "threshold": "marker unchanged; stopped GPU cost=0; storage continues",
+    "evidence": "marker digest and GPU/storage intervals"
+  },
+  {
+    "id": "C4",
+    "name": "TenantIsolation",
+    "components": [
+      "controller",
+      "controller/gpupod"
+    ],
+    "steps": "Probe network, volumes and APIs in both directions; attempt to read the ComputePlane admin kubeconfig as tenant users.",
+    "threshold": "0 cross-tenant access; 0 admin kubeconfig disclosure",
+    "evidence": "probe results and role matrix cells"
+  },
+  {
+    "id": "C5",
+    "name": "SandboxIsolation",
+    "components": [
+      "controller",
+      "sandbox-api",
+      "gateway",
+      "controller/sandbox"
+    ],
+    "steps": "Claim a warm sandbox, execute code; probe denied domains, gateway, Kubernetes and metadata; try its token on another sandbox.",
+    "threshold": "claim <2s; code succeeds; 0 forbidden network/token access",
+    "evidence": "claim timing, exec and probe results"
+  },
+  {
+    "id": "C6",
+    "name": "WarmPoolQuota",
+    "components": [
+      "controller",
+      "sandbox-api",
+      "controller/sandbox"
+    ],
+    "steps": "Fill sandbox warm pool to the tenant quota and request one more.",
+    "threshold": "warm+claimed <=quota; excess rejected or queued",
+    "evidence": "quota, pool and pod counts"
+  },
+  {
+    "id": "D1",
+    "name": "IntervalProducts",
+    "components": [
+      "controller",
+      "meter",
+      "controller/gpupod",
+      "controller/serverless",
+      "controller/sandbox",
+      "controller/bootstrap"
+    ],
+    "steps": "Start and stop a GPU pod, worker, sandbox, VM and warm ComputePlane node; inspect interval states.",
+    "threshold": "all 5 products recorded; start/checkpoint/close ordered; no duplicate IDs",
+    "evidence": "interval IDs, source timestamps and states"
+  },
+  {
+    "id": "D2",
+    "name": "MeterChaos",
+    "components": [
+      "meter"
+    ],
+    "steps": "Run chaos from a Job in an allowed tenant: stop meter for 180s, delete test pods, stop a test node and simulate +2s clock skew; compare with independent Kubernetes audit/kubelet records.",
+    "threshold": "outage 180s; skew 2s; shared error <=0.5%; dedicated <=0.1%",
+    "evidence": "audit/kubelet baseline, agent replay and reconciliation report"
+  },
+  {
+    "id": "D3",
+    "name": "DailyReconciliation",
+    "components": [
+      "meter"
+    ],
+    "steps": "Compare one daily metering report with independent audit and kubelet records.",
+    "threshold": "shared discrepancy <0.5%; dedicated <0.1%",
+    "evidence": "independent baseline and reconciliation output"
+  },
+  {
+    "id": "D4",
+    "name": "Prepayment",
+    "components": [
+      "controller",
+      "gateway",
+      "meter",
+      "controller/gpupod"
+    ],
+    "steps": "Attempt start below minimum; top up, run to zero, observe stop and storage; oscillate balance below resume hysteresis.",
+    "threshold": "below-minimum start denied; stop <=60s; storage continues; 0 hysteresis flaps",
+    "evidence": "balance ledger and admission/stop timeline"
+  },
+  {
+    "id": "D5",
+    "name": "SuspendResume",
+    "components": [
+      "controller",
+      "gateway",
+      "meter",
+      "sandbox-api",
+      "serverless",
+      "controller/gpupod",
+      "controller/serverless",
+      "controller/sandbox",
+      "controller/bootstrap"
+    ],
+    "steps": "For each product exercise UsagePolicy suspension and resume in DESIGN 9.5 order.",
+    "threshold": "admission closes before stop; resume reverses order; queue/volume retained; sandbox not resurrected",
+    "evidence": "per-product state timeline"
+  },
+  {
+    "id": "D6",
+    "name": "GPUQuota",
+    "components": [
+      "controller",
+      "controller/bootstrap"
+    ],
+    "steps": "Change GPU class budget and inspect ClusterQueue/ResourceQuota; request excess resources.",
+    "threshold": "both quota projections agree; excess denied or queued with one reason",
+    "evidence": "quota generations and admission status"
+  },
+  {
+    "id": "D7",
+    "name": "KueueFairness",
+    "components": [
+      "controller",
+      "controller/bootstrap"
+    ],
+    "steps": "Run two competing queues in one cohort; preempt interruptible work.",
+    "threshold": "fair cohort sharing; preempted workload receives SIGTERM and webhook",
+    "evidence": "queue shares, termination and receiver logs"
+  },
+  {
+    "id": "D8",
+    "name": "NoDoubleBilling",
+    "components": [
+      "meter"
+    ],
+    "steps": "Compare second-based GPU intervals with hourly UsageReport for the same resource IDs.",
+    "threshold": "intersection of billed GPU IDs is empty",
+    "evidence": "interval and UsageReport exports"
+  },
+  {
+    "id": "D9",
+    "name": "ExportParity",
+    "components": [
+      "meter"
+    ],
+    "steps": "Export one closed period to CloudEvents, UsageReport and the AEP cost journal; compare totals and replay exports.",
+    "threshold": "totals agree exactly; replay changes total by 0",
+    "evidence": "export IDs, totals and acknowledgements; AEP access requires separate authorization"
+  },
+  {
+    "id": "J1",
+    "name": "GPUCustomerJourney",
+    "components": [
+      "controller",
+      "gateway",
+      "meter",
+      "controller/gpupod"
+    ],
+    "steps": "Register customer, top up through billing, launch Jupyter with fake GPU, use proxy/SSH, stop with retained volume and compare bill.",
+    "threshold": "all journey steps succeed; report/invoice difference=0.00",
+    "evidence": "API/UI steps, volume digest and invoice comparison"
+  },
+  {
+    "id": "J2",
+    "name": "ServerlessJourney",
+    "components": [
+      "controller",
+      "serverless",
+      "meter",
+      "controller/serverless"
+    ],
+    "steps": "Deploy unchanged RunPod handler, submit 100 jobs, observe 0 to N to 0 workers, webhook delivery and billing.",
+    "threshold": "100 COMPLETED; scale 0->N->0; webhook and usage for every applicable job",
+    "evidence": "job IDs, scale timeline, receiver and usage events"
+  },
+  {
+    "id": "J3",
+    "name": "TokenCustomerJourney",
+    "components": [
+      "controller",
+      "gateway",
+      "meter",
+      "controller/serverless"
+    ],
+    "steps": "Create a key, use provider model through OpenAI SDK, stream and batch requests, exceed limits and inspect model usage.",
+    "threshold": "SDK+stream+batch succeed; limits enforced; usage attributed to model",
+    "evidence": "SDK outcomes, rejection codes and model usage"
+  },
+  {
+    "id": "G6",
+    "name": "GitOpsRebuild",
+    "components": [
+      "controller",
+      "gateway",
+      "meter"
+    ],
+    "steps": "Apply provider/customer configuration from Flux; remove and recreate the isolated test namespace; reconcile and compare specs and newly issued consumer keys.",
+    "threshold": "all declared specs restored; secretTarget keys differ and old keys revoked",
+    "evidence": "Flux revision, normalized manifest digests, key fingerprints; never delete shared tenant namespaces automatically"
+  },
+  {
+    "id": "G7",
+    "name": "GitOpsOwnership",
+    "components": [
+      "controller",
+      "gateway"
+    ],
+    "steps": "Write a Git-managed object through public API; export an API-created object, apply from Git and repeat the write.",
+    "threshold": "409 managed_by_gitops; export has no status/uid/resourceVersion/managedFields or material; handoff becomes read-only",
+    "evidence": "HTTP results and sanitized export"
+  }
+]

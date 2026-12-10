@@ -14,6 +14,13 @@ def safe_index(node):
         return isinstance(node.value, (str, int)) and not (isinstance(node.value, str) and node.value.startswith('_'))
     if isinstance(node, nodes.Neg):
         return isinstance(node.node, nodes.Const) and isinstance(node.node.value, int)
+    # Qwen tool-message grouping uses adjacent message indices. Admit only
+    # Jinja loop counters and constant integer offsets, never data-driven keys.
+    if isinstance(node, nodes.Getattr):
+        return isinstance(node.node, nodes.Name) and node.node.name == 'loop' and node.attr in {'index', 'index0', 'revindex', 'revindex0'}
+    if isinstance(node, (nodes.Add, nodes.Sub)):
+        return (isinstance(node.right, nodes.Const) and type(node.right.value) is int
+                and isinstance(node.left, nodes.Getattr) and safe_index(node.left))
     if isinstance(node, nodes.Slice):
         return all(part is None or safe_index(part) for part in (node.start, node.stop, node.step))
     return False

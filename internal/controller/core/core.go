@@ -39,6 +39,8 @@ const (
 
 // Options are the settings every reconciler needs.
 type Options struct {
+	// VLLMCPUKVCacheGiB overrides CPU KV cache sizing; zero retains the runtime default.
+	VLLMCPUKVCacheGiB uint
 	// InventoryPool is the shared controller database pool for attribution reads.
 	InventoryPool *pgxpool.Pool
 	// ContentKeys is enabled only when the AISystem CRD and transit are installed.

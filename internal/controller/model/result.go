@@ -9,14 +9,15 @@ import (
 	"regexp"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/approval"
-	"github.com/tym83/cozyai/internal/controller/core"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/approval"
+	"github.com/tym83/cozyai/internal/controller/core"
 )
 
 var modelDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -77,7 +78,7 @@ func (r *Reconciler) applyResult(ctx context.Context, c client.Client, job *batc
 			continue
 		}
 		for _, container := range pod.Status.ContainerStatuses {
-			if container.Name != "download" || container.State.Terminated == nil || container.State.Terminated.ExitCode != 0 {
+			if container.Name != downloadContainerName || container.State.Terminated == nil || container.State.Terminated.ExitCode != 0 {
 				continue
 			}
 			result, err := DecodeResult(container.State.Terminated.Message, r.Options.ModelBucket, spec)

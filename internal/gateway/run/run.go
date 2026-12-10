@@ -47,6 +47,7 @@ import (
 	"github.com/tym83/cozyai/internal/gateway/keys"
 	"github.com/tym83/cozyai/internal/gateway/limits"
 	"github.com/tym83/cozyai/internal/gateway/routing"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/identity"
 	"github.com/tym83/cozyai/internal/organizationapi"
 	"github.com/tym83/cozyai/internal/orgpolicy"
@@ -470,7 +471,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 
 	health := http.NewServeMux()
-	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	health.HandleFunc("/healthz", platformhealth.Identity("gateway"))
 	health.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !s.Ready() {
 			w.WriteHeader(503)

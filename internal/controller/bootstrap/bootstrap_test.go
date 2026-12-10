@@ -10,9 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +20,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 func config() Config {
@@ -32,13 +33,16 @@ func config() Config {
 	}
 	return c
 }
+
 func cm(c Config) *corev1.ConfigMap {
 	b, _ := json.Marshal(c)
 	return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: c.Tenant, Namespace: "cozy-ai", Labels: map[string]string{Label: "true"}}, Data: map[string]string{"config.json": string(b)}}
 }
+
 func catalog() map[string]api.GPUClass {
 	return map[string]api.GPUClass{"h100": {ObjectMeta: metav1.ObjectMeta{Name: "h100"}, Spec: api.GPUClassSpec{Source: api.GPUClassSource{DevicePlugin: &api.DevicePluginSource{ResourceName: "nvidia.com/gpu"}}}}}
 }
+
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -64,6 +68,7 @@ func TestParse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func TestReleases(t *testing.T) {
 	c := config()
 	original := config()
@@ -81,6 +86,9 @@ func TestReleases(t *testing.T) {
 		if o.GetKind() != "HelmRelease" {
 			continue
 		}
+		if o.GetLabels()["sharding.fluxcd.io/key"] != "tenants" {
+			t.Fatal("workload release must use the tenant Flux shard")
+		}
 		secret, _, _ := unstructured.NestedString(o.Object, "spec", "kubeConfig", "secretRef", "name")
 		if secret != workload.AppClusterSecretName {
 			t.Fatal(secret)
@@ -92,6 +100,10 @@ func TestReleases(t *testing.T) {
 			}
 		}
 		if o.GetName() == "cozyai-agent-sandbox" {
+			chartLabel, _, _ := unstructured.NestedString(o.Object, "spec", "commonMetadata", "labels", "helm.sh/chart")
+			if chartLabel != "cozyai-agent-sandbox" {
+				t.Fatal("agent-sandbox must normalize the Flux build-metadata chart label")
+			}
 			extensions, _, _ := unstructured.NestedBool(o.Object, "spec", "values", "controller", "extensions")
 			if !extensions {
 				t.Fatal("extensions disabled")
@@ -116,6 +128,7 @@ func TestReleases(t *testing.T) {
 		t.Fatal("Kueue may manage system namespace")
 	}
 }
+
 func TestQuotaBudgetChange(t *testing.T) {
 	for _, n := range []int64{0, 1, 8} {
 		c := config()
@@ -153,6 +166,7 @@ func TestReconcileAndCredentials(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) { testReconcileAndCredentials(t, kind) })
 	}
 }
+
 func testReconcileAndCredentials(t *testing.T, kind workload.Kind) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()

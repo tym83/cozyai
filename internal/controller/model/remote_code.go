@@ -7,11 +7,12 @@ import (
 	"strings"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/approval"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/approval"
 )
 
 // pendingCodeDigest accepts only a policy-checked result from this Job's pod.
@@ -33,7 +34,7 @@ func pendingCodeDigest(ctx context.Context, c client.Client, job *batchv1.Job) (
 		}
 		for _, container := range pod.Status.ContainerStatuses {
 			t := container.State.Terminated
-			if container.Name != "download" || t == nil || t.ExitCode == 0 || len(t.Message) > 4096 {
+			if container.Name != downloadContainerName || t == nil || t.ExitCode == 0 || len(t.Message) > 4096 {
 				continue
 			}
 			var result struct {

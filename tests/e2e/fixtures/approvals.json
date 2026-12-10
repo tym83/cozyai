@@ -1,0 +1,50 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "ai.aenix.io/v1alpha1",
+      "kind": "ModelApproval",
+      "metadata": {
+        "name": "e2e-qwen-stand-464ab1c1ecf0",
+        "namespace": "tenant-aiprov",
+        "annotations": {
+          "ai.aenix.io/managed-by": "gitops"
+        }
+      },
+      "spec": {
+        "model": {
+          "kind": "ClusterModel",
+          "name": "e2e-qwen"
+        },
+        "digest": "sha256:464ab1c1ecf05dbea23a4eedb493f72a18f903c0864945e2648305dc4ff91d8c",
+        "approvedBy": "provider/stand-acceptance",
+        "trustRemoteCode": false,
+        "reason": "Pinned acceptance fixture; successful independent model scan",
+        "expiresAt": "2026-12-06T02:57:36.018835Z"
+      }
+    },
+    {
+      "apiVersion": "ai.aenix.io/v1alpha1",
+      "kind": "ModelApproval",
+      "metadata": {
+        "name": "e2e-embedding-stand-23e73e19b993",
+        "namespace": "tenant-aiprov",
+        "annotations": {
+          "ai.aenix.io/managed-by": "gitops"
+        }
+      },
+      "spec": {
+        "model": {
+          "kind": "ClusterModel",
+          "name": "e2e-embedding"
+        },
+        "digest": "sha256:23e73e19b993eff44b4a113b2997f5b150d013462d76c117654e3b54227421f6",
+        "approvedBy": "provider/stand-acceptance",
+        "trustRemoteCode": false,
+        "reason": "Pinned acceptance fixture; successful independent model scan",
+        "expiresAt": "2026-12-06T02:57:36.911108Z"
+      }
+    }
+  ]
+}

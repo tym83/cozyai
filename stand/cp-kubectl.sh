@@ -8,11 +8,11 @@ NS="tenant-$T"
 case "$T" in
   aicust1) PORT=16501 ;;
   aicust2) PORT=16502 ;;
-  *) PORT=$((16500 + $(printf '%s' "$T" | cksum | cut -d' ' -f1) % 400)) ;;
+  *) echo "Only aicust1 and aicust2 are allowed" >&2; exit 2 ;;
 esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 STATE="$DIR/.state"; KCFG="$STATE/$NS-computeplane.kubeconfig"
-MGMT=(kubectl --kubeconfig "${MGMT_KUBECONFIG:-$HOME/workshop.txt}" --context "${MGMT_CONTEXT:-admin@workshop}")
+MGMT=(kubectl --kubeconfig "$HOME/workshop.txt" --context admin@workshop --request-timeout=30s)
 mkdir -p "$STATE"; chmod 700 "$STATE"
 if [ ! -s "$KCFG" ]; then
   "${MGMT[@]}" -n "$NS" get secret computeplane-cluster-admin-kubeconfig \
