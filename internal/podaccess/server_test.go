@@ -2,7 +2,9 @@ package podaccess
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -18,10 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tym83/cozyai/internal/workload"
+	"github.com/tym83/cozyai/internal/security"
+
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/net/websocket"
 	"k8s.io/client-go/tools/remotecommand"
+
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 type testTargets struct {
@@ -35,12 +40,14 @@ func (t *testTargets) Get(_ context.Context, ns, name string) (Target, error) {
 	}
 	return Target{Tenant: ns, Name: name, UID: "12345678-1234-1234-1234-123456789abc", Pod: "main", PodUID: "uid", Cluster: &workload.Cluster{Name: "test"}}, nil
 }
+
 func (t *testTargets) Key(ctx context.Context, ns, name string, key ssh.PublicKey) (Target, error) {
 	if string(key.Marshal()) != string(t.key.Marshal()) {
 		return Target{}, ErrDenied
 	}
 	return t.Get(ctx, ns, name)
 }
+
 func (t *testTargets) TCP(ctx context.Context, uid string, port int) (Target, error) {
 	if uid != "12345678-1234-1234-1234-123456789abc" || port != 9000 {
 		return Target{}, ErrDenied
@@ -86,12 +93,14 @@ func (forwardEcho) Forward(_ context.Context, _ Target, _ int) (io.ReadWriteClos
 	go func() { defer b.Close(); _, _ = io.Copy(b, b) }()
 	return a, nil
 }
+
 func testServer(t *testing.T) (*Server, ssh.Signer, *testTargets, *testAudit) {
 	key := signer(t)
 	targets := &testTargets{key: key.PublicKey()}
 	audit := &testAudit{}
 	return &Server{Targets: targets, Identity: testIdentity{}, Audit: audit, PublicOrigin: "https://pods.example", TCPDomain: "tcp.example", Slots: make(chan struct{}, 8), MaxDuration: 5 * time.Second, RecheckInterval: 10 * time.Millisecond, Forwarder: forwardEcho{}}, key, targets, audit
 }
+
 func listener(t *testing.T) net.Listener {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -121,19 +130,20 @@ func TestSSHMainExecPTYAndKeyIsolation(t *testing.T) {
 	})
 	done := make(chan error, 1)
 	go func() { done <- s.ServeSSH(ctx, l, host) }()
-	config := &ssh.ClientConfig{User: "tenant-a/demo", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: time.Second}
+	// Offer an unrelated key first; session authorization and audit must use the authenticated key.
+	config := &ssh.ClientConfig{User: "tenant-a/demo", Auth: []ssh.AuthMethod{ssh.PublicKeys(signer(t), key)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: time.Second}
 	for _, user := range []string{"tenant-b/demo", "tenant-a/other"} {
 		c := *config
 		c.User = user
 		if conn, err := ssh.Dial("tcp", l.Addr().String(), &c); err == nil {
-			conn.Close()
+			_ = conn.Close()
 			t.Fatal("cross-tenant or unknown pod allowed")
 		}
 	}
 	wrong := *config
 	wrong.Auth = []ssh.AuthMethod{ssh.PublicKeys(signer(t))}
 	if conn, err := ssh.Dial("tcp", l.Addr().String(), &wrong); err == nil {
-		conn.Close()
+		_ = conn.Close()
 		t.Fatal("wrong key accepted")
 	}
 	conn, err := ssh.Dial("tcp", l.Addr().String(), config)
@@ -169,6 +179,7 @@ func TestSSHMainExecPTYAndKeyIsolation(t *testing.T) {
 		t.Fatal(audit.events)
 	}
 }
+
 func webConfig(t *testing.T, base, tenant, token, origin string) *websocket.Config {
 	t.Helper()
 	cfg, err := websocket.NewConfig("ws"+strings.TrimPrefix(base, "http")+"/v1/gpupods/"+tenant+"/demo/terminal", origin)
@@ -178,6 +189,7 @@ func webConfig(t *testing.T, base, tenant, token, origin string) *websocket.Conf
 	cfg.Protocol = []string{"cozyai-terminal.v1", "bearer." + base64.RawURLEncoding.EncodeToString([]byte(token))}
 	return cfg
 }
+
 func TestWebTerminalAndRevocation(t *testing.T) {
 	s, _, targets, audit := testServer(t)
 	s.Executor = execFunc(func(ctx context.Context, target Target, cmd []string, tty bool, in io.Reader, out, stderr io.Writer, q remotecommand.TerminalSizeQueue) error {
@@ -189,10 +201,26 @@ func TestWebTerminalAndRevocation(t *testing.T) {
 	})
 	server := httptest.NewServer(s.Handler())
 	defer server.Close()
+	if fips140.Enabled() {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/v1/gpupods/tenant-a/demo/terminal", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusServiceUnavailable {
+			t.Fatal("FIPS accepted WebSocket path", response.StatusCode)
+		}
+		return
+	}
+
 	for _, tc := range []struct{ tenant, token, origin string }{{"tenant-b", "identity-token", s.PublicOrigin}, {"tenant-a", "wrong", s.PublicOrigin}, {"tenant-a", "identity-token", "https://attacker.example"}} {
 		conn, err := websocket.DialConfig(webConfig(t, server.URL, tc.tenant, tc.token, tc.origin))
 		if err == nil {
-			conn.Close()
+			_ = conn.Close()
 			t.Fatal("unauthorized websocket accepted", tc)
 		}
 	}
@@ -233,6 +261,7 @@ func TestWebTerminalAndRevocation(t *testing.T) {
 	}
 	t.Fatal("missing audit end")
 }
+
 func TestAuditFailureDeniesExec(t *testing.T) {
 	s, _, _, audit := testServer(t)
 	audit.fail = true
@@ -255,14 +284,15 @@ func TestAuditFailureDeniesExec(t *testing.T) {
 		t.Fatal(resp.StatusCode)
 	}
 }
+
 func tlsPair(t *testing.T) (*tls.Config, *tls.Config) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.tcp.example"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IsCA: true, BasicConstraintsValid: true}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,8 +302,12 @@ func tlsPair(t *testing.T) (*tls.Config, *tls.Config) {
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
-	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}}, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	server, client := security.TLSConfig(), security.TLSConfig()
+	server.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}
+	client.RootCAs = roots
+	return server, client
 }
+
 func TestSharedTCPSNI(t *testing.T) {
 	s, _, _, _ := testServer(t)
 	serverTLS, clientTLS := tlsPair(t)
@@ -367,5 +401,25 @@ func TestTTYInputKeepsOutputOpenUntilSessionEnds(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("stdin did not unblock on disconnect")
+	}
+}
+
+func TestSSHRejectsUnapprovedNegotiation(t *testing.T) {
+	s, key, _, _ := testServer(t)
+	host := signer(t)
+	l := listener(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = s.ServeSSH(ctx, l, host) }()
+	for _, config := range []ssh.Config{
+		{KeyExchanges: []string{"curve25519-sha256"}},
+		{Ciphers: []string{"chacha20-poly1305@openssh.com"}},
+		{MACs: []string{"hmac-sha1"}},
+	} {
+		client := &ssh.ClientConfig{Config: config, User: "tenant-a/demo", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: time.Second}
+		if conn, err := ssh.Dial("tcp", l.Addr().String(), client); err == nil {
+			_ = conn.Close()
+			t.Fatal("unapproved algorithm negotiated", config)
+		}
 	}
 }

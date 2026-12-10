@@ -37,6 +37,7 @@ spec:
             - secretRef: {name: {{ .Values.telemetry.secretName | quote }}}
           {{- end }}
           env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -63,10 +64,12 @@ spec:
           resources:
             {{- toYaml .Values.sandboxApi.resources | nindent 12 }}
           volumeMounts:
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - name: keys
               mountPath: /etc/cozyai/keys
               readOnly: true
       volumes:
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: keys
           secret:
             secretName: {{ .Values.sandboxApi.credentialsSecret }}
@@ -102,7 +105,7 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "310"
 spec:
-  ingressClassName: {{ .Values.sandboxApi.ingress.className }}
+  ingressClassName: {{ include "cozyai.ingressClass" (dict "root" . "class" .Values.sandboxApi.ingress.className) | quote }}
   tls:
     - hosts: [{{ required "sandboxApi.ingress.host is required" .Values.sandboxApi.ingress.host | quote }}]
       secretName: {{ required "sandboxApi.ingress.tlsSecret is required" .Values.sandboxApi.ingress.tlsSecret }}

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -44,6 +46,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -51,6 +54,9 @@ func main() {
 }
 
 func run() error {
+	if err := security.WorkloadPolicyFromEnv().Validate(); err != nil {
+		return fmt.Errorf("apply security policy: %w", err)
+	}
 	opts := core.Options{}.WithDefaults()
 	baoURL := flag.String("content-transit-url", "", "Enable AISystem key deletion using this OpenBao HTTPS URL")
 	baoToken := flag.String("content-transit-token", "/etc/cozyai/content/transit-token", "Transit deletion token file")
@@ -145,12 +151,15 @@ func run() error {
 		return err
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}
 	managerOptions := ctrl.Options{Scheme: scheme, Cache: controllerCache(opts.ControllerNamespace), LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: ":8082"}}
 	if *certs != "" {
-		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs})
+		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs, TLSOpts: []func(*tls.Config){security.ApplyTLSConfig}})
 	}
 	mgr, err := ctrl.NewManager(cfg, managerOptions)
 	if err != nil {

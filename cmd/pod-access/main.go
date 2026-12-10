@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tym83/cozyai/internal/security"
+
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sync/errgroup"
@@ -32,6 +34,7 @@ import (
 )
 
 func main() {
+	security.Startup()
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -72,6 +75,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	host, err = security.SSHHostSigner(host)
+	if err != nil {
+		return fmt.Errorf("apply security policy: %w", err)
+	}
 	tlsCfg, err := tcpConfig(tcpAddress, domain, certFile, keyFile)
 	if err != nil {
 		return err
@@ -84,6 +91,9 @@ func run() error {
 		return err
 	}
 	cfg, err := ctrl.GetConfig()
+	if err == nil {
+		cfg, err = security.HardenKubernetesConfig(cfg)
+	}
 	if err != nil {
 		return err
 	}
@@ -152,11 +162,13 @@ func tcpConfig(address, domain, certFile, keyFile string) (*tls.Config, error) {
 	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
 		return nil, fmt.Errorf("load TCP certificate: %w", err)
 	}
-	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	cfg := security.TLSConfig()
+	cfg.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
 			return nil, fmt.Errorf("reload TCP certificate: %w", err)
 		}
 		return &cert, nil
-	}}, nil
+	}
+	return cfg, nil
 }

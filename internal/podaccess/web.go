@@ -2,6 +2,7 @@ package podaccess
 
 import (
 	"context"
+	"crypto/fips140"
 	"embed"
 	"encoding/base64"
 	"io"
@@ -52,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/gpupods/{tenant}/{name}/terminal", s.terminal)
 	return mux
 }
+
 func browserToken(r *http.Request) string {
 	// The credential is in a request header, never a URL, cookie, or echoed
 	// subprotocol. Native browser WebSocket cannot set Authorization headers.
@@ -66,7 +68,14 @@ func browserToken(r *http.Request) string {
 	}
 	return ""
 }
+
 func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
+	// RFC 6455 mandates a SHA-1 handshake. Do not execute it in the approved profile.
+	if fips140.Enabled() {
+		http.Error(w, "browser WebSocket terminals are unavailable in FIPS mode; use SSH or TLS TCP access", http.StatusServiceUnavailable)
+		return
+	}
+
 	tenant, name := r.PathValue("tenant"), r.PathValue("name")
 	if r.Header.Get("Origin") != s.PublicOrigin || s.PublicOrigin == "" {
 		http.Error(w, "origin denied", http.StatusForbidden)

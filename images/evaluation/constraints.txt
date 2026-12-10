@@ -1,11 +1,10 @@
-# Compatible CPU evaluation stack. Major-version upgrades require image CI.
-numpy==1.26.4
-pandas==2.2.3
-pyarrow==19.0.1
-transformers==4.51.3
-peft==0.15.2
-huggingface-hub==0.30.2
-tokenizers==0.21.1
-accelerate==1.6.0
-
-litellm==1.80.0
+# Patched CPU/API evaluation stack; both architectures run actual engines in CI.
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
+transformers==5.19.0
+peft==0.22.0
+huggingface-hub==2.5.0
+tokenizers==0.23.3
+accelerate==1.16.0
+litellm==1.112.1

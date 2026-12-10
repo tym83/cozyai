@@ -4,13 +4,15 @@ package limits
 import (
 	"context"
 	"fmt"
-	"github.com/tym83/cozyai/internal/rating"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/tym83/cozyai/internal/rating"
+
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+
 	"github.com/tym83/cozyai/internal/gateway/apierr"
 )
 
@@ -65,7 +67,7 @@ type Manager struct {
 
 // Each entity is admitted atomically. Cross-entity admission compensates earlier
 // reservations on denial; there is never an unreserved admitted request.
-var admit = redis.NewScript(`
+var admit = redis.NewScriptServerSHA(`
 if redis.call('EXISTS',KEYS[6])==1 then return 0 end
 local rpm=tonumber(redis.call('GET',KEYS[1]) or '0')
 local tpm=tonumber(redis.call('GET',KEYS[2]) or '0')
@@ -86,7 +88,8 @@ redis.call('SET',KEYS[4],string.format('%.0f',spent));redis.call('EXPIRE',KEYS[4
 redis.call('HINCRBY',KEYS[5],ARGV[7],ARGV[5])
 redis.call('SET',KEYS[6],'1','EX',86400)
 return 0`)
-var settle = redis.NewScript(`
+
+var settle = redis.NewScriptServerSHA(`
 if redis.call('EXISTS',KEYS[6])==0 then return 0 end
 if redis.call('EXISTS',KEYS[2])==1 then redis.call('INCRBY',KEYS[2],ARGV[2]) end
 local cc=tonumber(redis.call('HGET',KEYS[3],ARGV[1]) or '0'); if cc>0 then redis.call('HINCRBY',KEYS[3],ARGV[1],-1) end
@@ -107,6 +110,7 @@ func (m *Manager) Acquire(ctx context.Context, ls []Limit, tokens, cost int64) (
 	}
 	return t, nil
 }
+
 func (m *Manager) acquire(ctx context.Context, l Limit, tokens, cost int64) (reservation, error) {
 	minute := m.now().Unix() / 60
 	tag := "{" + l.Entity + "}"
@@ -163,17 +167,20 @@ func (m *Manager) acquire(ctx context.Context, l Limit, tokens, cost int64) (res
 	r.local = true
 	return r, nil
 }
+
 func denied(n int) error {
 	if n == 2 {
 		return apierr.New(402, apierr.CodeBudgetExceeded, "budget exhausted")
 	}
 	return apierr.New(429, apierr.CodeRateLimitExceeded, "rate or concurrency limit exceeded").WithRetryAfter(time.Minute)
 }
+
 func (t *Ticket) Settle(ctx context.Context, tokens, cost int64) error {
 	var err error
 	t.once.Do(func() { err = t.finish(ctx, tokens, cost, false) })
 	return err
 }
+
 func (t *Ticket) finish(ctx context.Context, tokens, cost int64, rollback bool) error {
 	var result error
 	for _, r := range t.entries {
@@ -201,6 +208,7 @@ func (t *Ticket) finish(ctx context.Context, tokens, cost int64, rollback bool) 
 	}
 	return result
 }
+
 func (m *Manager) Draining(ctx context.Context, id string) (bool, error) {
 	if m.Redis == nil {
 		return false, nil
@@ -212,7 +220,7 @@ func (m *Manager) Draining(ctx context.Context, id string) (bool, error) {
 	return n > 0, nil
 }
 
-var start = redis.NewScript(`if redis.call('EXISTS',KEYS[1])==1 then return 0 end redis.call('HINCRBY',KEYS[2],ARGV[1],1);redis.call('SET',KEYS[3],ARGV[2]);return 1`)
+var start = redis.NewScriptServerSHA(`if redis.call('EXISTS',KEYS[1])==1 then return 0 end redis.call('HINCRBY',KEYS[2],ARGV[1],1);redis.call('SET',KEYS[3],ARGV[2]);return 1`)
 
 func (m *Manager) Start(ctx context.Context, id string) (bool, error) {
 	if m.Redis == nil {
@@ -225,6 +233,7 @@ func (m *Manager) Start(ctx context.Context, id string) (bool, error) {
 	}
 	return n == 1, nil
 }
+
 func (m *Manager) End(ctx context.Context, id string) {
 	if m.Redis == nil {
 		return
@@ -235,6 +244,7 @@ func (m *Manager) End(ctx context.Context, id string) {
 	p.Set(ctx, base+"last", time.Now().UnixMilli(), 0)
 	_, _ = p.Exec(ctx)
 }
+
 func (m *Manager) Heartbeat(ctx context.Context) {
 	if m.Redis == nil {
 		return
@@ -268,7 +278,7 @@ func (m *Manager) counter(entity string, minute int64) *counter {
 	return c
 }
 
-var end = redis.NewScript(`local n=tonumber(redis.call('HGET',KEYS[1],ARGV[1]) or '0');if n>0 then redis.call('HINCRBY',KEYS[1],ARGV[1],-1) end;return 0`)
+var end = redis.NewScriptServerSHA(`local n=tonumber(redis.call('HGET',KEYS[1],ARGV[1]) or '0');if n>0 then redis.call('HINCRBY',KEYS[1],ARGV[1],-1) end;return 0`)
 
 func (m *Manager) reap(ctx context.Context, keys []string) {
 	fields, err := m.Redis.HKeys(ctx, keys[2]).Result()

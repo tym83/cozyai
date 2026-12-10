@@ -1,9 +1,22 @@
-# Supply an approved digest-pinned LLaMA-Factory image from the bank's mirror.
-ARG TRAINING_BASE=hiyouga/llamafactory@sha256:f7e0ae22a074f9c9bcdbde827387d952f4b28695bf7cf9e5eb1120f2ae8ceba0
-FROM ${TRAINING_BASE}
-USER root
-RUN python -m pip install --no-cache-dir boto3==1.42.0
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+# CPU CI exercises the actual training/checkpoint APIs. CUDA/NCCL hardware
+# qualification is a separate bank probe; the Mac never builds this image.
+RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 libgomp1 libstdc++6 libgcc-s1 libnuma1 libibverbs1 ibverbs-providers librdmacm1t64 libnl-3-200 libnl-route-3-200 && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:2797f915afa3eb22f57b39febfd1ddd802eaddc784ae7d354875333536cc1a41 https://codeload.github.com/hiyouga/LLaMA-Factory/tar.gz/c43870d3a1d9f84ee57b0855ea4b74aaf9ccf8db /tmp/source.tar.gz
+RUN mkdir /source && tar -xzf /tmp/source.tar.gz -C /source --strip-components=1
+COPY images/training/prepare-source.py /prepare-source.py
+RUN python /prepare-source.py /source
+COPY images/training/runtime-constraints.txt /constraints.txt
+RUN pip install --no-cache-dir -c /constraints.txt /source boto3
+COPY images/python/copy-runtime-libs.sh /copy-runtime-libs.sh
+RUN sh /copy-runtime-libs.sh libgomp1 libstdc++6 libgcc-s1 libnuma1 libibverbs1 ibverbs-providers librdmacm1t64 libnl-3-200 libnl-route-3-200
+RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* /usr/local/lib/python3.12/ensurepip /usr/local/bin/pip* /usr/local/include /usr/local/lib/pkgconfig
+
+FROM gcr.io/distroless/python3-debian13:nonroot@sha256:72de1dda9d4c52c370e2ef2d93c28e3e1a8193c92058b7dfa42bace38a83d114
+COPY --from=build /runtime /
+COPY --from=build /usr/local /usr/local
 COPY images/training/checkpoints.py images/training/train.py /opt/cozyai/
-RUN python -c "from llamafactory.train.tuner import run_exp; import boto3; import torch"
+ENV PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH=/usr/local/lib:/usr/local/nvidia/lib:/usr/local/nvidia/lib64 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/workspace USER=cozyai LOGNAME=cozyai HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
+WORKDIR /opt/cozyai
 USER 1000:1000
-ENTRYPOINT ["python", "/opt/cozyai/train.py"]
+ENTRYPOINT ["/usr/local/bin/python3.12", "/opt/cozyai/train.py"]

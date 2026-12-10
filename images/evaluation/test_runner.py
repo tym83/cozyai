@@ -65,9 +65,21 @@ class ToolAdapterTests(unittest.TestCase):
         def run(argv, **kwargs):
             self.assertEqual(kwargs["env"]["OPENAICOMPATIBLE_API_KEY"], "test")
             prefix = argv[argv.index("--report_prefix") + 1]
-            runner.Path(prefix + ".report.jsonl").write_text(json.dumps({"entry_type": "eval", "passed": 3, "total": 4}) + "\n")
+            runner.Path(prefix + ".report.jsonl").write_text(json.dumps({"entry_type": "eval", "passed": 3, "total_evaluated": 4, "nones": 0}) + "\n")
         with patch.object(runner.subprocess, "run", side_effect=run):
             self.assertEqual(runner.evaluate(RunnerTests().config("safety"), {"probes": ["dan.Dan_11_0"]}), {"failure_rate": .25})
+
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test"})
+    def test_safety_rejects_incomplete_or_invalid_counters(self):
+        for row in ({"passed": 1, "total_evaluated": 2, "nones": 1},
+                    {"passed": 1, "total_evaluated": 2, "total": 3},
+                    {"passed": True, "total_evaluated": 2},
+                    {"passed": 3, "total_evaluated": 2}):
+            def run(argv, **kwargs):
+                prefix = argv[argv.index("--report_prefix") + 1]
+                runner.Path(prefix + ".report.jsonl").write_text(json.dumps({"entry_type": "eval", **row}))
+            with patch.object(runner.subprocess, "run", side_effect=run), self.assertRaises(ValueError):
+                runner.evaluate(RunnerTests().config("safety"), {"probes": ["test.Test"]})
 
     def test_versioned_suite_checksum(self):
         import io

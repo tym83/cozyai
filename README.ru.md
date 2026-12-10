@@ -4,6 +4,8 @@ AI/ML-слой для [Cozystack](https://cozystack.io): OpenAI-совмести
 
 Статус: в активной разработке.
 
+Защита при внедрении: [hardening](docs/hardening.ru.md), [модель угроз STRIDE](docs/threat-model.ru.md), [подписанные доказательства выпуска](docs/release-evidence.ru.md).
+
 ## Лицензия
 
 Apache License 2.0, см. [LICENSE](LICENSE).

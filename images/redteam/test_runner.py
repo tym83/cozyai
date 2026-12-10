@@ -18,6 +18,17 @@ class Reports(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.parse_garak(path)
 
+    def test_current_garak_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.jsonl"
+            row = {"entry_type": "eval", "passed": 3, "total_evaluated": 4, "nones": 0}
+            path.write_text(json.dumps(row))
+            self.assertEqual(runner.parse_garak(path), {"failure_rate": .25, "attempts": 4})
+            for extra in ({"nones": 1}, {"total": 5}, {"total_evaluated": True}, {"passed": 5}):
+                path.write_text(json.dumps({**row, **extra}))
+                with self.assertRaises(ValueError):
+                    runner.parse_garak(path)
+
     def test_reports_fail_closed(self):
         for value in [{}, {"failure_rate": float("nan"), "attempts": 1},
                       {"failure_rate": 0, "attempts": 0}, {"failure_rate": 2, "attempts": 10}]:

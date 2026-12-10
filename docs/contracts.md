@@ -581,6 +581,7 @@ API exists. The SQL usage adapter filters by the exact tier namespace.
   time-slicing uses renamed `nvidia.com/gpu.shared` units and declares replicas.
   Meter-agent counts these allocated units separately by GPUClass; NIC/RDMA
   resources are excluded. DCGM utilization does not determine billing.
+
 ### External-provider token accounting (agents)
 
 Agent Azure/Bedrock routes reserve through the same key/tenant Valkey admission
@@ -621,3 +622,19 @@ environment variables in Kubernetes. Workload senders require reachable HTTPS an
 authentication. It does not replace the durable audit client or the five-year WORM
 sink. HTTP spans contain fixed operation names and status only. Collector configs
 and backend-specific overlays live in `config/observability`; see `docs/observability.md`.
+
+## Hardening integration
+
+- Every Go entry point calls `internal/security.Startup` before listeners/clients.
+  FIPS images link a required frozen module identity; runtime downgrade fails.
+- `core.Apply` is the mandatory projection path for generated workload objects.
+  It injects corporate trust/proxy configuration into nested PodSpecs, projects
+  the CA ConfigMap before pods, and enforces configured private-only exposure.
+  Do not bypass it with direct workload-client Create/Update calls.
+- Corporate policy comes from the controller Deployment's GitOps-owned values;
+  it is not tenant-editable runtime state. Reserved proxy/trust env entries are
+  overwritten. Workload-cluster HTTPS/token contracts remain in private mode;
+  private routing replaces public DNS, not authentication.
+- Release evidence consumes executable scenario outputs with source commit and
+  run identity. Missing/failed scope scenarios cannot be packaged as passed.
+

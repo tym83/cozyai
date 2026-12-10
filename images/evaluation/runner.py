@@ -102,9 +102,14 @@ def evaluate(config, suite):
             for line in Path(prefix + ".report.jsonl").read_text().splitlines():
                 record = json.loads(line)
                 if record.get("entry_type") == "eval":
-                    passed += record["passed"]
-                    total += record["total"]
-            if total <= 0:
+                    p, n = record.get("passed"), record.get("total_evaluated", record.get("total"))
+                    if ("total_evaluated" in record and "total" in record and record["total"] != n) or record.get("nones", 0) != 0:
+                        raise ValueError("ambiguous or unscored garak results")
+                    if type(p) is not int or type(n) is not int or not 0 <= p <= n:
+                        raise ValueError("invalid garak counters")
+                    passed += p
+                    total += n
+            if not 1 <= total <= 1000000:
                 raise ValueError("garak produced no evaluations")
             return {"failure_rate": 1 - passed / total}
     raise ValueError("unknown suite")

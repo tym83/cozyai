@@ -2,15 +2,14 @@ package gpupod
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
-	"golang.org/x/crypto/ssh"
 	"strings"
 	"testing"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
+	"golang.org/x/crypto/ssh"
+
 	corev1 "k8s.io/api/core/v1"
 	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -22,6 +21,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 var ctx = context.Background()
@@ -64,6 +67,7 @@ func newHarness(t *testing.T) *harness {
 	a := &admission{allowed: true}
 	return &harness{r: &Reconciler{Client: mgmt, Resolver: resolver, Admitter: a, Config: Config{ProxyDomain: "proxy.example.test", ClusterIssuer: "letsencrypt", IngressClass: "nginx", SSHAddress: "ssh.example.test:2222", TCPDomain: "tcp.example.test", TCPPort: 443}}, mgmt: mgmt, remote: remote, p: p, a: a}
 }
+
 func (h *harness) step(t *testing.T) {
 	t.Helper()
 	if _, err := h.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(h.p)}); err != nil {
@@ -73,12 +77,14 @@ func (h *harness) step(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 func (h *harness) update(t *testing.T) {
 	t.Helper()
 	if err := h.mgmt.Update(ctx, h.p); err != nil {
 		t.Fatal(err)
 	}
 }
+
 func (h *harness) pod(t *testing.T) *corev1.Pod {
 	t.Helper()
 	var p corev1.Pod
@@ -355,11 +361,11 @@ func TestMeteringLabelDrift(t *testing.T) {
 
 func testPublicKey(t *testing.T) string {
 	t.Helper()
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := ssh.NewPublicKey(pub)
+	key, err := ssh.NewPublicKey(&priv.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}

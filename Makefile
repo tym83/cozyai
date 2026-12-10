@@ -36,8 +36,15 @@ binaries-start:
 	@mkdir -p bin && go build -o bin/ ./cmd/...
 	@for b in $(BINARIES); do out=$$(bin/$$b -h 2>&1 || true); if echo "$$out" | grep -q '^panic: '; then echo "$$b: $$out"; exit 1; fi; done
 
+# RUN_DIR contains run.json and the artifacts produced by tests/e2e.
+.PHONY: evidence hardening-test e2e e2e-local
+EVIDENCE_OUTPUT ?= evidence.tar.gz
+evidence:
+	python3 tools/evidence.py --run-dir "$(RUN_DIR)" --output "$(EVIDENCE_OUTPUT)" $(if $(COSIGN_KEY),--key "$(COSIGN_KEY)") $(if $(COSIGN_OFFLINE),--offline)
+hardening-test:
+	go test ./internal/security ./internal/posture
+	python3 -m unittest discover -s tools -p 'test_*.py'
 # Stand requests are explicit. Group is one of A B C D G J R S; empty runs all.
-.PHONY: e2e e2e-local
 e2e:
 	@case "$(GROUP)" in ''|A|B|C|D|G|J|R|S) ;; *) echo 'invalid GROUP'; exit 2;; esac
 	COZYAI_E2E=1 GOFLAGS=-p=2 nice -n 10 go test -count=1 -tags=e2e -timeout=90m -v ./tests/e2e -run '^Test$(if $(GROUP),$(GROUP),[A-Z])[0-9_]'

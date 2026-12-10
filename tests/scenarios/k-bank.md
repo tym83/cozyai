@@ -245,6 +245,7 @@ The shared gateway/controller behavior is covered without NGC access in CI.
 
 Drivers: `k-training-render.sh`, `k14-metrics.py`. Physical MIG isolation and real
 utilization require the hardware probe; simulated DCGM is only a dashboard test.
+
 ## K16-B — External-provider accounting (agents follow-up)
 
 Owner: agents. Independent of the original K15–K17 governance sections.
@@ -368,3 +369,99 @@ model-artifact, both inference proxy modes, pod-access, redteam, guardrails, gua
 For an installation with optional components disabled, pass an explicit
 `--services controller,gateway,...` inventory and retain `servicesChecked` in
 the evidence pack alongside the deployed component inventory.
+
+## Hardening scope — K5, K8, K9, K20 evidence
+
+MRM integration extends K8/K9: all 3 OTLP signals must reach a TLS collector
+using the corporate CA; 0 non-approved cipher configurations accepted, 0 invalid
+CA files or incomplete mTLS identities accepted. Signal-specific OTEL trust and
+client identity take precedence over generic values. Strict FIPS evidence must
+include `TestOTLPThreeSignalsAndHTTPPrivacy`, `TestExporterTLSConfiguration`,
+and the telemetry/model-risk packages.
+`TestObjectStorageCorporateTLS` must complete 1 authenticated S3 Object Lock
+request using the corporate CA and reject a non-approved cipher configuration.
+
+K20 release selection: generate 4 Helm overlays (platform/meter-agent ×
+standard/FIPS) and a 27-subject runtime catalogue from verified subjects.
+`tests/e2e/release-values.sh` must lint/render all 4 profiles with 0 missing
+expected image references. Include values, rendered manifests and their measured
+hashes in the signed archive; reject 1 changed digest or 1 missing rendered image.
+
+Owner: hardening. These sections are independent of identity, training, model
+risk and DR scenarios. Record exact commit, run ID, environment and UTC time.
+A render or unit result must never be presented as a live cluster result.
+
+| ID | Executable checks | Numeric acceptance | Artifacts |
+|---|---|---|---|
+| K5 | Release image inventory, signature/provenance verification, SBOM/VEX validation | 100% of published standard/FIPS image subjects have verified signatures and isolated provenance; 2 SBOM formats per architecture; 1 VEX (or explicit clean-scan disposition) and scan report per architecture; 0 missing subjects; 0 unresolved critical findings | Immutable image inventory, verification output, CycloneDX, SPDX, OpenVEX, scan JSON |
+| K8 | Corporate CA/proxy TLS test, chart/private policy negative fixtures, live namespace egress probe | 100% of component/workload container types receive bundle/proxy; 0 accepted untrusted certificates; 0 public Ingress classes/Service types; 0 successful direct public egress attempts out of 3 within 30s; at least 1 successful HTTPS call through proxy with corporate root | Policy test JSONL, rendered audit, live probe result and namespace audit |
+| K9 | Strict FIPS key-path tests, startup downgrade refusal, TLS protocol rejection, namespace CIS profile | 0 non-approved cryptographic operations in exercised paths; 0 successful starts with FIPS disabled; 0 TLS 1.0/1.1 handshakes; 0 critical CIS profile findings; at least 1 Pod/template inspected per chart and live namespace | FIPS JSONL, startup negative result, TLS result, CIS JSON |
+| K20-evidence | Evidence packaging, signature verification and tamper rejection | 100% of required scenario IDs and referenced artifacts included; 0 skipped/failed scenarios accepted; 100% SHA-256 hashes match; 1-byte tamper causes verification failure; archive generation under 60s for up to 128 MiB per artifact | run.json, control-matrix.json, SHA256SUMS, signed tar.gz and Sigstore bundle |
+
+Drivers: `tests/e2e/bank-hardening.sh` runs render/unit checks and optionally
+read-only live CIS auditing; `go run ./tests/e2e/hardening` audits stdin JSON/YAML.
+`tests/e2e/network-probe.sh` runs the live proxy/egress probe in an isolated
+`cozyai-hardening-probe*` namespace (and cleans it up); set `PROBE_IMAGE` to the
+CI-published probe image and select kubeconfig/context before running. The same
+driver runs in CI with an enforcing Calico CNI. The release workflow gathers
+scan/SBOM/provenance artifacts. `make evidence`
+packages an actual run directory and requires successful cosign signing.
+K20 here covers only evidence; disconnected installation duration and hardware
+specifications belong to the installation task. No GPU is required for these
+scenarios. RDMA/NCCL hardware qualification is not claimed by these drivers.
+
+The approved SSH profile is exercised under strict Go FIPS, including negative
+Curve25519, ChaCha20 and HMAC-SHA1 negotiation. FIPS browser WebSocket requests
+must return HTTP 503 (RFC 6455 mandates SHA-1); SSH and TLS TCP remain available.
+The CLI, pod-access and sandbox API are included in startup and release coverage.
+
+Identity integration extends K8/K9 with corporate JVM trust/proxy checks in
+`identity.yml` (read-only, non-root config CLI; invalid proxy must fail) and a
+CIS audit of the rendered nested OpenBao 0.30.8 chart: 0 findings and at least
+1 Pod template. The producer requires that OpenBao audit in the release pack.
+
+Hardening bootstrap contract: Flux post-render tests must cover all four managed
+releases (Kueue, agent-sandbox, meter-agent, Spegel), preserve image/args/credentials,
+override conflicting corporate env, and retain original resource names (0 misses).
+The pinned Spegel configuration init container receives the same trust/proxy.
+Node-runtime trust and Helm cleanup hooks are separate node-administration controls.
+
+Hardening integration with agents/AISystem: the release inventory must contain
+27 image subjects (22 Go standard/FIPS variants and 5 Python engine images),
+11/11 startup downgrade refusals, a passed real-Valkey agent quota test (exactly
+10 admitted requests out of 100 concurrent attempts), and corporate CA/proxy
+projection into all three evaluation engine Job paths. Python engine images
+must pass real amd64/arm64 runtime checks with read-only rootfs and non-root UID;
+their cryptographic libraries are explicitly outside the Go FIPS certificate.
+Evaluation/red-team packaging runtime checks require setuptools >=80.10.2,
+vendored jaraco.context >=6.1.0 and wheel >=0.46.2 in both architectures and all
+three red-team interpreters (0 vulnerable versions accepted). Driver:
+`images/python/check-packaging.py`; the 78.1.0 negative fixture must fail.
+All six Python-based runtime components (including both downloader variants)
+must load OpenSSL >=3.5.10 and include the actual Debian libssl3t64 metadata:
+0 older loaded libraries accepted. Driver: `images/python/check-openssl.py`.
+
+Training runtime hardening (same K5/K9 scope): the distroless CUDA image must
+complete 2 real CPU LoRA optimizer steps, write optimizer and scheduler state,
+and resume to exactly step 3 under non-root/read-only constraints, with 0 model
+downloads. Driver: `tests/e2e/training-runtime.py`. NCCL backend presence is a
+build check only; CUDA 13.2 driver compatibility, GPU execution and RDMA provider
+operation remain hardware-probe checks, not passed results from the CPU stand.
+
+Kubernetes transport hardening: 0 configuration factories may omit the shared
+policy; 0 unapproved TLS 1.2 handshakes and 0 disabled certificate-verification
+configs are accepted. Corporate roots must preserve cluster roots, HTTP/2 and
+authentication; SPDY exec retains its upgrader and receives the same TLS policy.
+Strict FIPS evidence must include the Kubernetes corporate-root and factory-guard
+tests. These checks exercise real client-go transports, not just the process
+HTTP default.
+
+K9 trust rotation: cluster CA files and corporate bundles must revoke and restore
+trust for new requests within 3 seconds each, including pooled HTTP/2 connections.
+HTTPS proxy and API server identities are verified independently; 0 proxy
+connections may bypass certificate verification. Both tests are required in
+strict FIPS evidence. Existing active streams require reconnection to revalidate.
+
+Hardening JWK parsing bound: RSA modulus sizes 2048 and 4096 bits are accepted;
+4097 and 8192 bits are rejected before RSA verification (2/2 oversized rejections).
+`TestJWKRejectsOversizedRSAModulus` must pass in strict FIPS release evidence.

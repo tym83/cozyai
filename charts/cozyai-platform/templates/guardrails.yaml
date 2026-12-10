@@ -79,7 +79,10 @@ spec:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: '1', memory: 512Mi}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
           volumeMounts:
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: credentials, mountPath: /etc/guardrails/credentials, readOnly: true}
             - {name: tls, mountPath: /etc/guardrails/tls, readOnly: true}
         - name: worker
@@ -92,10 +95,14 @@ spec:
             requests: {cpu: '2', memory: 2Gi}
             limits: {cpu: '2', memory: 4Gi}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env:
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
           volumeMounts:
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: models, mountPath: /models, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: credentials
           secret: {secretName: {{ .Values.guardrails.credentialsSecret }}, defaultMode: 288}
         - name: tls

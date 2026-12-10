@@ -2,6 +2,8 @@ package limits
 
 import (
 	"context"
+	"crypto/fips140"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,8 +21,7 @@ func TestThreeReplicas(t *testing.T) {
 		want         int64
 	}{{"rpm", Limit{RPM: 60}, 1, 0, 60}, {"tpm", Limit{TPM: 10000}, 200, 0, 50}, {"concurrency", Limit{Concurrency: 12}, 1, 0, 12}, {"budget", Limit{Budget: 1000}, 1, 100, 3}} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := miniredis.RunT(t)
-			rd := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+			rd := testRedis(t)
 			defer rd.Close()
 			ms := []*Manager{{Redis: rd, Replica: "a", Replicas: 3}, {Redis: rd, Replica: "b", Replicas: 3}, {Redis: rd, Replica: "c", Replicas: 3}}
 			for _, m := range ms {
@@ -58,10 +59,10 @@ func TestThreeReplicas(t *testing.T) {
 		})
 	}
 }
+
 func TestRollbackFallbackAndMoney(t *testing.T) {
 	ctx := context.Background()
-	s := miniredis.RunT(t)
-	rd := redis.NewClient(&redis.Options{Addr: s.Addr()})
+	rd := testRedis(t)
 	defer rd.Close()
 	m := &Manager{Redis: rd, Replica: "a", Replicas: 3}
 	key := Limit{Entity: "k:a", Concurrency: 1}
@@ -95,13 +96,11 @@ func TestRollbackFallbackAndMoney(t *testing.T) {
 			t.Fatalf("money %s = %d %v", v.s, n, err)
 		}
 	}
-
 }
 
 func TestBudgetOverrunStopsFurtherAdmission(t *testing.T) {
 	ctx := context.Background()
-	srv := miniredis.RunT(t)
-	rd := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	rd := testRedis(t)
 	defer rd.Close()
 	m := &Manager{Redis: rd, Replica: "a", Replicas: 3}
 	l := Limit{Entity: "k:budget", Budget: 100, Period: "month"}
@@ -125,4 +124,24 @@ func TestBudgetOverrunStopsFurtherAdmission(t *testing.T) {
 	if err != nil || spent != 120 {
 		t.Fatal("settlement was not idempotent", spent, err)
 	}
+}
+
+// The fake Redis server uses SHA-1 internally for the Redis wire protocol.
+// Strict FIPS tests exercise the client against a separate Valkey service.
+func testRedis(t *testing.T) *redis.Client {
+	t.Helper()
+	if address := os.Getenv("COZYAI_TEST_VALKEY_ADDR"); address != "" {
+		c := redis.NewClient(&redis.Options{Addr: address, DB: 1})
+		if err := c.FlushDB(t.Context()).Err(); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if fips140.Enabled() {
+		if os.Getenv("CI") != "" {
+			t.Fatal("FIPS CI requires COZYAI_TEST_VALKEY_ADDR")
+		}
+		t.Skip("strict FIPS limits integration requires an external Valkey (COZYAI_TEST_VALKEY_ADDR)")
+	}
+	return redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 }

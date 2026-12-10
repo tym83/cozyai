@@ -8,3 +8,4 @@ __pycache__/
 /stand/.state/
 
 __pycache__/
+*.pyc

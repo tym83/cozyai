@@ -1,0 +1,68 @@
+name: hardening-e2e
+on:
+  pull_request:
+  workflow_call:
+concurrency:
+  group: hardening-e2e-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+permissions:
+  contents: read
+  packages: write
+jobs:
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v3.17.3
+      - name: Kind network configuration
+        run: |
+          cat > /tmp/kind.yaml <<'YAML'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          networking:
+            disableDefaultCNI: true
+            podSubnet: 192.168.0.0/16
+          nodes:
+            - role: control-plane
+          YAML
+      - uses: helm/kind-action@92086f6be054225fa813e0a4b13787fc9088faab # v1.13.0
+        with:
+          version: v0.33.0
+          config: /tmp/kind.yaml
+          wait: 0s
+      - name: Install an enforcing CNI in the disposable CI cluster
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
+          kubectl -n kube-system rollout status daemonset/calico-node --timeout=180s
+          kubectl wait --for=condition=Ready nodes --all --timeout=120s
+          kubectl -n kube-system rollout status deployment/coredns --timeout=120s
+      - name: Build disposable FIPS probe
+        run: |
+          docker build -f tests/e2e/networkprobe/Dockerfile -t cozyai-bank-probe:test .
+          kind load docker-image cozyai-bank-probe:test --name chart-testing
+      - name: Publish disposable probe for the workshop driver
+        if: github.event_name == 'push'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$GITHUB_REPOSITORY_OWNER/cozyai-hardening-probe:sha-$GITHUB_SHA"
+          docker tag cozyai-bank-probe:test "$image"
+          docker push "$image"
+      - name: Exercise corporate TLS proxy and deny direct egress
+        env:
+          PROBE_IMAGE: cozyai-bank-probe:test
+        run: tests/e2e/network-probe.sh artifacts/bank-run
+      - name: Render all charts and check negative policy cases
+        run: tests/e2e/bank-hardening.sh artifacts/bank-run
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bank-e2e
+          path: artifacts/bank-run
+          if-no-files-found: error

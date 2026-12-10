@@ -24,6 +24,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: serverless
           image: {{ include "cozyai.image" (dict "root" . "image" .Values.images.serverless) | quote }}
@@ -32,6 +33,9 @@ spec:
             {{- if .Values.identity.enabled }}
             - {name: COZYAI_IDENTITY_FILE, value: /etc/cozyai/identity/identity.json}
             {{- end }}
+            {{- include "cozyai.corporateEnv" . | nindent 12 }}
+            - name: COZYAI_WEBHOOK_ALLOWED_HOSTS
+              value: {{ join "," .Values.serverless.webhookAllowedHosts | quote }}
             - name: COZYAI_PEPPER_DIR
               value: /etc/cozyai/pepper
             - name: COZYAI_TRUSTED_PROXY_CIDRS
@@ -43,6 +47,7 @@ spec:
             - {name: identity-tls, mountPath: /etc/cozyai/identity-tls, readOnly: true}
             {{- end }}
             {{- end }}
+            {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: pepper, mountPath: /etc/cozyai/pepper, readOnly: true}
           envFrom:
             {{- if .Values.telemetry.enabled }}
@@ -77,6 +82,7 @@ spec:
           secret: {secretName: {{ .Values.identity.tlsSecret }}, defaultMode: 288}
         {{- end }}
         {{- end }}
+        {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: pepper
           secret: {secretName: {{ .Values.serverless.pepperSecret }}, defaultMode: 288}
 ---
@@ -154,7 +160,7 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-body-size: "20m"
 spec:
-  ingressClassName: {{ .Values.serverless.ingress.className }}
+  ingressClassName: {{ include "cozyai.ingressClass" (dict "root" . "class" .Values.serverless.ingress.className) | quote }}
   tls:
     - hosts: [{{ .Values.serverless.ingress.host | quote }}]
       secretName: {{ .Values.serverless.ingress.tlsSecretName }}

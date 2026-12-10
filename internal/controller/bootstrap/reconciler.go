@@ -6,13 +6,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	api "github.com/tym83/cozyai/api/v1alpha1"
-	"github.com/tym83/cozyai/internal/controller/core"
-	"github.com/tym83/cozyai/internal/workload"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,6 +22,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	api "github.com/tym83/cozyai/api/v1alpha1"
+	"github.com/tym83/cozyai/internal/controller/core"
+	"github.com/tym83/cozyai/internal/workload"
 )
 
 type Reconciler struct {
@@ -43,6 +45,7 @@ func Setup(mgr ctrl.Manager, opts core.Options) error {
 		Watches(&api.GPUClass{}, handler.EnqueueRequestsFromMapFunc(r.enqueue)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.enqueue)).Complete(r)
 }
+
 func (r *Reconciler) enqueue(ctx context.Context, _ client.Object) []reconcile.Request {
 	var cms corev1.ConfigMapList
 	if err := r.List(ctx, &cms, client.InNamespace(r.Namespace), client.MatchingLabels{Label: "true"}); err != nil {
@@ -54,12 +57,14 @@ func (r *Reconciler) enqueue(ctx context.Context, _ client.Object) []reconcile.R
 	}
 	return out
 }
+
 func (r *Reconciler) apply(ctx context.Context, c client.Client, o client.Object) error {
 	if r.Apply != nil {
 		return r.Apply(ctx, c, o)
 	}
 	return core.Apply(ctx, c, o)
 }
+
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	if req.Namespace != r.Namespace {
 		return ctrl.Result{}, nil
@@ -132,6 +137,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	return ctrl.Result{RequeueAfter: time.Minute}, nil
 }
+
 func (r *Reconciler) sync(ctx context.Context, c Config) error {
 	cl, err := r.Resolver.Resolve(ctx, c.Tenant)
 	if err != nil {
@@ -152,6 +158,9 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 			return err
 		}
 	}
+	if err := core.PrepareWorkloadNamespace(ctx, cl.Client, SystemNamespace); err != nil {
+		return fmt.Errorf("apply security policy: %w", err)
+	}
 	var classes api.GPUClassList
 	if err := r.List(ctx, &classes); err != nil {
 		return err
@@ -165,15 +174,19 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 		return err
 	}
 	// Retired resources remain explicitly zero; deleting a hard key would remove its limit.
+	quota, ok := objects[0].(*unstructured.Unstructured)
+	if !ok {
+		return errors.New("expected unstructured resource quota")
+	}
 	var previous corev1.ResourceQuota
 	if err := cl.Client.Get(ctx, client.ObjectKey{Namespace: c.Tenant, Name: "cozyai-gpu"}, &previous); err == nil {
-		hard, _, _ := unstructured.NestedStringMap(objects[0].(*unstructured.Unstructured).Object, "spec", "hard")
+		hard, _, _ := unstructured.NestedStringMap(quota.Object, specField, "hard")
 		for name := range previous.Spec.Hard {
 			if _, ok := hard[string(name)]; !ok {
 				hard[string(name)] = "0"
 			}
 		}
-		_ = unstructured.SetNestedStringMap(objects[0].(*unstructured.Unstructured).Object, hard, "spec", "hard")
+		_ = unstructured.SetNestedStringMap(quota.Object, hard, specField, "hard")
 	} else if !apierrors.IsNotFound(err) {
 		return err
 	}
@@ -185,7 +198,11 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 		return err
 	}
 	ready := true
-	for _, u := range Releases(c, source, cl.Name) {
+	releases, err := Releases(c, source, cl.Name)
+	if err != nil {
+		return err
+	}
+	for _, u := range releases {
 		if err := r.apply(ctx, r.Client, u); err != nil {
 			return err
 		}
@@ -206,7 +223,7 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 		}
 	}
 	if !ready {
-		return fmt.Errorf("waiting for workload HelmReleases to become Ready")
+		return errors.New("waiting for workload HelmReleases to become Ready")
 	}
 
 	for _, o := range objects[1:] {
@@ -234,16 +251,17 @@ func (r *Reconciler) sync(ctx context.Context, c Config) error {
 	}
 	return nil
 }
+
 func (r *Reconciler) credentials(ctx context.Context, c Config, cl *workload.Cluster) error {
 	var key corev1.Secret
 	if err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: c.MeterCredentialsSecret}, &key); err != nil {
 		return err
 	}
 	if len(key.Data["hmacKey"]) < 32 {
-		return fmt.Errorf("meter hmacKey must have at least 32 bytes")
+		return errors.New("meter hmacKey must have at least 32 bytes")
 	}
 	var token corev1.Secret
-	id := client.ObjectKey{Namespace: SystemNamespace, Name: "cozyai-meter-agent"}
+	id := client.ObjectKey{Namespace: SystemNamespace, Name: meterAgentRelease}
 	err := cl.Client.Get(ctx, id, &token)
 	if apierrors.IsNotFound(err) {
 		b := make([]byte, 32)
@@ -259,7 +277,7 @@ func (r *Reconciler) credentials(ctx context.Context, c Config, cl *workload.Clu
 		return err
 	}
 	if len(token.Data["token"]) < 32 {
-		return fmt.Errorf("workload meter token is invalid")
+		return errors.New("workload meter token is invalid")
 	}
 	mac := hmac.New(sha256.New, key.Data["hmacKey"])
 	mac.Write([]byte(strings.TrimSpace(string(token.Data["token"]))))
@@ -306,7 +324,7 @@ func (r *Reconciler) cleanup(ctx context.Context, tenant string) (bool, error) {
 		}
 	}
 	remaining := false
-	for _, name := range []string{"kueue", "agent-sandbox", "meter-agent", "spegel"} {
+	for _, name := range []string{kueueChart, sandboxChart, meterAgentChart, spegelChart} {
 		u := core.Object(schema.GroupVersionKind{Group: "helm.toolkit.fluxcd.io", Version: "v2", Kind: "HelmRelease"}, tenant, "cozyai-"+name)
 		if err := r.Get(ctx, client.ObjectKeyFromObject(u), u); err == nil {
 			remaining = true
@@ -320,7 +338,7 @@ func (r *Reconciler) cleanup(ctx context.Context, tenant string) (bool, error) {
 	if remaining {
 		return false, nil
 	}
-	for _, name := range []string{"kueue", "agent-sandbox", "meter-agent", "spegel"} {
+	for _, name := range []string{kueueChart, sandboxChart, meterAgentChart, spegelChart} {
 		if err := core.DeleteIgnoreNotFound(ctx, r.Client, core.Object(schema.GroupVersionKind{Group: "source.toolkit.fluxcd.io", Version: "v1", Kind: "GitRepository"}, tenant, "cozyai-"+name)); err != nil {
 			return false, err
 		}
@@ -331,7 +349,7 @@ func (r *Reconciler) cleanup(ctx context.Context, tenant string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, o := range []client.Object{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-meter-agent", Namespace: SystemNamespace}}, &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-gpu", Namespace: tenant}}} {
+	for _, o := range []client.Object{&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: meterAgentRelease, Namespace: SystemNamespace}}, &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Name: "cozyai-gpu", Namespace: tenant}}} {
 		if err := core.DeleteIgnoreNotFound(ctx, cl.Client, o); err != nil {
 			return false, err
 		}
