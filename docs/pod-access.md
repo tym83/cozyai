@@ -174,4 +174,16 @@ Bundled terminal asset: `@xterm/xterm` 5.5.0 from the npm package tarball; MIT l
 is included at `internal/podaccess/web/XTERM-LICENSE`. Updating it requires replacing
 both the pinned JS/CSS and license from the same release.
 
+## Deploying SSH and web without TCP
+
+Set `podAccess.tcp.enabled: false` when the installation does not publish raw TCP
+ports. SSH and browser terminals remain enabled; no wildcard TCP certificate or
+TCP domain is required, and no TCP listener or service port is opened. The default
+remains enabled with the certificate requirements above. The command-line
+equivalent is `--tcp-address=`.
+
+For an existing node edge, `podAccess.service.type: NodePort` and
+`podAccess.service.sshNodePort` pin the SSH port. Set `gpupod.sshAddress` to the
+actual reachable node address and NodePort; distribute and verify the host key.
+
 The approved algorithm profile and FIPS browser-terminal limitation are documented in [hardening](hardening.md#ssh-and-browser-terminals).

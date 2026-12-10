@@ -1,0 +1,138 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: cozyai
+  namespace: cozy-ai
+spec:
+  interval: 1m
+  url: https://github.com/tym83/cozyai
+  ref:
+    tag: "stand-${COZYAI_REVISION}"
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cozyai
+  namespace: cozy-ai
+spec:
+  interval: 1m
+  timeout: 10m
+  releaseName: cozyai
+  suspend: false
+  chart:
+    spec:
+      chart: ./charts/cozyai-platform
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: cozyai
+  install:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  values:
+    components:
+      controller: {enabled: true}
+      gateway: {enabled: true}
+      meter: {enabled: true}
+      sandboxApi: {enabled: true}
+      serverless: {enabled: true}
+    images:
+      podAccess: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      controller: {tag: "sha-${COZYAI_CONTROLLER_REVISION}", digest: ""}
+      gateway: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      serverless: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      meter: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      meterAgent: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+      sandboxApi: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+    controller:
+      domain: workshop.aenix.io
+      workloadIngressNamespace: cozy-ingress-nginx
+      modelBucket: bucket-eedf397e-2fb6-477d-801d-f196aa2365fa
+      modelBucketEndpoint: https://s3.workshop.aenix.io
+      modelBucketCIDRs: [95.217.172.133/32]
+      autoApproveModels: false
+      hfEndpoint: https://huggingface.co
+      extraArgs:
+        - --vllm-cpu-kv-cache-gib=1
+        - --sandbox-dns-image=registry.k8s.io/coredns/coredns:v1.12.4@sha256:986f04c2e15e147d00bdd51e8c51bcef3644b13ff806be7d2ff1b261d6dfbae1
+      runtimeImages:
+        downloader: ghcr.io/tym83/cozyai-downloader@sha256:4ccc25e44188db12513c471e989b5610f73ae25c8393948e51a418ee35c33bf1
+        vllmCPU: docker.io/vllm/vllm-openai-cpu:v0.33.0@sha256:87167cf0ec6e1e9607bb1cf9bf618a67d04963236a34bd955ac75b7d31a6edf5
+    bootstrap:
+      defaults:
+        charts:
+          meter-agent:
+            revision: "7a7a3d7f0f1c963b1cfedcc8ecc1b538ec21a637"
+            values:
+              image: {tag: "sha-${COZYAI_IMAGE_REVISION}", digest: ""}
+          spegel:
+            values:
+              spegel:
+                containerdRegistryConfigPath: /etc/cri/conf.d/hosts
+      tenants:
+        tenant-aicust1:
+          budgets: [{class: h100-sim, nominal: 8, hard: 8}]
+        tenant-aicust2:
+          budgets: [{class: h100-sim, nominal: 8, hard: 8}]
+    podAccess:
+      enabled: true
+      tcp: {enabled: false}
+      host: pods.workshop.aenix.io
+      sshHost: "157.180.61.253"
+      sshHostKeySecret: cozyai-pod-access-ssh
+      service: {type: NodePort, sshPort: 2222, sshNodePort: 32402}
+      ingress:
+        className: tenant-root
+        clusterIssuer: letsencrypt-prod
+        tlsSecret: cozyai-pod-access-web-tls
+    sandboxApi:
+      ingress:
+        enabled: true
+        className: tenant-root
+        host: ai.workshop.aenix.io
+        tlsSecret: ai-workshop-tls
+    gpupod:
+      sshAddress: "157.180.61.253:32402"
+      proxyDomain: workshop.aenix.io
+      hostTemplate: "{{.Name}}.{{.Tenant}}.{{.Domain}}"
+      ingressClass: nginx
+      clusterIssuer: letsencrypt-prod
+    serverless:
+      ingress:
+        enabled: false
+        host: ai.workshop.aenix.io
+        className: tenant-root
+        clusterIssuer: letsencrypt-prod
+        tlsSecretName: ai-workshop-tls
+    meter:
+      billingGroup: system:serviceaccounts:tenant-aiprov
+      ingress:
+        enabled: false
+        host: ai.workshop.aenix.io
+        className: tenant-root
+        issuer: letsencrypt-prod
+        tlsSecret: ai-workshop-tls
+    gateway:
+      replicas: 3
+      ingress:
+        enabled: true
+        tlsSecret: ai-workshop-tls
+      networkPolicy:
+        monitoringNamespaceSelector:
+          matchLabels: {kubernetes.io/metadata.name: tenant-root}
+        egress:
+          - to:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: tenant-aiprov}
+            ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 6379}, {protocol: TCP, port: 8000}]
+          - to:
+              - ipBlock: {cidr: 157.180.61.253/32}
+            ports: [{protocol: TCP, port: 6443}]
+          - to:
+              - ipBlock: {cidr: 95.217.172.133/32}
+            ports: [{protocol: TCP, port: 443}]

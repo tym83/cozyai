@@ -25,6 +25,7 @@ import (
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
 	"github.com/tym83/cozyai/internal/controller/core"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/sandboxapi"
 	"github.com/tym83/cozyai/internal/store"
 	"github.com/tym83/cozyai/internal/telemetry"
@@ -104,7 +105,7 @@ func run() error {
 	}
 	s := &sandboxapi.Server{Management: mgmt, Resolver: &workload.SecretResolver{Management: mgmt, Scheme: scheme}, Auth: &sandboxapi.KeyAuth{DB: db, HMACKeys: keys}, Admitter: &core.HTTPAdmitter{URL: meter, TokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token"}, Executor: sandboxapi.KubernetesExecutor{}}
 	probes := http.NewServeMux()
-	probes.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	probes.HandleFunc("GET /healthz", platformhealth.Identity("sandbox-api"))
 	probes.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -112,7 +113,7 @@ func run() error {
 			http.Error(w, "database unavailable", 503)
 			return
 		}
-		w.WriteHeader(200)
+		platformhealth.Identity("sandbox-api")(w, r)
 	})
 	probes.Handle("GET /metrics", promhttp.Handler())
 	servers := []*http.Server{{Addr: addr, Handler: telemetry.HTTP("sandbox-api.http", s.Handler()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}, {Addr: health, Handler: probes, ReadHeaderTimeout: 5 * time.Second}}

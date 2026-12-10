@@ -1,9 +1,11 @@
 {{- if .Values.podAccess.enabled }}
 {{- $p := .Values.podAccess }}
 {{- $host := required "podAccess.host is required" $p.host }}
-{{- $tcpDomain := required "podAccess.tcpDomain is required" $p.tcpDomain }}
+{{- $tcpDomain := $p.tcpDomain }}
+{{- if $p.tcp.enabled }}{{- $tcpDomain = required "podAccess.tcpDomain is required" $tcpDomain }}{{- end }}
 {{- $sshKey := required "podAccess.sshHostKeySecret is required" $p.sshHostKeySecret }}
-{{- $tls := required "podAccess.tcpTLSSecret is required" $p.tcpTLSSecret }}
+{{- $tls := $p.tcpTLSSecret }}
+{{- if $p.tcp.enabled }}{{- $tls = required "podAccess.tcpTLSSecret is required" $tls }}{{- end }}
 {{- if lt (int $p.replicas) 2 }}{{ fail "podAccess.replicas must be at least 2" }}{{ end }}
 apiVersion: v1
 kind: ServiceAccount
@@ -81,6 +83,9 @@ spec:
           {{- end }}
           args:
             - {{ printf "--public-origin=https://%s" $host | quote }}
+            {{- if not $p.tcp.enabled }}
+            - "--tcp-address="
+            {{- end }}
             - {{ printf "--tcp-domain=%s" $tcpDomain | quote }}
             - {{ printf "--max-sessions=%v" $p.maxSessions | quote }}
             - {{ printf "--max-duration=%s" $p.maxDuration | quote }}
@@ -91,7 +96,9 @@ spec:
             - {name: web, containerPort: 8080}
             - {name: health, containerPort: 8081}
             - {name: ssh, containerPort: 2222}
+            {{- if $p.tcp.enabled }}
             - {name: tcp-tls, containerPort: 8443}
+            {{- end }}
           readinessProbe:
             httpGet: {path: /readyz, port: health}
           livenessProbe:
@@ -104,13 +111,17 @@ spec:
           volumeMounts:
             {{- include "cozyai.corporateMount" . | nindent 12 }}
             - {name: ssh, mountPath: /etc/pod-access/ssh, readOnly: true}
+            {{- if $p.tcp.enabled }}
             - {name: tls, mountPath: /etc/pod-access/tls, readOnly: true}
+            {{- end }}
       volumes:
         {{- include "cozyai.corporateVolume" . | nindent 8 }}
         - name: ssh
           secret: {secretName: {{ $sshKey }}, defaultMode: 288}
+        {{- if $p.tcp.enabled }}
         - name: tls
           secret: {secretName: {{ $tls }}, defaultMode: 288}
+        {{- end }}
 ---
 # A single address for all tenant SSH and TLS-wrapped TCP connections.
 apiVersion: v1
@@ -121,8 +132,15 @@ spec:
   type: {{ if .Values.hardening.privateOnly }}ClusterIP{{ else }}{{ $p.service.type }}{{ end }}
   selector: {app.kubernetes.io/name: cozyai-pod-access}
   ports:
-    - {name: ssh, port: {{ $p.service.sshPort }}, targetPort: ssh}
+    - name: ssh
+      port: {{ $p.service.sshPort }}
+      targetPort: ssh
+      {{- if and (eq $p.service.type "NodePort") $p.service.sshNodePort }}
+      nodePort: {{ $p.service.sshNodePort }}
+      {{- end }}
+    {{- if $p.tcp.enabled }}
     - {name: tcp-tls, port: {{ $p.service.tcpPort }}, targetPort: tcp-tls}
+    {{- end }}
 ---
 apiVersion: v1
 kind: Service

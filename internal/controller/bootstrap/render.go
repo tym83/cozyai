@@ -53,7 +53,19 @@ func Releases(c Config, source workload.Source, cluster string) ([]*unstructured
 		if len(patches) > 0 {
 			spec["postRenderers"] = []any{map[string]any{"kustomize": map[string]any{"patches": patches}}}
 		}
-		out = append(out, object("helm.toolkit.fluxcd.io", "v2", "HelmRelease", c.Tenant, release, spec, c.Tenant))
+		if name == sandboxChart {
+			// This upstream chart uses Chart.Version verbatim as a label. Flux
+			// Revision reconciliation adds +<sha>, which is illegal in labels.
+			// Preserve revision reconciliation and normalize the descriptive label.
+			spec["commonMetadata"] = map[string]any{"labels": map[string]any{"helm.sh/chart": release}}
+		}
+		hr := object("helm.toolkit.fluxcd.io", "v2", "HelmRelease", c.Tenant, release, spec, c.Tenant)
+		// Cozystack's tenant Flux shard can resolve and reach ComputePlane
+		// Service addresses from the workload kubeconfig (as in AEP delivery).
+		metadata := hr.GetLabels()
+		metadata["sharding.fluxcd.io/key"] = "tenants"
+		hr.SetLabels(metadata)
+		out = append(out, hr)
 	}
 	return out, nil
 }

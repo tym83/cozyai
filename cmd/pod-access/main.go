@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	api "github.com/tym83/cozyai/api/v1alpha1"
+	platformhealth "github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/podaccess"
 	"github.com/tym83/cozyai/internal/telemetry"
 	"github.com/tym83/cozyai/internal/workload"
@@ -41,10 +42,11 @@ func main() {
 }
 
 func run() error {
-	var origin, domain, hostFile, certFile, keyFile, audience string
+	var origin, domain, hostFile, certFile, keyFile, audience, tcpAddress string
 	var max int
 	var duration time.Duration
 	flag.StringVar(&origin, "public-origin", "", "Exact HTTPS browser origin, e.g. https://pods.example.org")
+	flag.StringVar(&tcpAddress, "tcp-address", ":8443", "TCP listener address; empty disables TCP while retaining SSH and web access")
 	flag.StringVar(&domain, "tcp-domain", "", "Wildcard TLS/SNI domain, e.g. tcp.example.org")
 	flag.StringVar(&hostFile, "ssh-host-key", "/etc/pod-access/ssh/key", "Persistent SSH host private key")
 	flag.StringVar(&certFile, "tls-cert", "/etc/pod-access/tls/tls.crt", "Wildcard TCP TLS certificate")
@@ -62,8 +64,8 @@ func run() error {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("public-origin must be an HTTPS origin without path or credentials")
 	}
-	if len(validation.IsDNS1123Subdomain(domain)) != 0 || max < 1 || duration <= 0 {
-		return errors.New("valid tcp-domain, max-sessions and max-duration are required")
+	if max < 1 || duration <= 0 {
+		return errors.New("positive max-sessions and max-duration are required")
 	}
 	raw, err := os.ReadFile(hostFile)
 	if err != nil {
@@ -77,7 +79,8 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("apply security policy: %w", err)
 	}
-	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+	tlsCfg, err := tcpConfig(tcpAddress, domain, certFile, keyFile)
+	if err != nil {
 		return err
 	}
 	scheme := runtime.NewScheme()
@@ -109,27 +112,25 @@ func run() error {
 	s := &podaccess.Server{Targets: &podaccess.KubernetesTargets{Management: mgmt, Resolver: &workload.SecretResolver{Management: mgmt, Scheme: scheme}}, Identity: identity, Executor: podaccess.KubernetesStreams{}, Forwarder: podaccess.KubernetesStreams{}, Audit: &podaccess.JSONAudit{Writer: os.Stdout}, PublicOrigin: origin, TCPDomain: domain, Slots: make(chan struct{}, max), MaxDuration: duration}
 	ctx := ctrl.SetupSignalHandler()
 	group, ctx := errgroup.WithContext(ctx)
-	tlsCfg := security.TLSConfig()
-	tlsCfg.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-		return &cert, err
-	}
 	sshListener, err := net.Listen("tcp", ":2222")
 	if err != nil {
 		return err
 	}
 	defer sshListener.Close()
-	tcpListener, err := net.Listen("tcp", ":8443")
-	if err != nil {
-		return err
-	}
-	defer tcpListener.Close()
 	group.Go(func() error { return s.ServeSSH(ctx, sshListener, host) })
-	group.Go(func() error { return s.ServeTCP(ctx, tcpListener, tlsCfg) })
+	if tlsCfg != nil {
+		tcpListener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", tcpAddress)
+		if err != nil {
+			return fmt.Errorf("listen for TCP access: %w", err)
+		}
+		defer tcpListener.Close()
+		group.Go(func() error { return s.ServeTCP(ctx, tcpListener, tlsCfg) })
+	}
+
 	health := http.NewServeMux()
 	health.Handle("/metrics", promhttp.Handler())
-	health.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
-	health.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+	health.HandleFunc("/healthz", platformhealth.Identity("pod-access"))
+	health.HandleFunc("/readyz", platformhealth.Identity("pod-access"))
 	for addr, handler := range map[string]http.Handler{":8080": s.Handler(), ":8081": health} {
 		srv := &http.Server{Addr: addr, Handler: telemetry.HTTP("pod-access.http", handler), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
 		group.Go(func() error {
@@ -147,4 +148,27 @@ func run() error {
 		})
 	}
 	return group.Wait()
+}
+
+// tcpConfig keeps an unconfigured TCP gateway from preventing SSH/web service.
+// When enabled, TCP still requires a valid domain and certificate at startup.
+func tcpConfig(address, domain, certFile, keyFile string) (*tls.Config, error) {
+	if address == "" {
+		return nil, nil
+	}
+	if len(validation.IsDNS1123Subdomain(domain)) != 0 {
+		return nil, errors.New("valid tcp-domain is required when TCP is enabled")
+	}
+	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+		return nil, fmt.Errorf("load TCP certificate: %w", err)
+	}
+	cfg := security.TLSConfig()
+	cfg.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("reload TCP certificate: %w", err)
+		}
+		return &cert, nil
+	}
+	return cfg, nil
 }

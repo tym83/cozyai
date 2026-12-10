@@ -89,6 +89,9 @@ func TestReleases(t *testing.T) {
 		if o.GetKind() != "HelmRelease" {
 			continue
 		}
+		if o.GetLabels()["sharding.fluxcd.io/key"] != "tenants" {
+			t.Fatal("workload release must use the tenant Flux shard")
+		}
 		secret, _, _ := unstructured.NestedString(o.Object, "spec", "kubeConfig", "secretRef", "name")
 		if secret != workload.AppClusterSecretName {
 			t.Fatal(secret)
@@ -100,6 +103,10 @@ func TestReleases(t *testing.T) {
 			}
 		}
 		if o.GetName() == "cozyai-agent-sandbox" {
+			chartLabel, _, _ := unstructured.NestedString(o.Object, "spec", "commonMetadata", "labels", "helm.sh/chart")
+			if chartLabel != "cozyai-agent-sandbox" {
+				t.Fatal("agent-sandbox must normalize the Flux build-metadata chart label")
+			}
 			extensions, _, _ := unstructured.NestedBool(o.Object, "spec", "values", "controller", "extensions")
 			if !extensions {
 				t.Fatal("extensions disabled")

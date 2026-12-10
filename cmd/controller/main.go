@@ -16,11 +16,12 @@ import (
 	"github.com/tym83/cozyai/internal/security"
 	"github.com/tym83/cozyai/internal/telemetry"
 
+	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -39,6 +40,7 @@ import (
 	"github.com/tym83/cozyai/internal/controller/training"
 	"github.com/tym83/cozyai/internal/controller/volume"
 	"github.com/tym83/cozyai/internal/gitops"
+	"github.com/tym83/cozyai/internal/health"
 	"github.com/tym83/cozyai/internal/version"
 	"github.com/tym83/cozyai/internal/workload"
 )
@@ -75,6 +77,7 @@ func run() error {
 	flag.StringVar(&opts.Images.BackendProxy, "backend-proxy-image", "", "Controller image used for authenticated backend proxy")
 	flag.StringVar(&opts.Images.Downloader, "downloader-image", "", "Digest-pinned model downloader image")
 	flag.StringVar(&opts.Images.VLLMGPU, "vllm-gpu-image", "", "Digest-pinned vLLM GPU image")
+	flag.UintVar(&opts.VLLMCPUKVCacheGiB, "vllm-cpu-kv-cache-gib", 0, "Explicit CPU vLLM KV cache size in GiB (0 keeps runtime automatic sizing)")
 	flag.StringVar(&opts.Images.VLLMCPU, "vllm-cpu-image", "", "Digest-pinned vLLM CPU image")
 	flag.StringVar(&opts.Images.RedTeam, "redteam-image", "", "Digest-pinned red-team runner image")
 	flag.StringVar(&opts.Images.Triton, "triton-image", "", "Digest-pinned Triton image")
@@ -85,7 +88,7 @@ func run() error {
 	flag.StringVar(&opts.ModelBucketSecret, "model-bucket-secret", "cozyai-model-bucket", "Credential Secret in workload namespace")
 	flag.StringVar(&opts.HFEndpoint, "hf-endpoint", "", "Hugging Face mirror endpoint")
 	flag.BoolVar(&opts.AutoApproveModels, "auto-approve-tenant-models", false, "Approve scanned tenant models without remote code")
-	flag.StringVar(&opts.ValkeyURL, "valkey-url", os.Getenv("VALKEY_URL"), "Valkey connection URL; prefer VALKEY_URL Secret environment")
+	flag.StringVar(&opts.ValkeyURL, "valkey-url", "", "Valkey connection URL; prefer VALKEY_URL Secret environment")
 	flag.Func("model-bucket-cidrs", "Comma-separated fixed destination CIDRs", func(value string) error { opts.ModelBucketCIDRs = strings.Split(value, ","); return nil })
 	flag.StringVar(&opts.DNSNamespace, "dns-namespace", opts.DNSNamespace, "Workload cluster DNS namespace")
 	flag.StringVar(&opts.MonitoringNamespace, "monitoring-namespace", "monitoring", "Workload Prometheus namespace")
@@ -117,6 +120,9 @@ func run() error {
 		return nil
 	})
 	flag.Parse()
+	if opts.ValkeyURL == "" {
+		opts.ValkeyURL = os.Getenv("VALKEY_URL")
+	}
 	component := "controller"
 	if backendProxy {
 		component = "backend-proxy"
@@ -151,7 +157,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	managerOptions := ctrl.Options{Scheme: scheme, LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: ":8081", Metrics: metrics.Options{BindAddress: ":8082"}}
+	managerOptions := ctrl.Options{Scheme: scheme, Cache: controllerCache(opts.ControllerNamespace), LeaderElection: true, LeaderElectionNamespace: opts.ControllerNamespace, LeaderElectionID: "cozyai-controller", HealthProbeBindAddress: "0", Metrics: metrics.Options{BindAddress: ":8082"}}
 	if *certs != "" {
 		managerOptions.WebhookServer = webhook.NewServer(webhook.Options{Port: 9443, CertDir: *certs, TLSOpts: []func(*tls.Config){security.ApplyTLSConfig}})
 	}
@@ -207,11 +213,17 @@ func run() error {
 		}
 		mgr.GetWebhookServer().Register("/validate-gitops", telemetry.HTTP("gitops.admission", &admission.Webhook{Handler: &gitops.Validator{TrustedUsers: users}}))
 	}
-	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
-		return err
-	}
-	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+	if err := mgr.Add(&health.Server{Address: ":8081", Component: "controller"}); err != nil {
 		return err
 	}
 	return mgr.Start(ctx)
+}
+
+// controllerCache confines the activation Lease informer to the namespace in
+// which the chart grants lease permissions. An unscoped watch receives 403 and
+// prevents the entire manager cache (including model controllers) from syncing.
+func controllerCache(namespace string) cache.Options {
+	return cache.Options{ByObject: map[client.Object]cache.ByObject{
+		&coordinationv1.Lease{}: {Namespaces: map[string]cache.Config{namespace: {}}},
+	}}
 }

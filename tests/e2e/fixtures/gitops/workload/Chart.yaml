@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cozyai-e2e-gitops-consumer
+version: 0.1.0
+description: Disposable remote GitOps consumer for acceptance tests
+type: application
