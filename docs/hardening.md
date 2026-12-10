@@ -55,11 +55,14 @@ external Valkey service because the in-process fake implements SHA-1 itself.
 
 ## SSH and browser terminals
 
-The shared pod-access gateway permits NIST P-256/P-384 ECDH, AES-128/256-CTR
+In FIPS mode (the FIPS image, or any process with an active FIPS 140-3 module)
+the shared pod-access gateway permits NIST P-256/P-384 ECDH, AES-128/256-CTR
 with HMAC-SHA256 (including encrypt-then-MAC), ECDSA P-256/P-384 and RSA-SHA2
 signatures. RSA keys must be at least 2048 bits. Unsupported host keys fail
 startup; GPUPod reconciliation rejects unsupported authorized keys. SSH GCM
 with caller-selected IVs is deliberately excluded from the strict Go profile.
+The standard build keeps the `golang.org/x/crypto/ssh` defaults and also accepts
+Ed25519 host and user keys; RSA keys below 2048 bits are rejected in both modes.
 The TLS TCP gateway uses the same TLS policy as other services.
 
 FIPS images explicitly reject browser WebSocket terminals (HTTP 503): RFC 6455

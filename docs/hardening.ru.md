@@ -68,12 +68,15 @@ serverless, meter и workload ingress настраиваются независ�
 
 ## SSH и browser terminal
 
-Pod-access использует ECDH P-256/P-384, AES-128/256-CTR с HMAC-SHA256
+В режиме FIPS (FIPS-образ или процесс с включённым модулем FIPS 140-3)
+служба доступа к подам использует ECDH P-256/P-384, AES-128/256-CTR с HMAC-SHA256
 (включая encrypt-then-MAC), подписи ECDSA P-256/P-384 и RSA-SHA2.
 RSA-ключи — минимум 2048 бит. Неподдерживаемый host key останавливает запуск,
 а неподдерживаемый authorized key отклоняется при reconcile GPUPod.
-SSH GCM с внешним IV исключён из строгого профиля. TCP gateway использует
-общую TLS-политику.
+SSH GCM с внешним IV исключён из строгого профиля. Обычная сборка сохраняет
+настройки `golang.org/x/crypto/ssh` по умолчанию и принимает ключи хоста
+и пользователей Ed25519; RSA-ключи короче 2048 бит отклоняются в обоих режимах.
+TCP gateway использует общую TLS-политику.
 
 FIPS-образ явно отклоняет browser WebSocket terminal с HTTP 503: RFC 6455
 требует SHA-1 handshake, запрещённый строгим профилем. В этом режиме доступны
